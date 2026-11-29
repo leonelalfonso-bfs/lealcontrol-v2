@@ -178,6 +178,9 @@ public sealed partial class AiSupervisor(IAiClient ai, AiKeyProtector keys, IEnu
                 resolvedModule = mappedModule;
             else if (rawModule is "sales" or "finance" or "communications" or "crm")
                 resolvedModule = rawModule;
+            // El CRM no es un módulo de permisos: se controla con Ventas. Sin módulo, la prioridad no se guarda.
+            if (resolvedModule == "crm") resolvedModule = "sales";
+            if (resolvedModule is null) continue;
             result.Add(new BriefingItem(title, S("why_with_amounts"), WithoutMoney(S("why_without_amounts")),
                 validLink,
                 p.TryGetProperty("urgency", out var u) && u.TryGetInt32(out var urgency) ? Math.Clamp(urgency, 1, 3) : 2,
@@ -245,9 +248,9 @@ public sealed class AiBriefingNotices : INoticeProvider
                 .Where(b => b.TenantId == context.TenantId && b.Day == context.Today).Select(b => b.ItemsJson).FirstOrDefaultAsync(cancellationToken);
             if (json is null) return [];
             return (JsonSerializer.Deserialize<List<BriefingItem>>(json) ?? [])
-                .Where(i => string.IsNullOrWhiteSpace(i.Module)
-                    || context.AllowedModules is null
-                    || context.AllowedModules.Contains(i.Module))
+                // Cada prioridad, solo para quien ve su módulo; las que no tienen módulo (informes viejos) no se muestran.
+                .Where(i => !string.IsNullOrWhiteSpace(i.Module)
+                    && (context.AllowedModules is null || context.AllowedModules.Contains(i.Module == "crm" ? "sales" : i.Module)))
                 .Select(i => new NoticeItem(i.Title, context.SeesAmounts ? i.WithAmounts : i.WithoutAmounts, i.Link,
                     i.Urgency == 3 ? NoticeSeverity.Critical : i.Urgency == 2 ? NoticeSeverity.Warning : NoticeSeverity.Info))
                 .ToList();
