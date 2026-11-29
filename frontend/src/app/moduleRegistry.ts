@@ -163,6 +163,7 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
     dependencies: ["directorio"],
     items: [
       { path: "/comunicaciones", label: "Bandeja de Entrada", icon: "📬" },
+      { path: "/mi-perfil/avisos", label: "Tablero de Avisos", icon: "🔔" },
       { path: "/comunicaciones/plantillas", label: "Plantillas de respuesta", icon: "📝" }
     ]
   },

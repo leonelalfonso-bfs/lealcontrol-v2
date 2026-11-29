@@ -39,7 +39,12 @@ export function NoticesBell() {
         <div className="ins-bell__panel" style={{
           overflowY: "auto", padding: "12px 14px"
         }}>
-          <div className="t-strong">Mis avisos</div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <div className="t-strong">Mis avisos</div>
+            <Link className="t-small t-accent t-strong" to="/mi-perfil/avisos" onClick={() => setOpen(false)}>
+              Abrir tablero →
+            </Link>
+          </div>
           {total === 0 ? <p className="muted t-small" style={{ margin: "8px 0" }}>No tenés avisos pendientes.</p> : notices!.groups.map((g) => (
             <div key={g.code} style={{ marginTop: 10 }}>
               <div className="t-small t-strong t-caps muted">{g.label} ({g.items.length})</div>

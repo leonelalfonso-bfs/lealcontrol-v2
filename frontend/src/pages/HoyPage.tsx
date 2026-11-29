@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import { label, type Activity, type CustomerSummary, type Lead, type Opportunity } from "../api/types";
+import { SearchField } from "../components/ui/SearchField";
 
 function startOfLocalDay(d = new Date()) {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -28,9 +29,13 @@ function formatWhen(iso?: string | null) {
 }
 
 function money(amount?: number | null, currency?: string | null) {
-  if (amount == null) return "Sin monto";
-  return `${currency ?? "ARS"} $${amount.toLocaleString("es-AR", { maximumFractionDigits: 0 })}`;
+  if (amount == null || amount <= 0) return null;
+  const curr = !currency || currency === "ARS" ? "$" : currency.startsWith("USD") ? "USD" : currency;
+  return `${curr} ${amount.toLocaleString("es-AR", { maximumFractionDigits: 0 })}`;
 }
+
+type AttentionTab = "overdue" | "noAction" | "rotting" | "pastClose";
+type RightCrmTab = "agenda" | "review" | "leads";
 
 export function HoyPage() {
   const [customers, setCustomers] = useState<CustomerSummary[]>([]);
@@ -43,6 +48,11 @@ export function HoyPage() {
   const [activityDescription, setActivityDescription] = useState("");
   const [dueAt, setDueAt] = useState(todayInputValue);
   const [saving, setSaving] = useState(false);
+
+  const [attentionTab, setAttentionTab] = useState<AttentionTab>("overdue");
+  const [rightTab, setRightTab] = useState<RightCrmTab>("agenda");
+  const [toQuoteSearch, setToQuoteSearch] = useState("");
+  const [toQuoteLimit, setToQuoteLimit] = useState(8);
 
   const load = () => {
     Promise.all([api.listAllCustomers(""), api.listLeads(), api.listOpportunities(), api.listFollowUps()])
@@ -84,6 +94,14 @@ export function HoyPage() {
     return { overdue, today, upcoming, toQuote, withoutNextAction, rotting, pastCloseDate, autoAddedCustomers };
   }, [followUps, opportunities, customers]);
 
+  useEffect(() => {
+    if (buckets.overdue.length === 0) {
+      if (buckets.withoutNextAction.length > 0) setAttentionTab("noAction");
+      else if (buckets.rotting.length > 0) setAttentionTab("rotting");
+      else if (buckets.pastCloseDate.length > 0) setAttentionTab("pastClose");
+    }
+  }, [buckets.overdue.length, buckets.withoutNextAction.length, buckets.rotting.length, buckets.pastCloseDate.length]);
+
   const linkFor = (activity: Activity) => {
     if (activity.opportunityId) return `/oportunidades/${activity.opportunityId}`;
     if (activity.customerId) return `/clientes/${activity.customerId}?returnUrl=/crm`;
@@ -121,128 +139,64 @@ export function HoyPage() {
     }
   };
 
+  const filteredToQuote = useMemo(() => {
+    const q = toQuoteSearch.trim().toLowerCase();
+    if (!q) return buckets.toQuote;
+    return buckets.toQuote.filter(
+      (opp) =>
+        opp.title.toLowerCase().includes(q) ||
+        (opp.customerName || "").toLowerCase().includes(q) ||
+        (opp.ownerName || "").toLowerCase().includes(q)
+    );
+  }, [buckets.toQuote, toQuoteSearch]);
+
   return (
-    <div className="workspace-page">
+    <div className="page-wide">
       <div className="page-head">
         <div>
           <span className="eyebrow">CRM · CENTRO DE CONTROL</span>
           <h1>Tablero de CRM</h1>
-          <div className="muted">Para cotizar, seguimientos vencidos, oportunidades sin próximo paso y clientes a revisar.</div>
+          <p className="muted">Para cotizar, seguimientos vencidos, oportunidades sin próximo paso y clientes a revisar.</p>
         </div>
         <div className="toolbar">
-          <Link className="btn ghost" to="/prospectos">Nuevo prospecto</Link>
-          <Link className="btn ghost" to="/oportunidades">Oportunidades</Link>
-          <Link className="btn" to="/clientes/nuevo?returnUrl=/crm">Nueva empresa</Link>
+          <Link className="btn btn-outline" to="/prospectos">+ Prospecto</Link>
+          <Link className="btn btn-outline" to="/oportunidades">Oportunidades</Link>
+          <Link className="btn" to="/clientes/nuevo?returnUrl=/crm">+ Empresa</Link>
         </div>
       </div>
 
       {error && <div className="alert">{error}</div>}
 
-      <div className="kpi kpi-4">
+      <div className="kpi kpi-4" style={{ marginBottom: 18 }}>
         <Link className="card" to="/oportunidades" style={{ textDecoration: "none", color: "inherit" }}>
           <span className="muted">Para cotizar</span>
           <strong>{buckets.toQuote.length}</strong>
+          <span className="ops-kpi-sub">Oportunidades en etapa inicial</span>
         </Link>
-        <div className="card"><span className="muted">Seguimientos vencidos</span><strong>{buckets.overdue.length}</strong></div>
-        <div className="card"><span className="muted">Sin próxima acción</span><strong>{buckets.withoutNextAction.length}</strong></div>
-        <div className="card"><span className="muted">Frías / cierre vencido</span><strong>{buckets.rotting.length + buckets.pastCloseDate.length}</strong></div>
-      </div>
-
-      {buckets.toQuote.length > 0 && (
-        <section className="card pad" style={{ marginBottom: 18 }}>
-          <div className="section-head">
-            <div>
-              <h2>Para cotizar ({buckets.toQuote.length})</h2>
-              <p className="muted">Oportunidades en etapa inicial listas para armar presupuesto.</p>
-            </div>
-            <Link className="btn btn-outline compact" to="/oportunidades">Ver embudo →</Link>
-          </div>
-          {buckets.toQuote.slice(0, 8).map((opp) => (
-            <div className="production-setup-row" key={opp.id} style={{ cursor: "default" }}>
-              <Link to={`/oportunidades/${opp.id}`} style={{ textDecoration: "none", color: "inherit", flex: 1, minWidth: 0 }}>
-                <strong>{opp.title}</strong>
-                <small>{opp.customerName ?? "Sin empresa"} · {label(opp.stage)} · {money(opp.amount, opp.currency)}</small>
-              </Link>
-              <div style={{ display: "flex", gap: 6 }}>
-                {opp.customerId && (
-                  <Link className="btn btn-outline compact" to={`/presupuestos/nuevo?opportunityId=${opp.id}`}>
-                    Cotizar →
-                  </Link>
-                )}
-                <button type="button" className="btn ghost compact" onClick={() => openSchedule(opp)}>
-                  + Seguimiento
-                </button>
-              </div>
-            </div>
-          ))}
-        </section>
-      )}
-
-      {(buckets.overdue.length > 0 || buckets.withoutNextAction.length > 0 || buckets.rotting.length > 0 || buckets.pastCloseDate.length > 0) && (
-        <section className="card pad" style={{ marginBottom: 18 }}>
-          <h3>Requiere atención</h3>
-          <div className="split hoy-grid">
-            <FollowSection title="Seguimientos vencidos" items={buckets.overdue} tone="warn" linkFor={linkFor} />
-            <OpportunityAttention title="Sin próxima acción" items={buckets.withoutNextAction} onSchedule={openSchedule} />
-            <OpportunityAttention title="Oportunidades frías" items={buckets.rotting} onSchedule={openSchedule} tone="warn" />
-            <OpportunityAttention title="Fecha estimada vencida" items={buckets.pastCloseDate} onSchedule={openSchedule} tone="warn" />
-          </div>
-        </section>
-      )}
-
-      <div className="split hoy-grid">
-        <section className="card pad">
-          <h3>Agenda comercial</h3>
-          <FollowSection title="Para hoy" items={buckets.today} linkFor={linkFor} />
-          <FollowSection title="Próximas" items={buckets.upcoming.slice(0, 8)} linkFor={linkFor} />
-          {followUps.length === 0 && <p className="muted">No hay actividades planificadas. Programá el siguiente paso desde una oportunidad.</p>}
-        </section>
-
-        <div className="stack">
-          {buckets.autoAddedCustomers.length > 0 && (
-            <section className="card pad">
-              <div className="section-head">
-                <div>
-                  <h3>Clientes a revisar ({buckets.autoAddedCustomers.length})</h3>
-                  <p className="muted">Dados de alta automáticamente — revisá datos fiscales antes de facturar.</p>
-                </div>
-                <Link className="btn btn-outline compact" to="/directorio">Directorio →</Link>
-              </div>
-              {buckets.autoAddedCustomers.slice(0, 6).map((customer) => (
-                <Link key={customer.id} to={`/clientes/${customer.id}?returnUrl=/crm`} className="list-item">
-                  <strong>{customer.tradeName || customer.legalName}</strong>
-                  <div className="muted">{customer.documentNumber} · {label(customer.taxCondition)}</div>
-                </Link>
-              ))}
-            </section>
-          )}
-          <section className="card pad">
-            <h3>Prospectos para calificar ({leads.length})</h3>
-            {leads.slice(0, 6).map((lead) => (
-              <Link key={lead.id} to="/prospectos" className="list-item">
-                <strong>{lead.name || lead.companyName}</strong>
-                <div className="muted">{label(lead.source)} · {lead.contactName ?? "sin contacto"}</div>
-              </Link>
-            ))}
-            {leads.length === 0 && <p className="muted">No hay prospectos abiertos.</p>}
-          </section>
-          <section className="card pad">
-            <h3>Empresas recientes</h3>
-            {customers.slice(0, 6).map((customer) => (
-              <Link key={customer.id} to={`/clientes/${customer.id}?returnUrl=/crm`} className="list-item">
-                <strong>{customer.tradeName || customer.legalName}</strong>
-                <div className="muted">{customer.documentNumber} · {label(customer.taxCondition)}</div>
-              </Link>
-            ))}
-            {customers.length === 0 && <p className="muted">Todavía no hay empresas registradas.</p>}
-          </section>
+        <div className="card" style={{ cursor: "pointer" }} onClick={() => setAttentionTab("overdue")}>
+          <span className="muted">Seguimientos vencidos</span>
+          <strong>{buckets.overdue.length}</strong>
+          <span className="ops-kpi-sub">{buckets.today.length} para hoy</span>
+        </div>
+        <div className="card" style={{ cursor: "pointer" }} onClick={() => setAttentionTab("noAction")}>
+          <span className="muted">Sin próxima acción</span>
+          <strong>{buckets.withoutNextAction.length}</strong>
+          <span className="ops-kpi-sub">{buckets.rotting.length} fría{buckets.rotting.length === 1 ? "" : "s"}</span>
+        </div>
+        <div className="card" style={{ cursor: "pointer" }} onClick={() => setRightTab(buckets.autoAddedCustomers.length > 0 ? "review" : "leads")}>
+          <span className="muted">Clientes a revisar</span>
+          <strong>{buckets.autoAddedCustomers.length}</strong>
+          <span className="ops-kpi-sub">{leads.length} prospecto{leads.length === 1 ? "" : "s"} abierto{leads.length === 1 ? "" : "s"}</span>
         </div>
       </div>
 
       {scheduleFor && (
-        <form className="card pad" style={{ marginTop: 18 }} onSubmit={scheduleFollowUp}>
+        <form className="card pad" style={{ marginBottom: 18 }} onSubmit={scheduleFollowUp}>
           <div className="page-head" style={{ marginBottom: 14 }}>
-            <div><h3 style={{ margin: 0 }}>Programar próximo paso</h3><div className="muted">{scheduleFor.title} · {scheduleFor.customerName ?? "Sin empresa asociada"}</div></div>
+            <div>
+              <h3 style={{ margin: 0 }}>Programar próximo paso</h3>
+              <div className="muted">{scheduleFor.title} · {scheduleFor.customerName ?? "Sin empresa asociada"}</div>
+            </div>
             <button type="button" className="btn ghost" onClick={() => setScheduleFor(null)}>Cancelar</button>
           </div>
           <div className="grid-3">
@@ -250,23 +204,307 @@ export function HoyPage() {
             <label>Fecha y hora<input type="datetime-local" value={dueAt} onChange={(event) => setDueAt(event.target.value)} required /></label>
             <label>Acción a realizar<input value={activityDescription} onChange={(event) => setActivityDescription(event.target.value)} required /></label>
           </div>
-          <div className="row" style={{ justifyContent: "flex-end", marginTop: 14 }}><button className="btn" disabled={saving}>{saving ? "Programando…" : "Programar seguimiento"}</button></div>
+          <div className="row" style={{ justifyContent: "flex-end", marginTop: 14 }}>
+            <button className="btn" disabled={saving}>{saving ? "Programando…" : "Programar seguimiento"}</button>
+          </div>
         </form>
       )}
+
+      {buckets.toQuote.length > 0 && (
+        <section className="card pad" style={{ marginBottom: 18 }}>
+          <div className="section-head">
+            <div>
+              <h2>Para cotizar ({buckets.toQuote.length})</h2>
+              <p className="muted">Oportunidades listas para armar presupuesto o agendar seguimiento.</p>
+            </div>
+            <Link className="btn btn-outline compact" to="/oportunidades">Ver embudo →</Link>
+          </div>
+          <div className="ops-panel-controls">
+            <div className="ops-search-box" style={{ flex: "0 1 320px" }}>
+              <SearchField
+                value={toQuoteSearch}
+                onChange={(v) => { setToQuoteSearch(v); setToQuoteLimit(8); }}
+                placeholder="Buscar oportunidad o cliente..."
+                style={{ width: "100%" }}
+              />
+            </div>
+          </div>
+          <div className="ops-list">
+            {filteredToQuote.slice(0, toQuoteLimit).map((opp) => {
+              const amount = money(opp.amount, opp.currency);
+              return (
+                <div className="ops-row" key={opp.id}>
+                  <div className="ops-row-main">
+                    <div className="ops-row-top">
+                      <Link className="ops-client" to={`/oportunidades/${opp.id}`} title={opp.title}>
+                        {opp.title}
+                      </Link>
+                      <span className="badge info">{label(opp.stage)}</span>
+                    </div>
+                    <div className="ops-row-meta">
+                      <span>{opp.customerName ?? "Sin empresa vinculada"}</span>
+                      {opp.ownerName && <span>· {opp.ownerName}</span>}
+                    </div>
+                  </div>
+                  <div className="ops-row-side">
+                    {amount && <span className="ops-amount">{amount}</span>}
+                    <div className="ops-row-actions">
+                      <Link className="btn btn-outline compact" to={`/oportunidades/${opp.id}`}>Ver</Link>
+                      {opp.customerId && (
+                        <Link className="btn compact" to={`/presupuestos/nuevo?opportunityId=${opp.id}`}>
+                          Cotizar →
+                        </Link>
+                      )}
+                      <button type="button" className="btn ghost compact" onClick={() => openSchedule(opp)}>
+                        + Seguimiento
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {filteredToQuote.length > toQuoteLimit && (
+            <div className="ops-footer-more">
+              <span>Mostrando {Math.min(toQuoteLimit, filteredToQuote.length)} de {filteredToQuote.length}</span>
+              <button type="button" className="btn btn-outline compact" onClick={() => setToQuoteLimit((n) => n + 10)}>
+                Ver más
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+
+      <div className="ops-dashboard-grid">
+        <section className="card pad">
+          <div className="section-head">
+            <div>
+              <h2>Requiere atención</h2>
+              <p className="muted">Seguimientos vencidos y oportunidades que necesitan próximo paso.</p>
+            </div>
+            <Link className="btn btn-outline compact" to="/oportunidades">Embudo →</Link>
+          </div>
+
+          <div className="ops-panel-controls">
+            <div className="ops-filter-pills" role="tablist" aria-label="Filtrar pendientes CRM">
+              <button type="button" className={attentionTab === "overdue" ? "active" : ""} onClick={() => setAttentionTab("overdue")}>
+                Vencidos <span className="ops-pill-count">{buckets.overdue.length}</span>
+              </button>
+              <button type="button" className={attentionTab === "noAction" ? "active" : ""} onClick={() => setAttentionTab("noAction")}>
+                Sin acción <span className="ops-pill-count">{buckets.withoutNextAction.length}</span>
+              </button>
+              <button type="button" className={attentionTab === "rotting" ? "active" : ""} onClick={() => setAttentionTab("rotting")}>
+                Frías <span className="ops-pill-count">{buckets.rotting.length}</span>
+              </button>
+              <button type="button" className={attentionTab === "pastClose" ? "active" : ""} onClick={() => setAttentionTab("pastClose")}>
+                Cierre vencido <span className="ops-pill-count">{buckets.pastCloseDate.length}</span>
+              </button>
+            </div>
+          </div>
+
+          {attentionTab === "overdue" ? (
+            buckets.overdue.length === 0 ? (
+              <p className="muted">No hay seguimientos vencidos. ¡Al día!</p>
+            ) : (
+              <div className="ops-list">
+                {buckets.overdue.slice(0, 12).map((act) => {
+                  const href = linkFor(act);
+                  return (
+                    <div className="ops-row" key={act.id}>
+                      <div className="ops-row-main">
+                        <div className="ops-row-top">
+                          <span className="ops-code">{label(act.type)}</span>
+                          {href ? (
+                            <Link className="ops-client" to={href} title={act.description}>{act.description}</Link>
+                          ) : (
+                            <span className="ops-client">{act.description}</span>
+                          )}
+                          <span className="badge danger">Vencido</span>
+                        </div>
+                        <div className="ops-row-meta">
+                          <span>Programado: {formatWhen(act.nextFollowUpOn)}</span>
+                        </div>
+                      </div>
+                      {href && (
+                        <div className="ops-row-side">
+                          <div className="ops-row-actions">
+                            <Link className="btn btn-outline compact" to={href}>Abrir</Link>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )
+          ) : (
+            (() => {
+              const items =
+                attentionTab === "noAction" ? buckets.withoutNextAction
+                : attentionTab === "rotting" ? buckets.rotting
+                : buckets.pastCloseDate;
+              const badgeLabel =
+                attentionTab === "noAction" ? "Sin acción"
+                : attentionTab === "rotting" ? "Fría"
+                : "Cierre vencido";
+              const tone = attentionTab === "noAction" ? "info" : "warn";
+              if (items.length === 0) return <p className="muted">No hay oportunidades en esta categoría.</p>;
+              return (
+                <div className="ops-list">
+                  {items.slice(0, 12).map((opp) => {
+                    const amount = money(opp.amount, opp.currency);
+                    return (
+                      <div className="ops-row" key={opp.id}>
+                        <div className="ops-row-main">
+                          <div className="ops-row-top">
+                            <Link className="ops-client" to={`/oportunidades/${opp.id}`} title={opp.title}>
+                              {opp.title}
+                            </Link>
+                            <span className={`badge ${tone}`}>{badgeLabel}</span>
+                          </div>
+                          <div className="ops-row-meta">
+                            <span>{opp.customerName ?? "Sin empresa"}</span>
+                            <span>· {label(opp.stage)}</span>
+                          </div>
+                        </div>
+                        <div className="ops-row-side">
+                          {amount && <span className="ops-amount">{amount}</span>}
+                          <div className="ops-row-actions">
+                            <Link className="btn btn-outline compact" to={`/oportunidades/${opp.id}`}>Ver</Link>
+                            <button type="button" className="btn ghost compact" onClick={() => openSchedule(opp)}>
+                              + Paso
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()
+          )}
+        </section>
+
+        <section className="card pad">
+          <div className="section-head">
+            <div>
+              <h2>Agenda y cartera</h2>
+              <p className="muted">Actividades del día, clientes cargados automáticamente y prospectos abiertos.</p>
+            </div>
+            <Link className="btn btn-outline compact" to="/directorio">Directorio →</Link>
+          </div>
+
+          <div className="ops-panel-controls">
+            <div className="ops-filter-pills" role="tablist" aria-label="Agenda y cartera">
+              <button type="button" className={rightTab === "agenda" ? "active" : ""} onClick={() => setRightTab("agenda")}>
+                Agenda <span className="ops-pill-count">{buckets.today.length + buckets.upcoming.length}</span>
+              </button>
+              <button type="button" className={rightTab === "review" ? "active" : ""} onClick={() => setRightTab("review")}>
+                A revisar <span className="ops-pill-count">{buckets.autoAddedCustomers.length}</span>
+              </button>
+              <button type="button" className={rightTab === "leads" ? "active" : ""} onClick={() => setRightTab("leads")}>
+                Prospectos <span className="ops-pill-count">{leads.length}</span>
+              </button>
+            </div>
+          </div>
+
+          {rightTab === "agenda" && (
+            buckets.today.length === 0 && buckets.upcoming.length === 0 ? (
+              <p className="muted">No hay actividades planificadas para hoy ni próximos días.</p>
+            ) : (
+              <div className="ops-list">
+                {buckets.today.map((act) => {
+                  const href = linkFor(act);
+                  return (
+                    <div className="ops-row" key={act.id}>
+                      <div className="ops-row-main">
+                        <div className="ops-row-top">
+                          <span className="ops-code">{label(act.type)}</span>
+                          {href ? <Link className="ops-client" to={href}>{act.description}</Link> : <span className="ops-client">{act.description}</span>}
+                          <span className="badge ok">Hoy</span>
+                        </div>
+                        <div className="ops-row-meta"><span>{formatWhen(act.nextFollowUpOn)}</span></div>
+                      </div>
+                      {href && <div className="ops-row-side"><Link className="btn btn-outline compact" to={href}>Abrir</Link></div>}
+                    </div>
+                  );
+                })}
+                {buckets.upcoming.slice(0, 8).map((act) => {
+                  const href = linkFor(act);
+                  return (
+                    <div className="ops-row" key={act.id}>
+                      <div className="ops-row-main">
+                        <div className="ops-row-top">
+                          <span className="ops-code">{label(act.type)}</span>
+                          {href ? <Link className="ops-client" to={href}>{act.description}</Link> : <span className="ops-client">{act.description}</span>}
+                        </div>
+                        <div className="ops-row-meta"><span>{formatWhen(act.nextFollowUpOn)}</span></div>
+                      </div>
+                      {href && <div className="ops-row-side"><Link className="btn ghost compact" to={href}>Abrir</Link></div>}
+                    </div>
+                  );
+                })}
+              </div>
+            )
+          )}
+
+          {rightTab === "review" && (
+            buckets.autoAddedCustomers.length === 0 ? (
+              <p className="muted">No hay clientes pendientes de revisión fiscal. ¡Todo al día!</p>
+            ) : (
+              <div className="ops-list">
+                {buckets.autoAddedCustomers.slice(0, 12).map((c) => (
+                  <div className="ops-row" key={c.id}>
+                    <div className="ops-row-main">
+                      <div className="ops-row-top">
+                        <Link className="ops-client" to={`/clientes/${c.id}?returnUrl=/crm`} title={c.tradeName || c.legalName}>
+                          {c.tradeName || c.legalName}
+                        </Link>
+                        <span className="badge warn">A revisar</span>
+                      </div>
+                      <div className="ops-row-meta">
+                        <span>CUIT {c.documentNumber}</span>
+                        <span>· {label(c.taxCondition)}</span>
+                      </div>
+                    </div>
+                    <div className="ops-row-side">
+                      <Link className="btn btn-outline compact" to={`/clientes/${c.id}?returnUrl=/crm`}>Revisar</Link>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )
+          )}
+
+          {rightTab === "leads" && (
+            leads.length === 0 ? (
+              <p className="muted">No hay prospectos abiertos.</p>
+            ) : (
+              <div className="ops-list">
+                {leads.slice(0, 12).map((lead) => (
+                  <div className="ops-row" key={lead.id}>
+                    <div className="ops-row-main">
+                      <div className="ops-row-top">
+                        <Link className="ops-client" to="/prospectos" title={lead.name || lead.companyName}>
+                          {lead.name || lead.companyName}
+                        </Link>
+                        <span className="badge info">{label(lead.source)}</span>
+                      </div>
+                      <div className="ops-row-meta">
+                        <span>{lead.contactName || "Sin contacto"}</span>
+                        {lead.email && <span>· {lead.email}</span>}
+                      </div>
+                    </div>
+                    <div className="ops-row-side">
+                      <Link className="btn btn-outline compact" to="/prospectos">Calificar</Link>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )
+          )}
+        </section>
+      </div>
     </div>
   );
-}
-
-function FollowSection({ title, items, tone, linkFor }: { title: string; items: Activity[]; tone?: "warn"; linkFor: (activity: Activity) => string | null }) {
-  if (items.length === 0) return null;
-  return <div className="follow-block"><div className="follow-title"><span className={tone === "warn" ? "badge warn" : "badge"}>{title} ({items.length})</span></div>{items.map((activity) => {
-    const href = linkFor(activity);
-    const body = <><strong>{activity.description}</strong><div className="muted">{label(activity.type)} · {formatWhen(activity.nextFollowUpOn)}</div></>;
-    return href ? <Link key={activity.id} to={href} className="list-item">{body}</Link> : <div key={activity.id} className="list-item">{body}</div>;
-  })}</div>;
-}
-
-function OpportunityAttention({ title, items, onSchedule, tone }: { title: string; items: Opportunity[]; onSchedule: (opportunity: Opportunity) => void; tone?: "warn" }) {
-  if (items.length === 0) return null;
-  return <div className="follow-block"><div className="follow-title"><span className={tone === "warn" ? "badge warn" : "badge"}>{title} ({items.length})</span></div>{items.slice(0, 6).map((opportunity) => <div key={opportunity.id} className="list-item"><Link to={`/oportunidades/${opportunity.id}`} style={{ textDecoration: "none", color: "inherit" }}><strong>{opportunity.title}</strong></Link><div className="muted">{opportunity.customerName ?? "Sin empresa"} · {label(opportunity.stage)} · {money(opportunity.amount, opportunity.currency)}</div><button type="button" className="btn ghost" style={{ marginTop: 8 }} onClick={() => onSchedule(opportunity)}>Programar siguiente paso</button></div>)}</div>;
 }
