@@ -1,0 +1,239 @@
+/*
+ * LealControl · estilos compartidos para tableros operativos (Ventas, Finanzas, CRM, Compras).
+ * Usa exclusivamente tokens --lc-* para mantener coherencia en tema claro y oscuro.
+ */
+
+/* Arregla también filas existentes que usan .production-setup-row en Finanzas, CRM y Compras. */
+.production-setup-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--lc-line);
+  color: var(--lc-ink);
+  text-decoration: none;
+  border-radius: 8px;
+  transition: background 0.14s ease;
+}
+.production-setup-row:last-child { border-bottom: 0; }
+.production-setup-row:hover { background: var(--lc-surface-2); }
+.production-setup-row > span,
+.production-setup-row > a {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.production-setup-row strong {
+  color: var(--lc-ink);
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.production-setup-row small {
+  color: var(--lc-ink-2);
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+/* Grilla principal del tablero operativo */
+.ops-dashboard-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+@media (max-width: 1180px) {
+  .ops-dashboard-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Cabecera y filtros internos de cada tarjeta del tablero */
+.ops-panel-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 12px 0 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--lc-line);
+}
+
+.ops-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ops-filter-pills button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--lc-line);
+  border-radius: var(--lc-radius-pill);
+  background: var(--lc-surface-2);
+  color: var(--lc-ink-2);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.ops-filter-pills button:hover {
+  background: var(--lc-surface);
+  color: var(--lc-ink);
+  border-color: var(--lc-line-2);
+}
+.ops-filter-pills button.active {
+  background: var(--lc-accent-soft);
+  border-color: var(--lc-accent);
+  color: var(--lc-accent-strong);
+  font-weight: 750;
+}
+.ops-filter-pills button span.ops-pill-count {
+  padding: 1px 6px;
+  border-radius: var(--lc-radius-pill);
+  background: var(--lc-surface-sunken);
+  color: inherit;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ops-search-box {
+  min-width: 210px;
+  flex: 0 1 260px;
+}
+
+/* Lista estructurada de ítems operativos */
+.ops-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.ops-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 14px;
+  align-items: center;
+  padding: 12px 10px;
+  border-bottom: 1px solid var(--lc-line);
+  border-radius: 10px;
+  transition: background 0.14s ease;
+}
+.ops-row:last-child { border-bottom: 0; }
+.ops-row:hover { background: var(--lc-surface-2); }
+
+.ops-row-main {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ops-row-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.ops-code {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--lc-surface-sunken);
+  color: var(--lc-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ops-client {
+  color: var(--lc-ink);
+  font-weight: 700;
+  font-size: 0.9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1 1 160px;
+  text-decoration: none;
+}
+.ops-client:hover {
+  color: var(--lc-accent-strong);
+  text-decoration: underline;
+}
+
+.ops-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  color: var(--lc-ink-2);
+  font-size: 0.8rem;
+  line-height: 1.35;
+}
+
+.ops-row-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ops-amount {
+  font-weight: 750;
+  font-size: 0.88rem;
+  color: var(--lc-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ops-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.ops-footer-more {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 12px;
+  margin-top: 4px;
+  border-top: 1px solid var(--lc-line);
+  font-size: 0.82rem;
+  color: var(--lc-ink-2);
+}
+
+.ops-kpi-sub {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.76rem;
+  color: var(--lc-ink-2);
+}
+
+@media (max-width: 680px) {
+  .ops-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ops-row-side {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+  }
+}

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import type { CustomerSummary, Invoice, Order, Quote } from "../api/types";
+import { SearchField } from "../components/ui/SearchField";
 
 const ORDER_STATUS_LABEL: Record<string, string> = {
   Draft: "Borrador",
@@ -30,6 +31,9 @@ const INVOICE_STATUS_LABEL: Record<string, string> = {
   Cancelled: "Cancelada"
 };
 
+type QuoteBucket = "all" | "expired" | "expiring" | "draft" | "unanswered";
+type RightTab = "orders" | "invoices";
+
 function currencyLabel(currency?: string | null) {
   if (!currency || currency === "ARS") return "$";
   if (currency.startsWith("USD")) return "USD";
@@ -39,6 +43,13 @@ function currencyLabel(currency?: string | null) {
 function formatAmount(amount?: number | null, currency?: string | null) {
   if (typeof amount !== "number" || Number.isNaN(amount) || amount <= 0) return null;
   return `${currencyLabel(currency)} ${amount.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function shortDate(iso?: string | null) {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", year: "2-digit" });
 }
 
 function daysBetween(fromIso: string, nowMs: number) {
@@ -55,6 +66,15 @@ function quoteExpiryDays(q: Quote, nowMs: number) {
   return Math.ceil((expiryMs - nowMs) / 86_400_000);
 }
 
+type AttentionQuote = {
+  quote: Quote;
+  bucket: Exclude<QuoteBucket, "all">;
+  priority: number;
+  badge: string;
+  tone: string;
+  reason: string;
+};
+
 export function SalesDashboardPage() {
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -62,6 +82,12 @@ export function SalesDashboardPage() {
   const [customers, setCustomers] = useState<Map<string, string>>(new Map());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const [quoteFilter, setQuoteFilter] = useState<QuoteBucket>("all");
+  const [quoteSearch, setQuoteSearch] = useState("");
+  const [quoteLimit, setQuoteLimit] = useState(12);
+  const [rightTab, setRightTab] = useState<RightTab>("orders");
+  const [orderLimit, setOrderLimit] = useState(10);
 
   useEffect(() => {
     let cancelled = false;
@@ -103,21 +129,15 @@ export function SalesDashboardPage() {
     [quotes]
   );
 
-  // 2. Presupuestos que requieren atención: vencidos, por vencer (<= 3 días), borradores sin enviar, enviados sin respuesta (>= 5 días)
+  // 2. Presupuestos que requieren atención
   const quotesNeedingAttention = useMemo(() => {
-    type Item = {
-      quote: Quote;
-      priority: number;
-      badge: string;
-      tone: string;
-      reason: string;
-    };
-    const list: Item[] = [];
+    const list: AttentionQuote[] = [];
     for (const q of quotes) {
       if (q.status === "Draft") {
         const age = Math.max(0, daysBetween(q.updatedAtUtc || q.createdAtUtc, nowMs));
         list.push({
           quote: q,
+          bucket: "draft",
           priority: 2,
           badge: "Borrador",
           tone: "info",
@@ -130,6 +150,7 @@ export function SalesDashboardPage() {
         if (daysLeft !== null && daysLeft < 0) {
           list.push({
             quote: q,
+            bucket: "expired",
             priority: 0,
             badge: "Vencido",
             tone: "danger",
@@ -138,16 +159,18 @@ export function SalesDashboardPage() {
         } else if (daysLeft !== null && daysLeft <= 3) {
           list.push({
             quote: q,
+            bucket: "expiring",
             priority: 1,
             badge: daysLeft === 0 ? "Vence hoy" : `Vence en ${daysLeft}d`,
             tone: "warn",
-            reason: "Conviene hacer seguimiento antes de que venza"
+            reason: "Próximo a vencer — conviene hacer seguimiento"
           });
         } else {
           const sentDays = daysBetween(q.revisionDateUtc || q.updatedAtUtc || q.createdAtUtc, nowMs);
           if (sentDays >= 5) {
             list.push({
               quote: q,
+              bucket: "unanswered",
               priority: 3,
               badge: `Sin respuesta (${sentDays}d)`,
               tone: "warn",
@@ -157,10 +180,30 @@ export function SalesDashboardPage() {
         }
       }
     }
-    return list.sort((a, b) => a.priority - b.priority || Date.parse(a.quote.updatedAtUtc) - Date.parse(b.quote.updatedAtUtc));
+    return list.sort((a, b) => a.priority - b.priority || Date.parse(b.quote.updatedAtUtc) - Date.parse(a.quote.updatedAtUtc));
   }, [quotes, nowMs]);
 
-  // 3. Pedidos en curso (todavía no facturados ni cancelados)
+  const quoteCounts = useMemo(() => {
+    const counts = { all: quotesNeedingAttention.length, expired: 0, expiring: 0, draft: 0, unanswered: 0 };
+    for (const item of quotesNeedingAttention) counts[item.bucket] += 1;
+    return counts;
+  }, [quotesNeedingAttention]);
+
+  const filteredQuotes = useMemo(() => {
+    const q = quoteSearch.trim().toLowerCase();
+    return quotesNeedingAttention.filter((item) => {
+      if (quoteFilter !== "all" && item.bucket !== quoteFilter) return false;
+      if (!q) return true;
+      const client = customerName(item.quote.customerId).toLowerCase();
+      return (
+        item.quote.quoteNumber.toLowerCase().includes(q) ||
+        client.includes(q) ||
+        (item.quote.ownerName || "").toLowerCase().includes(q)
+      );
+    });
+  }, [quotesNeedingAttention, quoteFilter, quoteSearch, customers]);
+
+  // 3. Pedidos en curso (no facturados ni cancelados)
   const activeOrders = useMemo(
     () =>
       orders
@@ -169,7 +212,7 @@ export function SalesDashboardPage() {
     [orders]
   );
 
-  // 4. Facturas en borrador o pendientes / rechazadas por ARCA
+  // 4. Facturas sin autorizar en ARCA
   const pendingInvoices = useMemo(
     () =>
       invoices
@@ -177,6 +220,12 @@ export function SalesDashboardPage() {
         .sort((a, b) => Date.parse(b.createdAtUtc) - Date.parse(a.createdAtUtc)),
     [invoices]
   );
+
+  useEffect(() => {
+    if (pendingInvoices.length > 0 && activeOrders.length === 0) {
+      setRightTab("invoices");
+    }
+  }, [pendingInvoices.length, activeOrders.length]);
 
   return (
     <div className="page-wide">
@@ -195,23 +244,29 @@ export function SalesDashboardPage() {
 
       {error && <div className="alert">{error}</div>}
 
-      <div className="kpi kpi-4">
+      <div className="kpi kpi-4" style={{ marginBottom: 18 }}>
         <Link className="card" to="/presupuestos" style={{ textDecoration: "none", color: "inherit" }}>
           <span className="muted">Confirmados para pedir</span>
           <strong>{loading ? "…" : readyToOrderQuotes.length}</strong>
+          <span className="ops-kpi-sub">Aceptados sin pedido generado</span>
         </Link>
-        <Link className="card" to="/presupuestos" style={{ textDecoration: "none", color: "inherit" }}>
+        <div className="card" style={{ cursor: "pointer" }} onClick={() => setQuoteFilter(quoteCounts.expired > 0 ? "expired" : "all")}>
           <span className="muted">Presupuestos a seguir</span>
-          <strong>{loading ? "…" : quotesNeedingAttention.length}</strong>
-        </Link>
-        <Link className="card" to="/pedidos" style={{ textDecoration: "none", color: "inherit" }}>
+          <strong>{loading ? "…" : quoteCounts.all}</strong>
+          <span className="ops-kpi-sub">
+            {quoteCounts.expired} vencido{quoteCounts.expired === 1 ? "" : "s"} · {quoteCounts.draft} borrador{quoteCounts.draft === 1 ? "" : "es"}
+          </span>
+        </div>
+        <div className="card" style={{ cursor: "pointer" }} onClick={() => setRightTab("orders")}>
           <span className="muted">Pedidos en curso</span>
           <strong>{loading ? "…" : activeOrders.length}</strong>
-        </Link>
-        <Link className="card" to="/facturas" style={{ textDecoration: "none", color: "inherit" }}>
+          <span className="ops-kpi-sub">Pendientes de entrega o factura</span>
+        </div>
+        <div className="card" style={{ cursor: "pointer" }} onClick={() => setRightTab("invoices")}>
           <span className="muted">Facturas sin autorizar</span>
           <strong>{loading ? "…" : pendingInvoices.length}</strong>
-        </Link>
+          <span className="ops-kpi-sub">Borrador o pendientes ARCA</span>
+        </div>
       </div>
 
       {readyToOrderQuotes.length > 0 && (
@@ -223,59 +278,162 @@ export function SalesDashboardPage() {
             </div>
             <Link className="btn btn-outline compact" to="/presupuestos">Ver presupuestos →</Link>
           </div>
-          {readyToOrderQuotes.slice(0, 8).map((q) => {
-            const amount = formatAmount(q.total, q.currency);
-            return (
-              <Link
-                className="production-setup-row"
-                key={q.id}
-                to={`/presupuestos?convertQuoteId=${q.id}`}
-              >
-                <span>
-                  <strong>{q.quoteNumber} (Rev. {q.revision})</strong> · {customerName(q.customerId)}
-                  <small>{amount ? `${amount} · ` : ""}Aceptado — clic para generar el pedido</small>
-                </span>
-                <span className="badge ok">→ Generar pedido</span>
-              </Link>
-            );
-          })}
+          <div className="ops-list">
+            {readyToOrderQuotes.slice(0, 8).map((q) => {
+              const amount = formatAmount(q.total, q.currency);
+              const client = customerName(q.customerId);
+              return (
+                <div className="ops-row" key={q.id}>
+                  <div className="ops-row-main">
+                    <div className="ops-row-top">
+                      <span className="ops-code">{q.quoteNumber} · Rev. {q.revision}</span>
+                      <Link className="ops-client" to={`/presupuestos/${q.id}/editar`} title={client}>
+                        {client}
+                      </Link>
+                      <span className="badge ok">Aceptado</span>
+                    </div>
+                    <div className="ops-row-meta">
+                      <span>Actualizado {shortDate(q.updatedAtUtc) || "—"}</span>
+                      {q.ownerName && <span>· {q.ownerName}</span>}
+                    </div>
+                  </div>
+                  <div className="ops-row-side">
+                    {amount && <span className="ops-amount">{amount}</span>}
+                    <div className="ops-row-actions">
+                      <Link className="btn compact" to={`/presupuestos?convertQuoteId=${q.id}`}>
+                        → Generar pedido
+                      </Link>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </section>
       )}
 
-      <div className="split">
+      <div className="ops-dashboard-grid">
         <section className="card pad">
           <div className="section-head">
             <div>
               <h2>Presupuestos que requieren atención</h2>
-              <p className="muted">Vencidos, por vencer, borradores sin enviar y enviados sin respuesta.</p>
+              <p className="muted">Filtrá por estado o buscá por cliente/número para ir directo al presupuesto.</p>
             </div>
             <Link className="btn btn-outline compact" to="/presupuestos">Todos →</Link>
           </div>
+
+          <div className="ops-panel-controls">
+            <div className="ops-filter-pills" role="tablist" aria-label="Filtrar presupuestos">
+              <button
+                type="button"
+                className={quoteFilter === "all" ? "active" : ""}
+                onClick={() => { setQuoteFilter("all"); setQuoteLimit(12); }}
+              >
+                Todos <span className="ops-pill-count">{quoteCounts.all}</span>
+              </button>
+              <button
+                type="button"
+                className={quoteFilter === "expired" ? "active" : ""}
+                onClick={() => { setQuoteFilter("expired"); setQuoteLimit(12); }}
+              >
+                Vencidos <span className="ops-pill-count">{quoteCounts.expired}</span>
+              </button>
+              <button
+                type="button"
+                className={quoteFilter === "expiring" ? "active" : ""}
+                onClick={() => { setQuoteFilter("expiring"); setQuoteLimit(12); }}
+              >
+                Por vencer <span className="ops-pill-count">{quoteCounts.expiring}</span>
+              </button>
+              <button
+                type="button"
+                className={quoteFilter === "draft" ? "active" : ""}
+                onClick={() => { setQuoteFilter("draft"); setQuoteLimit(12); }}
+              >
+                Borradores <span className="ops-pill-count">{quoteCounts.draft}</span>
+              </button>
+              <button
+                type="button"
+                className={quoteFilter === "unanswered" ? "active" : ""}
+                onClick={() => { setQuoteFilter("unanswered"); setQuoteLimit(12); }}
+              >
+                Sin respuesta <span className="ops-pill-count">{quoteCounts.unanswered}</span>
+              </button>
+            </div>
+            <div className="ops-search-box">
+              <SearchField
+                value={quoteSearch}
+                onChange={(v) => { setQuoteSearch(v); setQuoteLimit(12); }}
+                placeholder="Buscar cliente o P-2026..."
+                style={{ width: "100%" }}
+              />
+            </div>
+          </div>
+
           {loading ? (
-            <p className="muted">Cargando…</p>
-          ) : quotesNeedingAttention.length === 0 ? (
-            <p className="muted">No hay presupuestos pendientes de seguimiento. ¡Al día!</p>
+            <p className="muted">Cargando presupuestos…</p>
+          ) : filteredQuotes.length === 0 ? (
+            <p className="muted">No hay presupuestos en este filtro.</p>
           ) : (
-            quotesNeedingAttention.slice(0, 10).map(({ quote: q, badge, tone, reason }) => {
-              const amount = formatAmount(q.total, q.currency);
-              return (
-                <Link className="production-setup-row" key={q.id} to={`/presupuestos/${q.id}/editar`}>
-                  <span>
-                    <strong>{q.quoteNumber} (Rev. {q.revision})</strong> · {customerName(q.customerId)}
-                    <small>{reason}{amount ? ` · ${amount}` : ""}</small>
-                  </span>
-                  <span className={`badge ${tone}`}>{badge}</span>
-                </Link>
-              );
-            })
+            <>
+              <div className="ops-list">
+                {filteredQuotes.slice(0, quoteLimit).map(({ quote: q, badge, tone, reason }) => {
+                  const amount = formatAmount(q.total, q.currency);
+                  const client = customerName(q.customerId);
+                  return (
+                    <div className="ops-row" key={q.id}>
+                      <div className="ops-row-main">
+                        <div className="ops-row-top">
+                          <span className="ops-code">{q.quoteNumber} · R{q.revision}</span>
+                          <Link className="ops-client" to={`/presupuestos/${q.id}/editar`} title={client}>
+                            {client}
+                          </Link>
+                          <span className={`badge ${tone}`}>{badge}</span>
+                        </div>
+                        <div className="ops-row-meta">
+                          <span>{reason}</span>
+                          {q.ownerName && <span>· {q.ownerName}</span>}
+                          {shortDate(q.revisionDateUtc || q.updatedAtUtc) && (
+                            <span>· {shortDate(q.revisionDateUtc || q.updatedAtUtc)}</span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="ops-row-side">
+                        {amount && <span className="ops-amount">{amount}</span>}
+                        <div className="ops-row-actions">
+                          <Link className="btn btn-outline compact" to={`/presupuestos/${q.id}/editar`}>
+                            Editar
+                          </Link>
+                          <Link className="btn ghost compact" to={`/presupuestos/${q.id}/imprimir`}>
+                            PDF
+                          </Link>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              {filteredQuotes.length > quoteLimit && (
+                <div className="ops-footer-more">
+                  <span>Mostrando {Math.min(quoteLimit, filteredQuotes.length)} de {filteredQuotes.length}</span>
+                  <button
+                    type="button"
+                    className="btn btn-outline compact"
+                    onClick={() => setQuoteLimit((n) => n + 15)}
+                  >
+                    Ver más
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </section>
 
         <section className="card pad">
           <div className="section-head">
             <div>
-              <h2>Pedidos en curso y facturación</h2>
-              <p className="muted">Pedidos pendientes de entrega/factura y comprobantes sin autorizar en ARCA.</p>
+              <h2>Pedidos y facturación</h2>
+              <p className="muted">Seguimiento de pedidos activos y comprobantes sin autorizar en ARCA.</p>
             </div>
             <div style={{ display: "flex", gap: 6 }}>
               <Link className="btn btn-outline compact" to="/pedidos">Pedidos →</Link>
@@ -283,46 +441,115 @@ export function SalesDashboardPage() {
             </div>
           </div>
 
+          <div className="ops-panel-controls">
+            <div className="ops-filter-pills" role="tablist" aria-label="Pedidos y facturación">
+              <button
+                type="button"
+                className={rightTab === "orders" ? "active" : ""}
+                onClick={() => setRightTab("orders")}
+              >
+                Pedidos en curso <span className="ops-pill-count">{activeOrders.length}</span>
+              </button>
+              <button
+                type="button"
+                className={rightTab === "invoices" ? "active" : ""}
+                onClick={() => setRightTab("invoices")}
+              >
+                Sin autorizar ARCA <span className="ops-pill-count">{pendingInvoices.length}</span>
+              </button>
+            </div>
+          </div>
+
           {loading ? (
             <p className="muted">Cargando…</p>
-          ) : activeOrders.length === 0 && pendingInvoices.length === 0 ? (
-            <p className="muted">No hay pedidos ni facturas pendientes.</p>
+          ) : rightTab === "orders" ? (
+            activeOrders.length === 0 ? (
+              <p className="muted">No hay pedidos pendientes de entrega o facturación.</p>
+            ) : (
+              <>
+                <div className="ops-list">
+                  {activeOrders.slice(0, orderLimit).map((o) => {
+                    const amount = formatAmount(o.total, o.currency);
+                    const client = customerName(o.customerId);
+                    const age = Math.max(0, daysBetween(o.createdAtUtc, nowMs));
+                    return (
+                      <div className="ops-row" key={o.id}>
+                        <div className="ops-row-main">
+                          <div className="ops-row-top">
+                            <span className="ops-code">{o.orderNumber}</span>
+                            <Link className="ops-client" to={`/pedidos/${o.id}`} title={client}>
+                              {client}
+                            </Link>
+                            <span className={`badge ${ORDER_STATUS_TONE[o.status] || ""}`}>
+                              {ORDER_STATUS_LABEL[o.status] || o.status}
+                            </span>
+                          </div>
+                          <div className="ops-row-meta">
+                            {o.quoteNumber && <span>Desde {o.quoteNumber}</span>}
+                            <span>{age === 0 ? "Creado hoy" : `Hace ${age} día${age === 1 ? "" : "s"}`}</span>
+                            {o.ownerName && <span>· {o.ownerName}</span>}
+                          </div>
+                        </div>
+                        <div className="ops-row-side">
+                          {amount && <span className="ops-amount">{amount}</span>}
+                          <div className="ops-row-actions">
+                            <Link className="btn btn-outline compact" to={`/pedidos/${o.id}`}>
+                              Abrir
+                            </Link>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                {activeOrders.length > orderLimit && (
+                  <div className="ops-footer-more">
+                    <span>Mostrando {Math.min(orderLimit, activeOrders.length)} de {activeOrders.length}</span>
+                    <button
+                      type="button"
+                      className="btn btn-outline compact"
+                      onClick={() => setOrderLimit((n) => n + 10)}
+                    >
+                      Ver más
+                    </button>
+                  </div>
+                )}
+              </>
+            )
+          ) : pendingInvoices.length === 0 ? (
+            <p className="muted">No hay facturas en borrador ni rechazadas por ARCA. ¡Al día!</p>
           ) : (
-            <>
-              {pendingInvoices.slice(0, 5).map((inv) => {
+            <div className="ops-list">
+              {pendingInvoices.slice(0, 12).map((inv) => {
                 const amount = formatAmount(inv.total, inv.currency);
                 return (
-                  <Link className="production-setup-row" key={inv.id} to={`/facturas/${inv.id}/imprimir`}>
-                    <span>
-                      <strong>{inv.formattedNumber || `Factura ${inv.invoiceType}`}</strong> · {inv.customerName}
-                      <small>Facturación ARCA{amount ? ` · ${amount}` : ""}</small>
-                    </span>
-                    <span className={`badge ${inv.status === "Rejected" ? "danger" : "warn"}`}>
-                      {INVOICE_STATUS_LABEL[inv.status] || inv.status}
-                    </span>
-                  </Link>
+                  <div className="ops-row" key={inv.id}>
+                    <div className="ops-row-main">
+                      <div className="ops-row-top">
+                        <span className="ops-code">{inv.formattedNumber || `FC ${inv.invoiceType}`}</span>
+                        <Link className="ops-client" to={`/facturas/${inv.id}/imprimir`} title={inv.customerName}>
+                          {inv.customerName}
+                        </Link>
+                        <span className={`badge ${inv.status === "Rejected" ? "danger" : "warn"}`}>
+                          {INVOICE_STATUS_LABEL[inv.status] || inv.status}
+                        </span>
+                      </div>
+                      <div className="ops-row-meta">
+                        <span>Emisión {shortDate(inv.issueDate) || "—"}</span>
+                      </div>
+                    </div>
+                    <div className="ops-row-side">
+                      {amount && <span className="ops-amount">{amount}</span>}
+                      <div className="ops-row-actions">
+                        <Link className="btn btn-outline compact" to={`/facturas/${inv.id}/imprimir`}>
+                          Abrir
+                        </Link>
+                      </div>
+                    </div>
+                  </div>
                 );
               })}
-              {activeOrders.slice(0, 8).map((o) => {
-                const amount = formatAmount(o.total, o.currency);
-                const age = Math.max(0, daysBetween(o.createdAtUtc, nowMs));
-                return (
-                  <Link className="production-setup-row" key={o.id} to={`/pedidos/${o.id}`}>
-                    <span>
-                      <strong>{o.orderNumber}</strong> · {customerName(o.customerId)}
-                      <small>
-                        {o.quoteNumber ? `Desde ${o.quoteNumber} · ` : ""}
-                        {age === 0 ? "Creado hoy" : `Hace ${age} día${age === 1 ? "" : "s"}`}
-                        {amount ? ` · ${amount}` : ""}
-                      </small>
-                    </span>
-                    <span className={`badge ${ORDER_STATUS_TONE[o.status] || ""}`}>
-                      {ORDER_STATUS_LABEL[o.status] || o.status}
-                    </span>
-                  </Link>
-                );
-              })}
-            </>
+            </div>
           )}
         </section>
       </div>
