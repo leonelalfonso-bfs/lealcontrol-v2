@@ -37,9 +37,10 @@ public sealed class AiSupervisorTests : IAsyncLifetime
                 priorities = new object[]
                 {
                     new { title = "Responder a compras@cantera.com", why_with_amounts = "Pide una báscula de $ 45.000.000 y lleva 5 días sin respuesta.",
-                        why_without_amounts = "Pide una báscula de $ 45.000.000 y lleva 5 días sin respuesta.", link = Link, urgency = 3 },
+                        why_without_amounts = "Pide una báscula de $ 45.000.000 y lleva 5 días sin respuesta.", link = Link, module = "communications", urgency = 3 },
                     new { title = "Revisar el embudo", why_with_amounts = "Hay oportunidades frías.", why_without_amounts = "Hay oportunidades frías.",
-                        link = "https://sitio-externo.com", urgency = 1 },
+                        link = "https://sitio-externo.com", module = "crm", urgency = 1 },
+                    new { title = "Priorizar sin módulo", why_with_amounts = "x", why_without_amounts = "x", link = "", module = "", urgency = 1 },
                 }
             });
             return Task.FromResult(new AiCompletion(json, 3000, 800, "end_turn"));
@@ -102,21 +103,33 @@ public sealed class AiSupervisorTests : IAsyncLifetime
         Assert.Equal("Critical", items[0].GetProperty("severity").GetString());
         Assert.Equal(JsonValueKind.Null, items[1].GetProperty("link").ValueKind);
 
-        // Sin importes: la versión sin montos, aunque la IA haya escrito uno.
-        var profile = await Json(await admin.PostAsJsonAsync("/api/v1/company/permission-profiles", new
+        async Task<List<JsonElement>> BriefingOf(string name, string email, Dictionary<string, string> matrix)
         {
-            name = "Ventas sin importes", matrix = new Dictionary<string, string> { ["sales"] = "View" }, seeAmounts = false, seeCosts = false, seeSalaries = false
-        }));
-        var user = await Json(await admin.PostAsJsonAsync("/api/v1/company/users", new
-        {
-            fullName = "Recepcion", email = "recepcion@example.com", role = "Comercial", password = "Clave-1234", profileId = profile.GetProperty("id").GetGuid()
-        }));
-        using var clerk = _factory.CreateClientForUser(user.GetProperty("id").GetGuid(), "recepcion@example.com");
-        var clerkBriefing = (await Json(await clerk.GetAsync("/api/v1/notices/mine"))).GetProperty("groups").EnumerateArray().First();
-        Assert.Equal("sales.ai-briefing", clerkBriefing.GetProperty("code").GetString());
-        var detail = clerkBriefing.GetProperty("items")[0].GetProperty("detail").GetString();
+            var profile = await Json(await admin.PostAsJsonAsync("/api/v1/company/permission-profiles", new
+            {
+                name, matrix, seeAmounts = false, seeCosts = false, seeSalaries = false
+            }));
+            var user = await Json(await admin.PostAsJsonAsync("/api/v1/company/users", new
+            {
+                fullName = name, email, role = "Comercial", password = "Clave-1234", profileId = profile.GetProperty("id").GetGuid()
+            }));
+            using var client = _factory.CreateClientForUser(user.GetProperty("id").GetGuid(), email);
+            var group = (await Json(await client.GetAsync("/api/v1/notices/mine"))).GetProperty("groups").EnumerateArray().First();
+            Assert.Equal("sales.ai-briefing", group.GetProperty("code").GetString());
+            return group.GetProperty("items").EnumerateArray().ToList();
+        }
+
+        // Ventas y bandeja, sin importes: ve la prioridad del mail en su versión sin montos, aunque la IA haya escrito uno.
+        var clerkItems = await BriefingOf("Recepcion", "recepcion@example.com",
+            new Dictionary<string, string> { ["sales"] = "View", ["communications"] = "View" });
+        Assert.Equal(2, clerkItems.Count);
+        var detail = clerkItems[0].GetProperty("detail").GetString();
         Assert.DoesNotContain("45.000.000", detail);
         Assert.Contains("(importe)", detail);
+
+        // Solo Ventas: no ve la prioridad que sale de la bandeja; la del CRM sí (el CRM se controla con Ventas).
+        var sellerItems = await BriefingOf("Vendedor", "vendedor@example.com", new Dictionary<string, string> { ["sales"] = "View" });
+        Assert.Equal("Revisar el embudo", Assert.Single(sellerItems).GetProperty("title").GetString());
 
         Assert.Equal("Responder a compras@cantera.com", AiSupervisor.WithoutMoney("Responder a compras@cantera.com"));
         Assert.Equal("Presupuesto de (importe) sin respuesta", AiSupervisor.WithoutMoney("Presupuesto de USD 12.500,50 sin respuesta"));
