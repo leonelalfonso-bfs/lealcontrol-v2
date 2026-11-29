@@ -86,6 +86,7 @@ export function SalesDashboardPage() {
   const [quoteFilter, setQuoteFilter] = useState<QuoteBucket>("all");
   const [quoteSearch, setQuoteSearch] = useState("");
   const [quoteLimit, setQuoteLimit] = useState(12);
+  const [closingQuoteId, setClosingQuoteId] = useState<string | null>(null);
   const [rightTab, setRightTab] = useState<RightTab>("orders");
   const [orderLimit, setOrderLimit] = useState(10);
 
@@ -119,6 +120,24 @@ export function SalesDashboardPage() {
 
   const nowMs = Date.now();
   const customerName = (customerId: string) => customers.get(customerId) || "Cliente";
+
+  const handleCloseQuote = async (q: Quote) => {
+    const isSent = q.status === "Sent";
+    const prompt = isSent
+      ? `¿Cerrar el presupuesto ${q.quoteNumber} (Rev. ${q.revision}) como rechazado?`
+      : `¿Cerrar/anular el presupuesto ${q.quoteNumber} (Rev. ${q.revision})?`;
+    if (!window.confirm(prompt)) return;
+    setClosingQuoteId(q.id);
+    setError(null);
+    try {
+      const updated = isSent ? await api.rejectQuote(q.id) : await api.cancelQuote(q.id);
+      setQuotes((prev) => prev.map((item) => (item.id === q.id ? updated : item)));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo cerrar el presupuesto.");
+    } finally {
+      setClosingQuoteId(null);
+    }
+  };
 
   // 1. Presupuestos aceptados listos para generar pedido de venta
   const readyToOrderQuotes = useMemo(
@@ -287,7 +306,7 @@ export function SalesDashboardPage() {
                   <div className="ops-row-main">
                     <div className="ops-row-top">
                       <span className="ops-code">{q.quoteNumber} · Rev. {q.revision}</span>
-                      <Link className="ops-client" to={`/presupuestos/${q.id}/editar`} title={client}>
+                      <Link className="ops-client" to={`/presupuestos/${q.id}/imprimir`} title={client}>
                         {client}
                       </Link>
                       <span className="badge ok">Aceptado</span>
@@ -300,8 +319,11 @@ export function SalesDashboardPage() {
                   <div className="ops-row-side">
                     {amount && <span className="ops-amount">{amount}</span>}
                     <div className="ops-row-actions">
+                      <Link className="btn btn-outline compact" to={`/presupuestos/${q.id}/imprimir`}>
+                        Ver
+                      </Link>
                       <Link className="btn compact" to={`/presupuestos?convertQuoteId=${q.id}`}>
-                        → Generar pedido
+                        → Pedido
                       </Link>
                     </div>
                   </div>
@@ -385,7 +407,7 @@ export function SalesDashboardPage() {
                       <div className="ops-row-main">
                         <div className="ops-row-top">
                           <span className="ops-code">{q.quoteNumber} · R{q.revision}</span>
-                          <Link className="ops-client" to={`/presupuestos/${q.id}/editar`} title={client}>
+                          <Link className="ops-client" to={`/presupuestos/${q.id}/imprimir`} title={client}>
                             {client}
                           </Link>
                           <span className={`badge ${tone}`}>{badge}</span>
@@ -401,12 +423,21 @@ export function SalesDashboardPage() {
                       <div className="ops-row-side">
                         {amount && <span className="ops-amount">{amount}</span>}
                         <div className="ops-row-actions">
-                          <Link className="btn btn-outline compact" to={`/presupuestos/${q.id}/editar`}>
-                            Editar
+                          <Link className="btn btn-outline compact" to={`/presupuestos/${q.id}/imprimir`}>
+                            Ver
                           </Link>
-                          <Link className="btn ghost compact" to={`/presupuestos/${q.id}/imprimir`}>
-                            PDF
+                          <Link className="btn btn-outline compact" to={`/presupuestos?convertQuoteId=${q.id}`} title="Generar pedido de venta desde este presupuesto">
+                            → Pedido
                           </Link>
+                          <button
+                            type="button"
+                            className="btn ghost compact"
+                            disabled={closingQuoteId === q.id}
+                            onClick={() => void handleCloseQuote(q)}
+                            title={q.status === "Sent" ? "Cerrar como rechazado" : "Cerrar / anular presupuesto"}
+                          >
+                            {closingQuoteId === q.id ? "Cerrando…" : "Cerrar"}
+                          </button>
                         </div>
                       </div>
                     </div>
