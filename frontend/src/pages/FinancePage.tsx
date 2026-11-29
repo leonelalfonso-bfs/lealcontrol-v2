@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import type { Invoice } from "../api/types";
 import type { FinanceMovementReview, InvestmentFund, ReceivedCheque } from "../api/types/finance";
+import { SearchField } from "../components/ui/SearchField";
 import { fileToBase64, fileToText } from "../lib/files";
 
 type Account = {
@@ -45,6 +46,9 @@ export function FinancePage() {
   const [cheques, setCheques] = useState<ReceivedCheque[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [movementsToReview, setMovementsToReview] = useState<FinanceMovementReview[]>([]);
+  const [treasuryTab, setTreasuryTab] = useState<"all" | "own" | "third" | "reconcile">("all");
+  const [overdueSearch, setOverdueSearch] = useState("");
+  const [overdueLimit, setOverdueLimit] = useState(10);
   const [error, setError] = useState<string | null>(null);
   const [accountId, setAccountId] = useState("");
   const [csv, setCsv] = useState("");
@@ -321,25 +325,29 @@ export function FinancePage() {
       </div>
 
       <div className="kpi kpi-4" style={{ marginTop: 18 }}>
-        <Link className="card" to="/finanzas/echeqs" style={{ textDecoration: "none", color: "inherit" }}>
+        <div className="card" style={{ cursor: "pointer" }} onClick={() => setTreasuryTab("own")}>
           <span className="muted">Cheques propios (≤ 5 días)</span>
           <strong>{ownChequesDue.length}</strong>
-        </Link>
-        <Link className="card" to="/finanzas/echeqs" style={{ textDecoration: "none", color: "inherit" }}>
+          <span className="ops-kpi-sub">Próximos a debitarse</span>
+        </div>
+        <div className="card" style={{ cursor: "pointer" }} onClick={() => setTreasuryTab("third")}>
           <span className="muted">Cheques a depositar (≤ 3 días)</span>
           <strong>{thirdPartyChequesToDeposit.length}</strong>
-        </Link>
+          <span className="ops-kpi-sub">En cartera listos para depositar</span>
+        </div>
         <Link className="card" to="/finanzas/cuenta-corriente" style={{ textDecoration: "none", color: "inherit" }}>
           <span className="muted">Clientes con facturas vencidas</span>
           <strong>{overdueByCustomer.length}</strong>
+          <span className="ops-kpi-sub">Con saldo pendiente exigible</span>
         </Link>
-        <Link className="card" to="/finanzas/conciliacion" style={{ textDecoration: "none", color: "inherit" }}>
+        <div className="card" style={{ cursor: "pointer" }} onClick={() => setTreasuryTab("reconcile")}>
           <span className="muted">Movimientos por conciliar</span>
           <strong>{movementsToReview.length}</strong>
-        </Link>
+          <span className="ops-kpi-sub">Pendientes en extracto bancario</span>
+        </div>
       </div>
 
-      <div className="split" style={{ marginTop: 18 }}>
+      <div className="ops-dashboard-grid" style={{ marginTop: 18 }}>
         <section className="card pad">
           <div className="section-head">
             <div>
@@ -348,45 +356,99 @@ export function FinancePage() {
             </div>
             <Link className="btn btn-outline compact" to="/finanzas/echeqs">Cartera →</Link>
           </div>
+
+          <div className="ops-panel-controls">
+            <div className="ops-filter-pills" role="tablist" aria-label="Filtrar tesorería">
+              <button type="button" className={treasuryTab === "all" ? "active" : ""} onClick={() => setTreasuryTab("all")}>
+                Todos <span className="ops-pill-count">{ownChequesDue.length + thirdPartyChequesToDeposit.length + (movementsToReview.length > 0 ? 1 : 0)}</span>
+              </button>
+              <button type="button" className={treasuryTab === "own" ? "active" : ""} onClick={() => setTreasuryTab("own")}>
+                Propios <span className="ops-pill-count">{ownChequesDue.length}</span>
+              </button>
+              <button type="button" className={treasuryTab === "third" ? "active" : ""} onClick={() => setTreasuryTab("third")}>
+                A depositar <span className="ops-pill-count">{thirdPartyChequesToDeposit.length}</span>
+              </button>
+              <button type="button" className={treasuryTab === "reconcile" ? "active" : ""} onClick={() => setTreasuryTab("reconcile")}>
+                Conciliación <span className="ops-pill-count">{movementsToReview.length}</span>
+              </button>
+            </div>
+          </div>
+
           {ownChequesDue.length === 0 && thirdPartyChequesToDeposit.length === 0 && movementsToReview.length === 0 ? (
             <p className="muted">No hay cheques próximos ni movimientos pendientes de conciliar. ¡Al día!</p>
           ) : (
-            <>
-              {ownChequesDue.slice(0, 6).map(({ cheque: c, days }) => (
-                <Link className="production-setup-row" key={c.id} to="/finanzas/echeqs">
-                  <span>
-                    <strong>Cheque propio {c.checkNumber}</strong> · {c.issuerName || "Sin beneficiario"}
-                    <small>
-                      {days < 0 ? `Venció hace ${Math.abs(days)}d` : days === 0 ? "Vence hoy" : days === 1 ? "Vence mañana" : `Vence en ${days} días`}
-                      {" · "}{money(c.amount, c.currency || "ARS")}
-                      {c.bankName ? ` · ${c.bankName}` : ""}
-                    </small>
-                  </span>
-                  <span className={`badge ${days <= 1 ? "danger" : "warn"}`}>A debitarse</span>
-                </Link>
+            <div className="ops-list">
+              {(treasuryTab === "all" || treasuryTab === "own") && ownChequesDue.slice(0, 10).map(({ cheque: c, days }) => (
+                <div className="ops-row" key={c.id}>
+                  <div className="ops-row-main">
+                    <div className="ops-row-top">
+                      <span className="ops-code">CHQ {c.checkNumber}</span>
+                      <Link className="ops-client" to="/finanzas/echeqs" title={c.issuerName || "Sin beneficiario"}>
+                        {c.issuerName || "Sin beneficiario"}
+                      </Link>
+                      <span className={`badge ${days <= 1 ? "danger" : "warn"}`}>A debitarse</span>
+                    </div>
+                    <div className="ops-row-meta">
+                      <span>{days < 0 ? `Venció hace ${Math.abs(days)}d` : days === 0 ? "Vence hoy" : days === 1 ? "Vence mañana" : `Vence en ${days} días`}</span>
+                      {c.bankName && <span>· {c.bankName}</span>}
+                    </div>
+                  </div>
+                  <div className="ops-row-side">
+                    <span className="ops-amount">{money(c.amount, c.currency || "ARS")}</span>
+                    <div className="ops-row-actions">
+                      <Link className="btn btn-outline compact" to="/finanzas/echeqs">Ver cartera</Link>
+                    </div>
+                  </div>
+                </div>
               ))}
-              {thirdPartyChequesToDeposit.slice(0, 6).map(({ cheque: c, days }) => (
-                <Link className="production-setup-row" key={c.id} to="/finanzas/echeqs">
-                  <span>
-                    <strong>Cheque {c.checkNumber}</strong> · {c.issuerName || "Sin emisor"}
-                    <small>
-                      {days <= 0 ? "Listo para depositar hoy" : `Fecha de pago en ${days} día${days === 1 ? "" : "s"}`}
-                      {" · "}{money(c.amount, c.currency || "ARS")}
-                    </small>
-                  </span>
-                  <span className={`badge ${days <= 0 ? "warn" : "info"}`}>Depositar</span>
-                </Link>
+              {(treasuryTab === "all" || treasuryTab === "third") && thirdPartyChequesToDeposit.slice(0, 10).map(({ cheque: c, days }) => (
+                <div className="ops-row" key={c.id}>
+                  <div className="ops-row-main">
+                    <div className="ops-row-top">
+                      <span className="ops-code">CHQ {c.checkNumber}</span>
+                      <Link className="ops-client" to="/finanzas/echeqs" title={c.issuerName || "Sin emisor"}>
+                        {c.issuerName || "Sin emisor"}
+                      </Link>
+                      <span className={`badge ${days <= 0 ? "warn" : "info"}`}>Depositar</span>
+                    </div>
+                    <div className="ops-row-meta">
+                      <span>{days <= 0 ? "Listo para depositar hoy" : `Fecha de pago en ${days} día${days === 1 ? "" : "s"}`}</span>
+                      {c.bankName && <span>· {c.bankName}</span>}
+                    </div>
+                  </div>
+                  <div className="ops-row-side">
+                    <span className="ops-amount">{money(c.amount, c.currency || "ARS")}</span>
+                    <div className="ops-row-actions">
+                      <Link className="btn btn-outline compact" to="/finanzas/echeqs">Depositar</Link>
+                    </div>
+                  </div>
+                </div>
               ))}
-              {movementsToReview.length > 0 && (
-                <Link className="production-setup-row" to="/finanzas/conciliacion">
-                  <span>
-                    <strong>Conciliación bancaria pendiente</strong>
-                    <small>{movementsToReview.length} movimiento{movementsToReview.length === 1 ? "" : "s"} de extracto por revisar o clasificar</small>
-                  </span>
-                  <span className="badge info">Conciliar →</span>
-                </Link>
+              {(treasuryTab === "all" || treasuryTab === "reconcile") && movementsToReview.length > 0 && (
+                <div className="ops-row">
+                  <div className="ops-row-main">
+                    <div className="ops-row-top">
+                      <span className="ops-code">BANCOS</span>
+                      <Link className="ops-client" to="/finanzas/conciliacion">
+                        Conciliación bancaria pendiente
+                      </Link>
+                      <span className="badge info">{movementsToReview.length} mov.</span>
+                    </div>
+                    <div className="ops-row-meta">
+                      <span>Movimientos de extracto pendientes de revisar o clasificar</span>
+                    </div>
+                  </div>
+                  <div className="ops-row-side">
+                    <div className="ops-row-actions">
+                      <Link className="btn btn-outline compact" to="/finanzas/conciliacion">Conciliar →</Link>
+                    </div>
+                  </div>
+                </div>
               )}
-            </>
+              {treasuryTab === "own" && ownChequesDue.length === 0 && <p className="muted">No hay cheques propios próximos a debitarse.</p>}
+              {treasuryTab === "third" && thirdPartyChequesToDeposit.length === 0 && <p className="muted">No hay cheques de terceros listos para depositar.</p>}
+              {treasuryTab === "reconcile" && movementsToReview.length === 0 && <p className="muted">No hay movimientos pendientes de conciliar.</p>}
+            </div>
           )}
         </section>
 
@@ -394,40 +456,83 @@ export function FinancePage() {
           <div className="section-head">
             <div>
               <h2>Cobranzas vencidas por cliente</h2>
-              <p className="muted">Acceso directo a la cuenta corriente o a armar el borrador de recordatorio de cobro.</p>
+              <p className="muted">Abrí la cuenta corriente o armá el borrador de recordatorio de cobro en 1 clic.</p>
             </div>
             <Link className="btn btn-outline compact" to="/finanzas/cuenta-corriente">Cuentas →</Link>
           </div>
-          {overdueByCustomer.length === 0 ? (
-            <p className="muted">No hay facturas de venta vencidas con saldo pendiente.</p>
-          ) : (
-            overdueByCustomer.slice(0, 8).map((c) => {
-              const totals = [
-                c.ars > 0.01 ? money(c.ars, "ARS") : null,
-                c.usd > 0.01 ? `USD ${c.usd.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : null
-              ].filter(Boolean).join(" + ");
-              return (
-                <div className="production-setup-row" key={c.customerId} style={{ cursor: "default" }}>
-                  <Link
-                    to={`/finanzas/cuenta-corriente?cuenta=${c.customerId}`}
-                    style={{ textDecoration: "none", color: "inherit", flex: 1, minWidth: 0 }}
-                  >
-                    <strong>{c.customerName}</strong>
-                    <small>
-                      {c.count} factura{c.count === 1 ? "" : "s"} vencida{c.count === 1 ? "" : "s"} · hasta {c.maxDays}d · {totals}
-                    </small>
-                  </Link>
-                  <Link
-                    className="btn btn-outline compact"
-                    to={`/finanzas/cuenta-corriente?cuenta=${c.customerId}&recordatorio=1`}
-                    title="Abrir borrador de recordatorio de cobro (nunca se envía solo)"
-                  >
-                    ✉ Recordatorio
-                  </Link>
+
+          <div className="ops-panel-controls">
+            <div className="ops-search-box" style={{ flex: "1 1 100%" }}>
+              <SearchField
+                value={overdueSearch}
+                onChange={(v) => { setOverdueSearch(v); setOverdueLimit(10); }}
+                placeholder="Buscar cliente con deuda vencida..."
+                style={{ width: "100%" }}
+              />
+            </div>
+          </div>
+
+          {(() => {
+            const q = overdueSearch.trim().toLowerCase();
+            const visible = q
+              ? overdueByCustomer.filter((c) => c.customerName.toLowerCase().includes(q))
+              : overdueByCustomer;
+            if (visible.length === 0) {
+              return <p className="muted">{overdueByCustomer.length === 0 ? "No hay facturas de venta vencidas con saldo pendiente." : "No se encontraron clientes en este filtro."}</p>;
+            }
+            return (
+              <>
+                <div className="ops-list">
+                  {visible.slice(0, overdueLimit).map((c) => {
+                    const totals = [
+                      c.ars > 0.01 ? money(c.ars, "ARS") : null,
+                      c.usd > 0.01 ? `USD ${c.usd.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : null
+                    ].filter(Boolean).join(" + ");
+                    return (
+                      <div className="ops-row" key={c.customerId}>
+                        <div className="ops-row-main">
+                          <div className="ops-row-top">
+                            <Link className="ops-client" to={`/finanzas/cuenta-corriente?cuenta=${c.customerId}`} title={c.customerName}>
+                              {c.customerName}
+                            </Link>
+                            <span className={`badge ${c.maxDays > 30 ? "danger" : "warn"}`}>
+                              {c.maxDays}d atraso
+                            </span>
+                          </div>
+                          <div className="ops-row-meta">
+                            <span>{c.count} factura{c.count === 1 ? "" : "s"} vencida{c.count === 1 ? "" : "s"}</span>
+                          </div>
+                        </div>
+                        <div className="ops-row-side">
+                          {totals && <span className="ops-amount">{totals}</span>}
+                          <div className="ops-row-actions">
+                            <Link className="btn ghost compact" to={`/finanzas/cuenta-corriente?cuenta=${c.customerId}`}>
+                              Cuenta
+                            </Link>
+                            <Link
+                              className="btn btn-outline compact"
+                              to={`/finanzas/cuenta-corriente?cuenta=${c.customerId}&recordatorio=1`}
+                              title="Abrir borrador de recordatorio de cobro (nunca se envía solo)"
+                            >
+                              ✉ Recordatorio
+                            </Link>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              );
-            })
-          )}
+                {visible.length > overdueLimit && (
+                  <div className="ops-footer-more">
+                    <span>Mostrando {Math.min(overdueLimit, visible.length)} de {visible.length}</span>
+                    <button type="button" className="btn btn-outline compact" onClick={() => setOverdueLimit((n) => n + 10)}>
+                      Ver más
+                    </button>
+                  </div>
+                )}
+              </>
+            );
+          })()}
         </section>
       </div>
 
