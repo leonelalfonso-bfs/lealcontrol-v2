@@ -37,9 +37,10 @@ public sealed class AiSupervisorTests : IAsyncLifetime
                 priorities = new object[]
                 {
                     new { title = "Responder a compras@cantera.com", why_with_amounts = "Pide una báscula de $ 45.000.000 y lleva 5 días sin respuesta.",
-                        why_without_amounts = "Pide una báscula de $ 45.000.000 y lleva 5 días sin respuesta.", link = Link, urgency = 3 },
+                        why_without_amounts = "Pide una báscula de $ 45.000.000 y lleva 5 días sin respuesta.",
+                        link = Link, module = "communications", urgency = 3 },
                     new { title = "Revisar el embudo", why_with_amounts = "Hay oportunidades frías.", why_without_amounts = "Hay oportunidades frías.",
-                        link = "https://sitio-externo.com", urgency = 1 },
+                        link = "https://sitio-externo.com", module = "sales", urgency = 1 },
                 }
             });
             return Task.FromResult(new AiCompletion(json, 3000, 800, "end_turn"));
@@ -102,10 +103,13 @@ public sealed class AiSupervisorTests : IAsyncLifetime
         Assert.Equal("Critical", items[0].GetProperty("severity").GetString());
         Assert.Equal(JsonValueKind.Null, items[1].GetProperty("link").ValueKind);
 
-        // Sin importes: la versión sin montos, aunque la IA haya escrito uno.
+        // Sin importes, con Ventas y Comunicaciones: ve el mail priorizado, pero con el monto tapado.
+        // Si solo tuviera Ventas, el filtro por módulo ocultaría esa prioridad (sale de mails sin atender).
         var profile = await Json(await admin.PostAsJsonAsync("/api/v1/company/permission-profiles", new
         {
-            name = "Ventas sin importes", matrix = new Dictionary<string, string> { ["sales"] = "View" }, seeAmounts = false, seeCosts = false, seeSalaries = false
+            name = "Ventas sin importes",
+            matrix = new Dictionary<string, string> { ["sales"] = "View", ["communications"] = "View" },
+            seeAmounts = false, seeCosts = false, seeSalaries = false
         }));
         var user = await Json(await admin.PostAsJsonAsync("/api/v1/company/users", new
         {
@@ -114,7 +118,9 @@ public sealed class AiSupervisorTests : IAsyncLifetime
         using var clerk = _factory.CreateClientForUser(user.GetProperty("id").GetGuid(), "recepcion@example.com");
         var clerkBriefing = (await Json(await clerk.GetAsync("/api/v1/notices/mine"))).GetProperty("groups").EnumerateArray().First();
         Assert.Equal("sales.ai-briefing", clerkBriefing.GetProperty("code").GetString());
-        var detail = clerkBriefing.GetProperty("items")[0].GetProperty("detail").GetString();
+        var mail = clerkBriefing.GetProperty("items").EnumerateArray()
+            .Single(i => i.GetProperty("title").GetString() == "Responder a compras@cantera.com");
+        var detail = mail.GetProperty("detail").GetString();
         Assert.DoesNotContain("45.000.000", detail);
         Assert.Contains("(importe)", detail);
 
