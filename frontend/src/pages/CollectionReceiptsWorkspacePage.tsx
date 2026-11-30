@@ -3,10 +3,11 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { JURISDICTIONS } from "../lib/jurisdictions";
 import { useCan } from "../context/PermissionsContext";
-import type { CustomerSummary, Invoice } from "../api/types";
+import type { CustomerSummary, Invoice, PurchaseInvoice } from "../api/types";
 import { QuickCreateChequeModal } from "../components/QuickCreateChequeModal";
 import { CustomerPicker } from "../components/pickers";
 import { withCollections, type ReceiptForImputation } from "../lib/receivables";
+import { pendingOf } from "../lib/purchasePayments";
 import { documentLabel } from "../lib/documents";
 import "./collections.css";
 import { todayAr, businessDate } from "../lib/dates";
@@ -22,7 +23,7 @@ type Account = {
 
 type PaymentLine = {
   id: string;
-  method: "BankTransfer" | "Cash" | "Cheque" | "Retention";
+  method: "BankTransfer" | "Cash" | "Cheque" | "Retention" | "Compensation";
   amount: number;
   currency: string;
   accountId?: string;
@@ -33,6 +34,9 @@ type PaymentLine = {
   /** Jurisdicción del Convenio Multilateral, para la retención de IIBB. */
   jurisdiction?: string;
   retentionCertificate?: string;
+  purchaseInvoiceId?: string;
+  purchaseInvoiceNumber?: string;
+  purchaseInvoiceTotal?: number;
   notes?: string;
 };
 
@@ -53,7 +57,8 @@ const METHODS: Record<PaymentLine["method"], { label: string; icon: string }> = 
   BankTransfer: { label: "Transferencia", icon: "🏦" },
   Cash: { label: "Efectivo", icon: "💵" },
   Cheque: { label: "Cheque", icon: "🎫" },
-  Retention: { label: "Retención", icon: "📋" }
+  Retention: { label: "Retención", icon: "📋" },
+  Compensation: { label: "Compensación", icon: "⇄" }
 };
 
 const money = (n: number, c = "ARS") =>
@@ -70,6 +75,7 @@ export function CollectionReceiptsWorkspacePage() {
   const canVoid = useCan("finance", "Approve");
   const [searchParams] = useSearchParams();
   const initialCustomerId = searchParams.get("customerId");
+  const initialInvoiceId = searchParams.get("invoiceId");
   const initialMovementId = searchParams.get("movementId");
   const initialAccountId = searchParams.get("accountId");
   const initialAmount = searchParams.get("amount");
@@ -81,6 +87,8 @@ export function CollectionReceiptsWorkspacePage() {
   const [availableCheques, setAvailableCheques] = useState<any[]>([]);
   const [availableMovements, setAvailableMovements] = useState<any[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [purchaseInvoices, setPurchaseInvoices] = useState<PurchaseInvoice[]>([]);
+  const [paymentOrders, setPaymentOrders] = useState<any[]>([]);
   const [receipts, setReceipts] = useState<any[]>([]);
   const [selectedReceiptDetail, setSelectedReceiptDetail] = useState<any | null>(null);
   const [createChequeLineId, setCreateChequeLineId] = useState<string | null>(null);
@@ -131,23 +139,26 @@ export function CollectionReceiptsWorkspacePage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [custRes, accRes, chqRes, invRes, recRes, concRes] = await Promise.all([
+      const [custRes, accRes, chqRes, invRes, recRes, concRes, purInvRes, payOrdRes] = await Promise.all([
         api.listAllCustomers(""),
         api.listFinanceAccounts().catch(() => [] as Account[]),
         api.listReceivedCheques().catch(() => [] as any[]),
         api.listInvoices("", "", "").catch(() => [] as Invoice[]),
         api.listCollectionReceipts().catch(() => [] as any[]),
-        api.listFinanceConcepts().catch(() => [] as any[])
+        api.listFinanceConcepts().catch(() => [] as any[]),
+        api.listPurchaseInvoices().catch(() => [] as PurchaseInvoice[]),
+        api.listPaymentOrders().catch(() => [] as any[])
       ]);
       setCustomers(custRes || []);
       setAccounts(accRes || []);
       setInvoices(invRes || []);
+      setPurchaseInvoices(purInvRes || []);
+      setPaymentOrders(payOrdRes || []);
       setReceipts(recRes || []);
       const activeConcepts = (concRes || []).filter((c: any) => c.isActive);
       setConcepts(activeConcepts);
       const cobro = activeConcepts.find((c: any) => c.code === "COBRO_CLIENTE")
         || activeConcepts.find((c: any) => c.direction === "Income");
-      if (cobro?.id) setMovementConceptFilter(cobro.id);
       setAvailableCheques((chqRes || []).filter(
         (c: any) => (c.status === 0 || c.status === "Available" || c.status === "En cartera") && !c.collectionReceiptId));
 
@@ -160,9 +171,9 @@ export function CollectionReceiptsWorkspacePage() {
         }]);
         setOpenDetails({});
         if (initialAccountId) setMovementAccountFilter(initialAccountId);
-        void loadAvailableMovements(initialAccountId || "", cobro?.id);
+        void loadAvailableMovements();
       } else {
-        void loadAvailableMovements("", cobro?.id);
+        void loadAvailableMovements();
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Error al cargar datos.");
@@ -202,15 +213,21 @@ export function CollectionReceiptsWorkspacePage() {
     return () => { cancelled = true; };
   }, [receiptDate]);
 
-  // Facturas con saldo del cliente, de la más vieja (vencimiento) a la más nueva.
+  // Facturas con saldo del cliente (incluye Proformas / X), de la más vieja (vencimiento) a la más nueva.
   const openInvoices = useMemo<OpenInvoice[]>(() => {
     if (!selectedCustomerId) return [];
     const balances = withCollections(invoices, receipts as ReceiptForImputation[]);
     return balances
       .filter((inv) => inv.customerId === selectedCustomerId &&
-        !["Cancelled", "Rejected"].includes(inv.status) && inv.invoiceType !== "Proforma" &&
+        !["Cancelled", "Rejected"].includes(inv.status) &&
         !inv.invoiceType.startsWith("NC") && inv.saldoPendiente > 0.01)
-      .sort((a, b) => (a.dueDate || a.issueDate).localeCompare(b.dueDate || b.issueDate))
+      .sort((a, b) => {
+        if (initialInvoiceId) {
+          if (a.id === initialInvoiceId) return -1;
+          if (b.id === initialInvoiceId) return 1;
+        }
+        return (a.dueDate || a.issueDate).localeCompare(b.dueDate || b.issueDate);
+      })
       .map((inv) => {
         const isUsd = inv.currency === "USD";
         return {
@@ -221,7 +238,17 @@ export function CollectionReceiptsWorkspacePage() {
           pendingArs: isUsd ? 0 : inv.saldoPendiente
         };
       });
-  }, [selectedCustomerId, invoices, receipts]);
+  }, [selectedCustomerId, invoices, receipts, initialInvoiceId]);
+
+  // Facturas de compra pendientes del mismo cliente/proveedor (para compensación).
+  const compensablePurchases = useMemo(() => {
+    if (!selectedCustomerId) return [];
+    return purchaseInvoices
+      .filter((p) => p.supplierId === selectedCustomerId && p.status !== "Cancelled" && !p.invoiceType.startsWith("NC"))
+      .map((p) => ({ invoice: p, pending: pendingOf(p, paymentOrders) }))
+      .filter((x) => x.pending > 0.01 && (x.invoice.currency || "ARS") === currency)
+      .sort((a, b) => a.invoice.issueDate.localeCompare(b.invoice.issueDate));
+  }, [selectedCustomerId, purchaseInvoices, paymentOrders, currency]);
 
   const rateTypeOf = (row: OpenInvoice): RateType =>
     rateTypeOverride[row.invoice.id] ?? (row.invoice.exchangeRateType === "Billete" ? "Billete" : "Divisa");
@@ -243,8 +270,15 @@ export function CollectionReceiptsWorkspacePage() {
       for (const row of openInvoices) result[row.invoice.id] = Math.min(manualApplied[row.invoice.id] ?? 0, maxApply(row));
       return result;
     }
+    // No mezclar automáticamente Proformas (excluidas de Contabilidad) con facturas fiscales.
+    const firstEligible = openInvoices.find((r) => canApply(r));
+    const targetIsProforma = firstEligible ? firstEligible.invoice.invoiceType === "Proforma" : false;
     let remaining = totalReceived;
     for (const row of openInvoices) {
+      if ((row.invoice.invoiceType === "Proforma") !== targetIsProforma) {
+        result[row.invoice.id] = 0;
+        continue;
+      }
       const amount = round2(Math.max(0, Math.min(remaining, maxApply(row))));
       result[row.invoice.id] = amount;
       remaining = round2(remaining - amount);
@@ -279,13 +313,28 @@ export function CollectionReceiptsWorkspacePage() {
 
   const addLine = (method: PaymentLine["method"]) => {
     const account = accounts.find((a) => a.isActive && (a.currency || "ARS") === currency) || accounts.find((a) => a.isActive);
-    // Si ya hay facturas marcadas, el importe sugerido es lo que falta cubrir.
-    const suggested = autoApply ? 0 : Math.max(0, round2(totalApplied - totalReceived));
+    const firstPendingRow = openInvoices.find((r) => canApply(r));
+    const defaultSuggested = firstPendingRow ? Math.max(0, round2(maxApply(firstPendingRow) - totalReceived)) : 0;
+    const suggested = autoApply
+      ? (lines.length === 0 ? defaultSuggested : 0)
+      : Math.max(0, round2(totalApplied - totalReceived));
+    const firstComp = method === "Compensation" ? compensablePurchases[0] : undefined;
+    const compAmount = firstComp
+      ? round2(Math.min(firstComp.pending, suggested > 0 ? suggested : firstComp.pending))
+      : suggested;
     const id = newId();
     setLines((prev) => [...prev, {
-      id, method, amount: suggested, currency,
+      id,
+      method,
+      amount: method === "Compensation" ? compAmount : suggested,
+      currency,
       accountId: method === "BankTransfer" || method === "Cash" ? account?.id : undefined,
-      conceptId: defaultConceptId, retentionType: method === "Retention" ? "IIBB" : undefined, notes: ""
+      conceptId: defaultConceptId,
+      retentionType: method === "Retention" ? "IIBB" : undefined,
+      purchaseInvoiceId: firstComp?.invoice.id,
+      purchaseInvoiceNumber: firstComp?.invoice.formattedNumber,
+      purchaseInvoiceTotal: firstComp?.invoice.total,
+      notes: firstComp ? `Compensación FC ${firstComp.invoice.formattedNumber}` : ""
     }]);
     if (method === "Retention") setOpenDetails((d) => ({ ...d, [id]: true }));
   };
@@ -293,12 +342,21 @@ export function CollectionReceiptsWorkspacePage() {
   const updateLine = (id: string, patch: Partial<PaymentLine>) =>
     setLines((prev) => prev.map((l) => (l.id === id ? { ...l, ...patch } : l)));
 
+  const hasMixedProformaAndFiscal = useMemo(() => {
+    const activeRows = openInvoices.filter((row) => (applied[row.invoice.id] ?? 0) > 0.01);
+    const hasProforma = activeRows.some((r) => r.invoice.invoiceType === "Proforma");
+    const hasFiscal = activeRows.some((r) => r.invoice.invoiceType !== "Proforma");
+    return hasProforma && hasFiscal;
+  }, [openInvoices, applied]);
+
   // Por qué no se puede confirmar todavía, en palabras.
   const blocker = !selectedCustomer ? "Elegí el cliente que pagó."
-    : lines.length === 0 ? "Agregá cómo pagó: transferencia, efectivo, cheque o retención."
+    : lines.length === 0 ? "Agregá cómo pagó: transferencia, efectivo, cheque, retención o compensación."
     : totalReceived <= 0 ? "Indicá el importe recibido."
+    : hasMixedProformaAndFiscal ? "Las facturas Proforma (X) deben cobrarse en un recibo separado de las facturas fiscales."
     : totalApplied > totalReceived + 0.01 ? `Las facturas marcadas superan lo recibido en ${money(totalApplied - totalReceived, currency)}.`
     : lines.some((l) => l.method === "Cheque" && !l.chequeId) ? "Elegí el cheque recibido (o crealo)."
+    : lines.some((l) => l.method === "Compensation" && !l.purchaseInvoiceId) ? "Elegí la factura de proveedor a compensar."
     : lines.some((l) => (l.method === "BankTransfer" || l.method === "Cash") && !l.accountId) ? "Elegí la cuenta donde ingresó el dinero."
     : currency === "USD" && usdRate <= 1 ? "Indicá la cotización del dólar del día."
     : null;
@@ -354,6 +412,9 @@ export function CollectionReceiptsWorkspacePage() {
           retentionType: l.retentionType || null,
           retentionCertificate: l.retentionCertificate || null,
           jurisdiction: l.method === "Retention" && (l.retentionType || "IIBB") === "IIBB" ? l.jurisdiction || null : null,
+          purchaseInvoiceId: l.method === "Compensation" ? l.purchaseInvoiceId || null : null,
+          purchaseInvoiceNumber: l.method === "Compensation" ? l.purchaseInvoiceNumber || null : null,
+          purchaseInvoiceTotal: l.method === "Compensation" ? l.purchaseInvoiceTotal ?? null : null,
           notes: l.notes || null
         })) as any,
         imputations
@@ -488,6 +549,62 @@ export function CollectionReceiptsWorkspacePage() {
                         {Object.entries(JURISDICTIONS).map(([code, name]) => <option key={code} value={code}>{code} · {name}</option>)}
                       </select>
                     )}
+                    {line.method === "Compensation" && (
+                      <select
+                        aria-label="Factura de compra a compensar"
+                        value={line.purchaseInvoiceId || ""}
+                        onChange={(e) => {
+                          const chosen = compensablePurchases.find((p) => p.invoice.id === e.target.value);
+                          updateLine(line.id, {
+                            purchaseInvoiceId: e.target.value || undefined,
+                            purchaseInvoiceNumber: chosen?.invoice.formattedNumber,
+                            purchaseInvoiceTotal: chosen?.invoice.total,
+                            amount: chosen ? Math.min(chosen.pending, line.amount > 0 ? line.amount : chosen.pending) : line.amount,
+                            notes: chosen ? `Compensación FC ${chosen.invoice.formattedNumber}` : line.notes
+                          });
+                        }}
+                      >
+                        <option value="">
+                          {compensablePurchases.length === 0
+                            ? "Sin facturas de compra pendientes en esta moneda"
+                            : "Elegí factura de compra…"}
+                        </option>
+                        {compensablePurchases.map(({ invoice: p, pending }) => (
+                          <option key={p.id} value={p.id}>
+                            {p.invoiceType} {p.formattedNumber} · saldo {money(pending, p.currency || "ARS")}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    {line.method === "BankTransfer" && (() => {
+                      const accountMovements = line.accountId
+                        ? availableMovements.filter((m) => String(m.accountId || "") === line.accountId)
+                        : availableMovements;
+                      if (accountMovements.length === 0 && !line.movementId) return null;
+                      return (
+                        <select
+                          aria-label="Vincular acreditación del extracto"
+                          value={line.movementId || ""}
+                          onChange={(e) => {
+                            const mov = availableMovements.find((m) => m.id === e.target.value);
+                            updateLine(line.id, {
+                              movementId: e.target.value || undefined,
+                              accountId: mov?.accountId || line.accountId,
+                              amount: mov ? Number(mov.amount) : line.amount,
+                              notes: mov ? mov.description : line.notes,
+                              conceptId: mov?.conceptId || line.conceptId
+                            });
+                          }}
+                        >
+                          <option value="">Extracto (opcional)…</option>
+                          {accountMovements.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {shortDate(m.operationDateUtc)} · {money(m.amount, m.currency)} · {m.description}
+                            </option>
+                          ))}
+                        </select>
+                      );
+                    })()}
                     <div className="cobro-amount">
                       <span>{currency === "USD" ? "US$" : "$"}</span>
                       <input type="number" min="0" step="0.01" aria-label="Importe" value={line.amount || ""}
@@ -562,11 +679,13 @@ export function CollectionReceiptsWorkspacePage() {
             })}
             <div className="cobro-add">
               {lines.length === 0 && <span className="muted">Agregá cómo te pagaron:</span>}
-              {(Object.keys(METHODS) as PaymentLine["method"][]).map((m) => (
-                <button key={m} type="button" className="btn btn-outline compact" onClick={() => addLine(m)}>
-                  + {METHODS[m].label}
-                </button>
-              ))}
+              {(Object.keys(METHODS) as PaymentLine["method"][])
+                .filter((m) => m !== "Compensation" || Boolean(selectedCustomer?.isSupplier || compensablePurchases.length > 0))
+                .map((m) => (
+                  <button key={m} type="button" className="btn btn-outline compact" onClick={() => addLine(m)}>
+                    + {METHODS[m].label}
+                  </button>
+                ))}
             </div>
           </section>
 

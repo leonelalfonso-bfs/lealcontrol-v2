@@ -169,6 +169,10 @@ export type CollectionReceiptLineWrite = {
   conceptId?: string | null;
   retentionType?: string | null;
   retentionCertificate?: string | null;
+  jurisdiction?: string | null;
+  purchaseInvoiceId?: string | null;
+  purchaseInvoiceNumber?: string | null;
+  purchaseInvoiceTotal?: number | null;
   notes?: string | null;
 };
 

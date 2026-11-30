@@ -409,7 +409,7 @@ export function InvoicesPage() {
                       <div className="row" style={{ justifyContent: "flex-end", gap: 6 }}>
                         {canCollect && !inv.isPaid && !inv.invoiceType.startsWith("NC") && (
                           <Link
-                            to={`/finanzas/cobranzas?customerId=${inv.customerId}`}
+                            to={`/finanzas/cobranzas?customerId=${inv.customerId}&invoiceId=${inv.id}`}
                             className="btn compact"
                             title="Registrar cobro e imputar factura"
                           >

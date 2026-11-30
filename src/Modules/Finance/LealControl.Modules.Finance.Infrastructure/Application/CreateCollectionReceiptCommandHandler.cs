@@ -51,6 +51,78 @@ internal sealed class CreateCollectionReceiptCommandHandler
         var currency = snapshot.Currency;
         var description = snapshot.Description;
 
+        var compensationLines = lines
+            .Where(l => string.Equals(l.Method?.Trim(), "Compensation", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (compensationLines.Count > 0)
+        {
+            if (!body.CustomerId.HasValue)
+            {
+                return Result.Failure<CreatedCollectionReceiptDto>(
+                    FinanceErrors.Validation("Finance.Receipt.CompensationCustomerRequired", "Indicá el cliente/proveedor para registrar una compensación."));
+            }
+            if (compensationLines.Any(l => !l.PurchaseInvoiceId.HasValue || l.Amount <= 0))
+            {
+                return Result.Failure<CreatedCollectionReceiptDto>(
+                    FinanceErrors.Validation("Finance.Receipt.CompensationInvoiceRequired", "Elegí la factura de compra a compensar y un importe mayor a cero."));
+            }
+        }
+
+        // Facturas Proforma (X): se cobran y entran en cuenta corriente, pero se mantienen excluidas de Contabilidad.
+        var excludeFromAccounting = false;
+        var targetInvoiceIds = imputations.Count > 0
+            ? imputations.Select(i => i.InvoiceId).Distinct().ToList()
+            : (body.InvoiceId.HasValue ? [body.InvoiceId.Value] : []);
+        if (targetInvoiceIds.Count > 0 && _db.Database.IsRelational())
+        {
+            var salesExists = await _db.Database
+                .SqlQuery<bool>($"""SELECT to_regclass('sales.invoices') IS NOT NULL AS "Value" """)
+                .SingleAsync(ct);
+            if (salesExists)
+            {
+                var invoiceTypes = await _db.Database
+                    .SqlQuery<string>($"""
+                        SELECT "InvoiceType" AS "Value"
+                        FROM sales.invoices
+                        WHERE "TenantId" = {tenantId} AND "Id" = ANY({targetInvoiceIds.ToArray()})
+                        """)
+                    .ToListAsync(ct);
+                var hasProforma = invoiceTypes.Any(t => string.Equals(t, "Proforma", StringComparison.OrdinalIgnoreCase));
+                var hasFiscal = invoiceTypes.Any(t => !string.Equals(t, "Proforma", StringComparison.OrdinalIgnoreCase));
+                if (hasProforma && hasFiscal)
+                {
+                    return Result.Failure<CreatedCollectionReceiptDto>(
+                        FinanceErrors.Validation("Finance.Receipt.MixedProformaAndFiscal",
+                            "Las facturas Proforma (X) deben cobrarse en un recibo separado de las facturas fiscales para mantenerlas excluidas de Contabilidad."));
+                }
+                if (hasProforma && !hasFiscal && advanceAmount <= 0.01m)
+                {
+                    excludeFromAccounting = true;
+                }
+            }
+        }
+        if (!excludeFromAccounting && compensationLines.Count > 0 && _db.Database.IsRelational())
+        {
+            var purchasesExists = await _db.Database
+                .SqlQuery<bool>($"""SELECT to_regclass('purchases.purchase_invoices') IS NOT NULL AS "Value" """)
+                .SingleAsync(ct);
+            if (purchasesExists)
+            {
+                var purchaseIds = compensationLines.Select(l => l.PurchaseInvoiceId!.Value).Distinct().ToArray();
+                var purchaseTypes = await _db.Database
+                    .SqlQuery<string>($"""
+                        SELECT "InvoiceType" AS "Value"
+                        FROM purchases.purchase_invoices
+                        WHERE "TenantId" = {tenantId} AND "Id" = ANY({purchaseIds})
+                        """)
+                    .ToListAsync(ct);
+                if (purchaseTypes.Any(t => string.Equals(t, "X", StringComparison.OrdinalIgnoreCase)))
+                {
+                    excludeFromAccounting = true;
+                }
+            }
+        }
+
         var receiptId = Guid.NewGuid();
         var number = await FinanceDocumentSequences.NextNumberAsync(_db, tenantId, "RC", "RC-0001", ct);
         var mainAccountId = body.AccountId ?? lines.FirstOrDefault(l => l.AccountId.HasValue)?.AccountId ?? Guid.Empty;
@@ -262,13 +334,66 @@ internal sealed class CreateCollectionReceiptCommandHandler
             });
         }
 
+        // Compensación Cliente / Proveedor: genera en la misma transacción la Orden de Pago espejo sin mover bancos ni cajas.
+        if (compensationLines.Count > 0 && body.CustomerId.HasValue)
+        {
+            var opId = Guid.NewGuid();
+            var opNumber = await FinanceDocumentSequences.NextNumberAsync(_db, tenantId, "OP", "OP-0001", ct);
+            var compTotal = compensationLines.Sum(l => l.Amount);
+            _db.PaymentOrders.Add(new PaymentOrder
+            {
+                Id = opId,
+                TenantId = tenantId,
+                SupplierId = body.CustomerId.Value,
+                SupplierName = description,
+                OrderNumber = opNumber,
+                Amount = compTotal,
+                AdvanceAmount = 0m,
+                Currency = currency,
+                PaymentDateUtc = body.ReceiptDateUtc,
+                Notes = $"COMPENSACION:{receiptId} | Compensación con Recibo {number}",
+                Status = "Confirmed",
+                CreatedAtUtc = DateTime.UtcNow
+            });
+            foreach (var comp in compensationLines)
+            {
+                var compCurrency = string.IsNullOrWhiteSpace(comp.Currency) ? currency : comp.Currency.Trim().ToUpperInvariant();
+                var invNumber = string.IsNullOrWhiteSpace(comp.PurchaseInvoiceNumber) ? "FC-COMP" : comp.PurchaseInvoiceNumber.Trim();
+                _db.PaymentOrderLines.Add(new PaymentOrderLine
+                {
+                    Id = Guid.NewGuid(),
+                    TenantId = tenantId,
+                    PaymentOrderId = opId,
+                    Method = "Compensation",
+                    Amount = comp.Amount,
+                    Currency = compCurrency,
+                    Notes = $"Compensación Recibo {number} · {invNumber}",
+                    CreatedAtUtc = DateTime.UtcNow
+                });
+                _db.PaymentOrderImputations.Add(new PaymentOrderImputation
+                {
+                    Id = Guid.NewGuid(),
+                    TenantId = tenantId,
+                    PaymentOrderId = opId,
+                    PurchaseInvoiceId = comp.PurchaseInvoiceId!.Value,
+                    InvoiceNumber = invNumber,
+                    InvoiceTotal = comp.PurchaseInvoiceTotal ?? comp.Amount,
+                    AmountImputed = comp.Amount,
+                    CreatedAtUtc = DateTime.UtcNow
+                });
+            }
+        }
+
         await _db.SaveChangesAsync(ct);
 
-        var savedLines = await _db.CollectionReceiptLines.AsNoTracking()
-            .Where(x => x.ReceiptId == receiptId && x.TenantId == tenantId)
-            .ToListAsync(ct);
-        await FinanceAccountingPublisher.TryPostCollectionReceiptAsync(
-            _accounting, _db, receipt, savedLines, _loggerFactory.CreateLogger("FinanceAccounting"), ct);
+        if (!excludeFromAccounting)
+        {
+            var savedLines = await _db.CollectionReceiptLines.AsNoTracking()
+                .Where(x => x.ReceiptId == receiptId && x.TenantId == tenantId)
+                .ToListAsync(ct);
+            await FinanceAccountingPublisher.TryPostCollectionReceiptAsync(
+                _accounting, _db, receipt, savedLines, _loggerFactory.CreateLogger("FinanceAccounting"), ct);
+        }
 
         return Result.Success(new CreatedCollectionReceiptDto(receiptId, number, "Confirmed", advanceAmount));
     }
