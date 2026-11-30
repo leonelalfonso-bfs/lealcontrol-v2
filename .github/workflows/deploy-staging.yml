@@ -19,10 +19,24 @@ jobs:
     environment: staging
     timeout-minutes: 30
     steps:
+      # actions/checkout trata un SHA corto como nombre de rama (refs/heads/abc1234*)
+      # y con fetch-depth: 1 el fetch falla. La API sí acepta SHA abreviado, rama o tag.
       - name: Resolver el commit
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          SHA=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${TARGET_REF}" --jq .sha)
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "Ref pedido: $TARGET_REF"
+          echo "SHA completo: $SHA"
+
+      - name: Checkout
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ steps.resolve.outputs.sha }}
           fetch-depth: 1
 
       - name: Commit a desplegar
