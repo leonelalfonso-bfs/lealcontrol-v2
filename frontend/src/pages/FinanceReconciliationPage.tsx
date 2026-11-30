@@ -53,6 +53,22 @@ export function FinanceReconciliationPage() {
   const rows = (tray?.rows ?? []).filter((r) => filter === "all" || r.suggestion.type === filter
     || (filter === "Create" && r.suggestion.type.startsWith("Create")) || (filter === "Match" && r.suggestion.type === "MatchMany"));
 
+  const selectableIds = rows.filter((row) => CONFIRMABLE.includes(row.suggestion.type)).map((row) => row.id);
+  const visibleSelectedCount = selectableIds.filter((id) => selected.has(id)).length;
+  const allVisibleSelected = selectableIds.length > 0 && visibleSelectedCount === selectableIds.length;
+  const hiddenSelectedCount = selected.size - visibleSelectedCount;
+
+  const changeSelection = (ids: string[], checked: boolean) => {
+    setSelected((previous) => {
+      const next = new Set(previous);
+      for (const id of ids) {
+        if (checked) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  };
+
   const confirm = async () => {
     if (!tray) return;
     const chosen = tray.rows.filter((r) => selected.has(r.id));
@@ -82,14 +98,14 @@ export function FinanceReconciliationPage() {
     const option = r.chequeOptions?.find((o) => o.chequeId === chequeId);
     if (!option || !tray) return;
     setTray({ ...tray, rows: tray.rows.map((x) => (x.id === r.id ? { ...x, suggestion: { type: "Cheque", ...option } } : x)) });
-    setSelected(new Set(selected).add(r.id));
+    changeSelection([r.id], true);
   };
 
   const chooseTransfer = (r: Row, otherId: string) => {
     const other = allAccounts.find((a) => a.id === otherId);
     if (!other || !tray) return;
     setTray({ ...tray, rows: tray.rows.map((x) => (x.id === r.id ? { ...x, suggestion: { type: "Transfer", accountId: other.id, label: other.name } } : x)) });
-    setSelected(new Set(selected).add(r.id));
+    changeSelection([r.id], true);
   };
 
   // Cualquier movimiento sin conciliar puede ser una transferencia con otra cuenta propia (banco, caja o billetera de viáticos).
@@ -174,6 +190,9 @@ export function FinanceReconciliationPage() {
               <button key={key} type="button" className={filter === key ? "btn compact" : "btn ghost compact"} onClick={() => setFilter(key)}>{label}</button>
             ))}
             <span style={{ flex: 1 }} />
+            {hiddenSelectedCount > 0 && (
+              <span className="muted t-small">Fuera del filtro: {hiddenSelectedCount} seleccionada(s)</span>
+            )}
             <button type="button" className="btn" disabled={busy || selected.size === 0} onClick={() => void confirm()}>
               ✓ Confirmar {selected.size} sugerencia(s)
             </button>
@@ -185,17 +204,31 @@ export function FinanceReconciliationPage() {
           )}
           <div className="card pad table-wrap">
             <table>
-              <thead><tr><th /><th>Fecha</th><th>Movimiento del banco</th><th className="t-right">Débito</th><th className="t-right">Crédito</th><th>Acción sugerida</th></tr></thead>
+              <thead><tr>
+                <th scope="col">
+                  <input
+                    type="checkbox"
+                    aria-label="Seleccionar todas las sugerencias del filtro actual"
+                    title="Tildar o destildar las sugerencias del filtro actual"
+                    checked={allVisibleSelected}
+                    disabled={busy || selectableIds.length === 0}
+                    ref={(input) => { if (input) input.indeterminate = visibleSelectedCount > 0 && !allVisibleSelected; }}
+                    onChange={(event) => changeSelection(selectableIds, event.target.checked)}
+                  />
+                </th>
+                <th>Fecha</th><th>Movimiento del banco</th><th className="t-right">Débito</th><th className="t-right">Crédito</th><th>Acción sugerida</th></tr></thead>
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.id}>
                     <td>
                       {CONFIRMABLE.includes(r.suggestion.type) && (
-                        <input type="checkbox" checked={selected.has(r.id)} onChange={(e) => {
-                          const next = new Set(selected);
-                          if (e.target.checked) next.add(r.id); else next.delete(r.id);
-                          setSelected(next);
-                        }} />
+                        <input
+                          type="checkbox"
+                          aria-label={r.description}
+                          checked={selected.has(r.id)}
+                          disabled={busy}
+                          onChange={(event) => changeSelection([r.id], event.target.checked)}
+                        />
                       )}
                     </td>
                     <td>{day(r.operationDateUtc)}</td>

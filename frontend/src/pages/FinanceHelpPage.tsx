@@ -146,6 +146,9 @@ export function FinanceHelpPage() {
               <li><strong>Sin identificar</strong>: crear la orden de pago o el recibo a mano, o una regla en Conceptos y reglas para que la próxima vez se reconozca solo.</li>
             </ul>
           </Step>
+          <Step title="Usá la casilla del encabezado para tildar o destildar las sugerencias del filtro actual.">
+            En “Todos” abarca todas las sugerencias seleccionables de la cuenta. Las selecciones de otros filtros se conservan y se incluyen al confirmar.
+          </Step>
           <Step title="Revisá las sugerencias tildadas (podés destildar las que no correspondan) y tocá “✓ Confirmar”: se concilian todas juntas." />
         </Steps>
         <Tip>Una cuenta manual se carga con “+ Cargar movimiento”. Una “+ Expectativa manual” anota algo que va a entrar o salir y se empareja sola al importar el extracto.</Tip>
