@@ -19,16 +19,17 @@ public sealed record OperationalResetRequest(string Confirm);
 /// <summary>
 /// La parte de Compras y Ventas del reinicio operativo (la de Tesorería está en Finanzas). Borra todo Compras
 /// (solicitudes, cotizaciones, órdenes, recepciones, facturas de proveedor, constataciones y comprobantes
-/// importados de ARCA) y los comprobantes de venta sin CAE. Antes: revierte los asientos de las facturas de
+/// importados de ARCA) y los comprobantes de venta sin CAE que se pueden borrar. Antes: revierte los asientos de las facturas de
 /// compra, anula las recepciones (el stock baja en lo que entró) y devuelve al stock lo que habían descontado
-/// los borradores de venta. No toca facturas con CAE, presupuestos, pedidos, remitos, clientes ni productos.
+/// los borradores de venta. Conserva las ventas autorizadas o con resultado fiscal sin resolver y las compras
+/// constatadas por ARCA con sus recepciones, órdenes y comprobantes importados vinculados.
 /// </summary>
 public static class PurchasesOperationalReset
 {
     public const string ConfirmPhrase = "BORRAR COMPRAS Y FINANZAS";
 
     public sealed record Summary(int PurchaseInvoices, int PurchaseOrders, int Receptions, int Requests, int Quotations,
-        int ArcaVouchers, int SalesDrafts);
+        int ArcaVouchers, int SalesDrafts, int ProtectedPurchaseInvoices, int ProtectedSalesInvoices);
 
     public static void MapPurchasesOperationalReset(this IEndpointRouteBuilder app)
     {
@@ -43,33 +44,34 @@ public static class PurchasesOperationalReset
             if (!string.Equals(body.Confirm?.Trim(), ConfirmPhrase, StringComparison.OrdinalIgnoreCase))
                 return Results.BadRequest($"Escribí \"{ConfirmPhrase}\" para confirmar.");
             var t = tenant.TenantId;
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            var scope = GetScope(db, t);
             var summary = await CountAsync(db, t, ct);
+            await RemoveSalesDraftsAsync(db, t, scope.SalesDrafts, ct);
 
-            foreach (var id in await db.PurchaseInvoices.Where(x => x.TenantId == t).Select(x => x.Id).ToListAsync(ct))
+            foreach (var id in await scope.PurchaseInvoices.Select(x => x.Id).ToListAsync(ct))
                 await accounting.ReverseAsync(AccountingSourceModules.Purchases, id.ToString(), "Reinicio de Compras", ct);
 
             // La anulación de cada recepción ya baja el stock y deja el movimiento inverso en el kardex.
-            foreach (var id in await db.PurchaseReceptions.Where(x => x.TenantId == t && x.Status != "Cancelled").Select(x => x.Id).ToListAsync(ct))
+            foreach (var id in await scope.Receptions.Where(x => x.Status != "Cancelled").Select(x => x.Id).ToListAsync(ct))
             {
                 var cancelled = await sender.Send(new CancelPurchaseReceptionCommand(id, "Reinicio de Compras"), ct);
                 if (cancelled.IsFailure) return Results.Problem($"No se pudo anular una recepción: {cancelled.Error.Message}");
             }
             db.ChangeTracker.Clear();
 
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
-            await RemoveSalesDraftsAsync(db, t, ct);
-
-            var purchaseInvoices = db.PurchaseInvoices.Where(x => x.TenantId == t).Select(x => x.Id);
-            await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM purchases.purchase_invoice_arca_checks WHERE tenant_id = {t.Value}", ct);
-            await db.PurchaseArcaVouchers.Where(x => x.TenantId == t).ExecuteDeleteAsync(ct);
+            var purchaseInvoices = scope.PurchaseInvoices.Select(x => x.Id);
+            await db.Database.ExecuteSqlInterpolatedAsync($@"DELETE FROM purchases.purchase_invoice_arca_checks
+                WHERE tenant_id = {t.Value} AND outcome <> 'Approved'", ct);
+            await scope.ArcaVouchers.ExecuteDeleteAsync(ct);
             await db.Set<PurchaseInvoiceItem>().Where(i => purchaseInvoices.Contains(i.PurchaseInvoiceId)).ExecuteDeleteAsync(ct);
-            await db.PurchaseInvoices.Where(x => x.TenantId == t).ExecuteDeleteAsync(ct);
-            var receptions = db.PurchaseReceptions.Where(x => x.TenantId == t).Select(x => x.Id);
+            await scope.PurchaseInvoices.ExecuteDeleteAsync(ct);
+            var receptions = scope.Receptions.Select(x => x.Id);
             await db.Set<PurchaseReceptionItem>().Where(i => receptions.Contains(i.PurchaseReceptionId)).ExecuteDeleteAsync(ct);
-            await db.PurchaseReceptions.Where(x => x.TenantId == t).ExecuteDeleteAsync(ct);
-            var orders = db.PurchaseOrders.Where(x => x.TenantId == t).Select(x => x.Id);
+            await scope.Receptions.ExecuteDeleteAsync(ct);
+            var orders = scope.PurchaseOrders.Select(x => x.Id);
             await db.Set<PurchaseOrderItem>().Where(i => orders.Contains(i.PurchaseOrderId)).ExecuteDeleteAsync(ct);
-            await db.PurchaseOrders.Where(x => x.TenantId == t).ExecuteDeleteAsync(ct);
+            await scope.PurchaseOrders.ExecuteDeleteAsync(ct);
             await db.PurchaseQuotations.Where(x => x.TenantId == t).ExecuteDeleteAsync(ct);
             var requests = db.PurchaseRequests.Where(x => x.TenantId == t).Select(x => x.Id);
             await db.Set<PurchaseRequestItem>().Where(i => requests.Contains(i.PurchaseRequestId)).ExecuteDeleteAsync(ct);
@@ -84,9 +86,9 @@ public static class PurchasesOperationalReset
     /// anulado no, porque o ya lo devolvió o lo reemplazó el comprobante autorizado que hereda ese movimiento.
     /// El remito que facturaba vuelve a quedar por facturar.
     /// </summary>
-    private static async Task RemoveSalesDraftsAsync(SalesDbContext db, TenantId t, CancellationToken ct)
+    private static async Task RemoveSalesDraftsAsync(SalesDbContext db, TenantId t, IQueryable<Invoice> removable, CancellationToken ct)
     {
-        var drafts = await db.Invoices.Where(i => i.TenantId == t && i.Cae == null && i.Status != "Authorized").ToListAsync(ct);
+        var drafts = await removable.ToListAsync(ct);
         if (drafts.Count == 0) return;
         var ids = drafts.Select(i => i.Id).ToList();
         var live = drafts.Where(i => i.Status != "Cancelled").Select(i => i.Id).ToList();
@@ -118,12 +120,50 @@ public static class PurchasesOperationalReset
         await db.Invoices.Where(i => ids.Contains(i.Id)).ExecuteDeleteAsync(ct);
     }
 
-    private static async Task<Summary> CountAsync(SalesDbContext db, TenantId t, CancellationToken ct) => new(
-        await db.PurchaseInvoices.CountAsync(x => x.TenantId == t, ct),
-        await db.PurchaseOrders.CountAsync(x => x.TenantId == t, ct),
-        await db.PurchaseReceptions.CountAsync(x => x.TenantId == t, ct),
-        await db.PurchaseRequests.CountAsync(x => x.TenantId == t, ct),
-        await db.PurchaseQuotations.CountAsync(x => x.TenantId == t, ct),
-        await db.PurchaseArcaVouchers.CountAsync(x => x.TenantId == t, ct),
-        await db.Invoices.CountAsync(i => i.TenantId == t && i.Cae == null && i.Status != "Authorized", ct));
+    private sealed record ResetScope(
+        IQueryable<PurchaseInvoice> PurchaseInvoices,
+        IQueryable<PurchaseOrder> PurchaseOrders,
+        IQueryable<PurchaseReception> Receptions,
+        IQueryable<PurchaseArcaVoucher> ArcaVouchers,
+        IQueryable<Invoice> SalesDrafts);
+
+    private static ResetScope GetScope(SalesDbContext db, TenantId t)
+    {
+        var approved = db.Database.SqlQuery<Guid>($@"SELECT purchase_invoice_id AS ""Value""
+            FROM purchases.purchase_invoice_arca_checks WHERE tenant_id = {t.Value} AND outcome = 'Approved'");
+        var purchaseInvoices = db.PurchaseInvoices.Where(i => i.TenantId == t);
+        var protectedPurchases = purchaseInvoices.Where(i => approved.Contains(i.Id));
+        var receptions = db.PurchaseReceptions.Where(r => r.TenantId == t);
+        var protectedReceptions = receptions.Where(r => protectedPurchases.Any(i => i.PurchaseReceptionId == r.Id));
+        var orders = db.PurchaseOrders.Where(o => o.TenantId == t);
+        var vouchers = db.PurchaseArcaVouchers.Where(v => v.TenantId == t);
+        var unresolvedOrConfirmed = db.FiscalAuthorizationAttempts.Where(a =>
+            a.TenantId == t && (a.Status == "Reserved" || a.Status == "Pending" || a.Status == "Unknown" || a.Status == "Confirmed" || a.Cae != null));
+
+        return new ResetScope(
+            purchaseInvoices.Where(i => !approved.Contains(i.Id)),
+            orders.Where(o => !protectedPurchases.Any(i => i.PurchaseOrderId == o.Id)
+                && !protectedReceptions.Any(r => r.PurchaseOrderId == o.Id)),
+            receptions.Where(r => !protectedPurchases.Any(i => i.PurchaseReceptionId == r.Id)),
+            vouchers.Where(v => !v.PurchaseInvoiceId.HasValue || !approved.Contains(v.PurchaseInvoiceId.Value)),
+            db.Invoices.Where(i => i.TenantId == t && i.Cae == null && i.Status != "Authorized"
+                && !unresolvedOrConfirmed.Any(a => a.InvoiceId == i.Id)));
+    }
+
+    private static async Task<Summary> CountAsync(SalesDbContext db, TenantId t, CancellationToken ct)
+    {
+        var scope = GetScope(db, t);
+        var purchases = await scope.PurchaseInvoices.CountAsync(ct);
+        var sales = await scope.SalesDrafts.CountAsync(ct);
+        return new Summary(
+            purchases,
+            await scope.PurchaseOrders.CountAsync(ct),
+            await scope.Receptions.CountAsync(ct),
+            await db.PurchaseRequests.CountAsync(x => x.TenantId == t, ct),
+            await db.PurchaseQuotations.CountAsync(x => x.TenantId == t, ct),
+            await scope.ArcaVouchers.CountAsync(ct),
+            sales,
+            await db.PurchaseInvoices.CountAsync(x => x.TenantId == t, ct) - purchases,
+            await db.Invoices.CountAsync(x => x.TenantId == t, ct) - sales);
+    }
 }

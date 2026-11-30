@@ -1615,7 +1615,7 @@ export function FinanceAccountsPage() {
             {showAccountForm ? "Cerrar" : "+ Nueva cuenta"}
           </button>
           {isAdmin && (
-            <button className="btn btn-outline" onClick={() => setTreasuryResetOpen(true)} title="Borrar Compras, Tesorería y ventas sin CAE para recargar todo">
+            <button className="btn btn-outline" onClick={() => setTreasuryResetOpen(true)} title="Borrar operaciones de prueba y dejar los saldos de las cuentas en cero">
               ⚠ Reiniciar Compras y Finanzas
             </button>
           )}
@@ -1624,7 +1624,7 @@ export function FinanceAccountsPage() {
       <TreasuryResetModal
         open={treasuryResetOpen}
         onClose={() => setTreasuryResetOpen(false)}
-        onDone={() => { setSuccessMsg("Compras y Finanzas reiniciadas: corregí el saldo inicial de cada cuenta e importá los extractos."); void reloadAccounts(); }}
+        onDone={() => { setSuccessMsg("Compras y Finanzas reiniciadas. Las cuentas y billeteras quedaron con saldo cero."); void reloadAccounts(); }}
       />
       {error && <div className="alert">{error}</div>}
       {successMsg && <div className="alert">{successMsg}</div>}

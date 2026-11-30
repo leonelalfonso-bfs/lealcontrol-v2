@@ -19,9 +19,18 @@ public sealed class TreasuryResetTests : IClassFixture<FinanceWebApplicationFact
         var tenantId = FinanceWebApplicationFactory.DemoTenantId;
         var client = _factory.CreateAuthenticatedClient(tenantId);
         var accountId = Guid.NewGuid();
+        var walletId = Guid.NewGuid();
+        var otherAccountId = Guid.NewGuid();
+        var otherTenantId = Guid.NewGuid();
         await _factory.WithDbAsync(async db =>
         {
-            db.Accounts.Add(new FinancialAccount { Id = accountId, TenantId = tenantId, Name = "Banco reinicio", Currency = "ARS", Type = FinancialAccountType.Bank, IsActive = true, CreatedAtUtc = DateTime.UtcNow });
+            db.Accounts.AddRange(
+                new FinancialAccount { Id = accountId, TenantId = tenantId, Name = "Banco reinicio", Currency = "ARS", Type = FinancialAccountType.Bank, OpeningBalance = 100m, CreatedAtUtc = DateTime.UtcNow },
+                new FinancialAccount { Id = walletId, TenantId = tenantId, Name = "Billetera reinicio", Currency = "ARS", Type = FinancialAccountType.Wallet, BookingMode = FinancialAccountBookingMode.Manual, EmployeeId = Guid.NewGuid(), OpeningBalance = 25m, CreatedAtUtc = DateTime.UtcNow },
+                new FinancialAccount { Id = otherAccountId, TenantId = otherTenantId, Name = "Otra empresa", Currency = "ARS", OpeningBalance = 80m, CreatedAtUtc = DateTime.UtcNow });
+            var reportId = Guid.NewGuid();
+            db.ExpenseReports.Add(new ExpenseReport { Id = reportId, TenantId = tenantId, WalletAccountId = walletId, Status = "Approved" });
+            db.ExpenseReportLines.Add(new ExpenseReportLine { Id = Guid.NewGuid(), ReportId = reportId, TenantId = tenantId, Amount = 5m });
             db.Movements.Add(new FinancialMovement { Id = Guid.NewGuid(), TenantId = tenantId, AccountId = accountId, Kind = FinancialMovementKind.Credit, Amount = 10m, Currency = "ARS", OperationDateUtc = DateTime.UtcNow, Description = "x", CreatedAtUtc = DateTime.UtcNow });
             db.ReceivedCheques.Add(new ReceivedCheque { Id = Guid.NewGuid(), TenantId = tenantId, CheckNumber = "1", Amount = 10m, Currency = "ARS", CreatedAtUtc = DateTime.UtcNow });
             db.CollectionReceipts.Add(new CollectionReceipt { Id = Guid.NewGuid(), TenantId = tenantId, AccountId = accountId, ReceiptNumber = "R-1", Amount = 10m });
@@ -29,7 +38,16 @@ public sealed class TreasuryResetTests : IClassFixture<FinanceWebApplicationFact
             await db.SaveChangesAsync();
         });
 
+        (await client.PostAsJsonAsync("/api/v1/finance/transfers", new
+        {
+            fromAccountId = accountId, toAccountId = walletId, amount = 20m, currency = "ARS",
+            operationDateUtc = DateTime.UtcNow, description = "Transferencia de prueba"
+        })).EnsureSuccessStatusCode();
+
         var preview = await client.GetFromJsonAsync<JsonElement>("/api/v1/finance/treasury-reset");
+        preview.GetProperty("transfers").GetInt32().Should().Be(1);
+        preview.GetProperty("openingBalances").GetInt32().Should().BeGreaterThanOrEqualTo(2);
+        preview.GetProperty("expenseReports").GetInt32().Should().BeGreaterThan(0);
         preview.GetProperty("movements").GetInt32().Should().BeGreaterThan(0);
         preview.GetProperty("cheques").GetInt32().Should().BeGreaterThan(0);
 
@@ -42,8 +60,16 @@ public sealed class TreasuryResetTests : IClassFixture<FinanceWebApplicationFact
             (await db.ReceivedCheques.CountAsync(x => x.TenantId == tenantId)).Should().Be(0);
             (await db.CollectionReceipts.CountAsync(x => x.TenantId == tenantId)).Should().Be(0);
             (await db.PaymentOrders.CountAsync(x => x.TenantId == tenantId)).Should().Be(0);
-            (await db.Accounts.AnyAsync(x => x.Id == accountId)).Should().BeTrue();
+            (await db.ExpenseReports.CountAsync(x => x.TenantId == tenantId)).Should().Be(0);
+            (await db.ExpenseReportLines.CountAsync(x => x.TenantId == tenantId)).Should().Be(0);
+            (await db.Accounts.SingleAsync(x => x.Id == accountId)).OpeningBalance.Should().Be(0m);
+            (await db.Accounts.SingleAsync(x => x.Id == walletId)).OpeningBalance.Should().Be(0m);
+            (await db.Accounts.SingleAsync(x => x.Id == otherAccountId)).OpeningBalance.Should().Be(80m);
         });
+
+        var accounts = await client.GetFromJsonAsync<JsonElement>("/api/v1/finance/accounts");
+        foreach (var id in new[] { accountId, walletId })
+            accounts.EnumerateArray().Single(a => a.GetProperty("id").GetGuid() == id).GetProperty("balance").GetDecimal().Should().Be(0m);
     }
 
     [Fact]

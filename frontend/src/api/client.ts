@@ -174,9 +174,9 @@ export type CompanyDocumentWrite = { category: string; title?: string; number?: 
 export type HrArea = { id: string; name: string; sortOrder: number; positions: number; manuals: number };
 
 export const api = {
-  getTreasuryReset: () => request<{ accounts: number; movements: number; imports: number; cheques: number; receipts: number; paymentOrders: number; withholdings: number; advances: number; paymentBatches: number; fundOperations: number; expenseReportsReopened: number }>("/api/v1/finance/treasury-reset"),
+  getTreasuryReset: () => request<{ accounts: number; movements: number; imports: number; cheques: number; receipts: number; paymentOrders: number; withholdings: number; advances: number; paymentBatches: number; fundOperations: number; expenseReports: number; transfers: number; openingBalances: number }>("/api/v1/finance/treasury-reset"),
   resetTreasury: (confirm: string) => request<unknown>("/api/v1/finance/treasury-reset", { method: "POST", body: JSON.stringify({ confirm }) }),
-  getPurchasesReset: () => request<{ purchaseInvoices: number; purchaseOrders: number; receptions: number; requests: number; quotations: number; arcaVouchers: number; salesDrafts: number }>("/api/v1/purchases/operational-reset"),
+  getPurchasesReset: () => request<{ purchaseInvoices: number; purchaseOrders: number; receptions: number; requests: number; quotations: number; arcaVouchers: number; salesDrafts: number; protectedPurchaseInvoices: number; protectedSalesInvoices: number }>("/api/v1/purchases/operational-reset"),
   resetPurchases: (confirm: string) => request<unknown>("/api/v1/purchases/operational-reset", { method: "POST", body: JSON.stringify({ confirm }) }),
   deleteFinanceAccount: (accountId: string) => request<void>(`/api/v1/finance/accounts/${accountId}`, { method: "DELETE" }),
   getStatementResetPlan: (accountId: string) =>

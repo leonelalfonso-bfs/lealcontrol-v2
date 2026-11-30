@@ -50,6 +50,15 @@ public sealed class OperationalResetApiTests : IAsyncLifetime
             items = new[] { new { code = "RST-1", description = "Producto", quantity = 5m, unitPrice = 50m, vatRate = 21m } }
         }));
 
+        var protectedPurchase = (await Json(await client.PostAsJsonAsync("/api/v1/purchases/invoices", new
+        {
+            invoiceType = "A", pointOfSale = 1, invoiceNumber = 11, supplierId, supplierName = "Proveedor Ficticio",
+            supplierDocument = "30111222333", supplierTaxCondition = "ResponsableInscripto",
+            issueDate = "2026-11-02T00:00:00Z", dueDate = "2026-11-02T00:00:00Z", currency = "ARS", exchangeRate = 1m,
+            cae = "76000000000008", iibbPerception = 0m, ivaPerception = 0m, otherTaxes = 0m,
+            items = new[] { new { code = "RST-1", description = "Producto", quantity = 1m, unitPrice = 50m, vatRate = 21m } }
+        }))).GetProperty("id").GetGuid();
+
         object Sale(decimal quantity) => new
         {
             invoiceType = "B", pointOfSale = 3, customerId = Guid.NewGuid(), customerName = "Cliente Ficticio", customerDocument = "20123456786",
@@ -58,27 +67,48 @@ public sealed class OperationalResetApiTests : IAsyncLifetime
             items = new[] { new { productId, code = "RST-1", description = "Producto", quantity, unitPrice = 100m, vatRate = 21m } }
         };
         var authorized = (await Json(await client.PostAsJsonAsync("/api/v1/sales/invoices", Sale(1m)))).GetProperty("id").GetGuid();
+        var uncertain = (await Json(await client.PostAsJsonAsync("/api/v1/sales/invoices", Sale(1m)))).GetProperty("id").GetGuid();
         await using (var db = new NpgsqlConnection(_factory.DatabaseConnectionString))
         {
             await db.OpenAsync();
-            await using var cmd = new NpgsqlCommand("""UPDATE sales.invoices SET "Status" = 'Authorized', "Cae" = '76000000000009' WHERE "Id" = @id""", db);
+            await using var cmd = new NpgsqlCommand("""
+                UPDATE sales.invoices SET "Status" = 'Authorized', "Cae" = '76000000000009' WHERE "Id" = @id;
+                INSERT INTO purchases.purchase_invoice_arca_checks (purchase_invoice_id, tenant_id, outcome, detail, checked_at)
+                    SELECT "Id", "TenantId", 'Approved', 'Constatación de prueba', now()
+                    FROM purchases.purchase_invoices WHERE "Id" = @purchaseId;
+                INSERT INTO sales.fiscal_authorization_attempts
+                    ("Id", "TenantId", "InvoiceId", "PointOfSale", "VoucherType", "VoucherNumber", "IssuerCuit",
+                     "Production", "RequestHash", "RecipientDocument", "Total", "Status", "CreatedAtUtc")
+                    SELECT @attemptId, "TenantId", "Id", 3, 6, 999, '30712345671', true, repeat('a', 64),
+                           '20123456786', 121, 'Unknown', now()
+                    FROM sales.invoices WHERE "Id" = @uncertainId;
+                """, db);
             cmd.Parameters.AddWithValue("id", authorized);
+            cmd.Parameters.AddWithValue("purchaseId", protectedPurchase);
+            cmd.Parameters.AddWithValue("uncertainId", uncertain);
+            cmd.Parameters.AddWithValue("attemptId", Guid.NewGuid());
             await cmd.ExecuteNonQueryAsync();
         }
         await Json(await client.PostAsJsonAsync("/api/v1/sales/invoices", Sale(3m))); // borrador: descontó 3
-        Assert.Equal(10m + 5m - 1m - 3m, await StockAsync(client, productId));
+        Assert.Equal(10m + 5m - 1m - 1m - 3m, await StockAsync(client, productId));
 
         var preview = await Json(await client.GetAsync("/api/v1/purchases/operational-reset"));
         Assert.Equal(1, preview.GetProperty("salesDrafts").GetInt32());
+        Assert.Equal(1, preview.GetProperty("purchaseInvoices").GetInt32());
+        Assert.Equal(1, preview.GetProperty("protectedPurchaseInvoices").GetInt32());
+        Assert.Equal(2, preview.GetProperty("protectedSalesInvoices").GetInt32());
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/v1/purchases/operational-reset", new { confirm = "no" })).StatusCode);
         await Json(await client.PostAsJsonAsync("/api/v1/purchases/operational-reset", new { confirm = "BORRAR COMPRAS Y FINANZAS" }));
 
-        // Queda solo la venta con CAE: el stock es el inicial menos lo que se vendió de verdad.
-        Assert.Equal(10m - 1m, await StockAsync(client, productId));
-        Assert.Empty((await Json(await client.GetAsync("/api/v1/purchases/invoices"))).EnumerateArray());
+        // Se preservan las dos ventas protegidas y su impacto en stock.
+        Assert.Equal(10m - 1m - 1m, await StockAsync(client, productId));
+        Assert.Equal(protectedPurchase, Assert.Single((await Json(await client.GetAsync("/api/v1/purchases/invoices"))).EnumerateArray()).GetProperty("id").GetGuid());
+        var fiscalChecks = await Json(await client.GetAsync("/api/v1/purchases/invoices/arca-checks"));
+        Assert.Equal("Approved", Assert.Single(fiscalChecks.EnumerateArray()).GetProperty("outcome").GetString());
         var after = await Json(await client.GetAsync("/api/v1/purchases/operational-reset"));
         Assert.Equal(0, after.GetProperty("receptions").GetInt32());
         Assert.Equal(0, after.GetProperty("salesDrafts").GetInt32());
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/v1/sales/invoices/{authorized}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/v1/sales/invoices/{uncertain}")).StatusCode);
     }
 }
