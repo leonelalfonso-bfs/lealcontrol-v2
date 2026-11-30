@@ -114,13 +114,13 @@ export function FinanceHelpPage() {
             algo, el sistema dice qué. Se van con ella su perfil de importación, sus reglas propias y la cuenta contable asignada.
           </Step>
           <Step title="“⚠ Reiniciar Compras y Finanzas” (solo administradores, en Bancos y Cajas) borra todo lo operativo para recargarlo desde cero.">
-            Compras completo (solicitudes, cotizaciones, órdenes, recepciones, facturas de proveedor y comprobantes importados de ARCA), los
-            comprobantes de venta sin CAE, y Tesorería: movimientos de todas las cuentas, importaciones, cheques, recibos, órdenes de pago,
-            retenciones, anticipos, lotes de pago y operaciones de FCI. Los asientos se revierten, el stock baja en lo recibido y vuelve lo
-            que descontaron los borradores de venta; las rendiciones aprobadas vuelven a abiertas. No se tocan facturas con CAE, presupuestos,
-            pedidos, remitos, clientes, proveedores ni productos; quedan las cuentas, conceptos, reglas, fondos y la numeración. Muestra los
-            totales antes y pide escribir BORRAR COMPRAS Y FINANZAS. Después, en cada
-            cuenta, “♻ Reiniciar extracto” deja cargar el saldo inicial, y se importan los extractos.
+            Borra las operaciones de Compras, los comprobantes de venta sin autorización fiscal y las operaciones de Tesorería,
+            incluidas transferencias entre cuentas y rendiciones. Revierte los asientos y el stock de las operaciones borradas.
+            Conserva las compras constatadas por ARCA con las recepciones, órdenes y comprobantes importados vinculados,
+            y las ventas autorizadas o con resultado fiscal pendiente. Conserva también presupuestos, pedidos, remitos y datos maestros.
+            Las cuentas y billeteras se conservan con saldo cero, junto con sus reglas, conceptos y numeración.
+            La vista previa muestra el alcance y pide escribir BORRAR COMPRAS Y FINANZAS. Si el próximo extracto empieza con saldo,
+            usá “♻ Reiniciar extracto” para cargarlo antes de importar.
           </Step>
           <Step title="Columnas “Saldo sistema” y “Saldo extracto”: en cada renglón, el saldo que calcula el sistema y el que informa el banco.">
             En verde coinciden; en rojo hay diferencia (pasá el mouse para verla). La primera diferencia de la lista, de abajo hacia arriba, marca

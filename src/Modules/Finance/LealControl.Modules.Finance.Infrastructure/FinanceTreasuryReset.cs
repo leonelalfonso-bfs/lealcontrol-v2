@@ -12,9 +12,9 @@ public sealed record TreasuryResetRequest(string Confirm);
 /// <summary>
 /// Reinicio total de Tesorería de la empresa, para volver a cargar todo desde los extractos: borra movimientos
 /// de todas las cuentas, importaciones, cheques, recibos, órdenes de pago (con retenciones, anticipos y lotes de
-/// pago) y operaciones de FCI. Los asientos de recibos y órdenes se revierten en Contabilidad; las rendiciones
-/// aprobadas vuelven a abiertas. Se conservan las cuentas, conceptos, reglas, fondos y la numeración (los
-/// números ya entregados no se repiten). Facturas de venta y compra no se tocan: vuelven a figurar impagas.
+/// pago), rendiciones y operaciones de FCI. Los asientos de recibos y órdenes se revierten en Contabilidad.
+/// Se conservan las cuentas con saldo inicial cero, conceptos, reglas, fondos y la numeración (los números
+/// ya entregados no se repiten). Facturas de venta y compra no se tocan: vuelven a figurar impagas.
 /// </summary>
 internal static class FinanceTreasuryReset
 {
@@ -22,7 +22,7 @@ internal static class FinanceTreasuryReset
     public const string ConfirmPhrase = "BORRAR COMPRAS Y FINANZAS";
 
     public sealed record Summary(int Accounts, int Movements, int Imports, int Cheques, int Receipts, int PaymentOrders,
-        int Withholdings, int Advances, int PaymentBatches, int FundOperations, int ExpenseReportsReopened);
+        int Withholdings, int Advances, int PaymentBatches, int FundOperations, int ExpenseReports, int Transfers, int OpeningBalances);
 
     public static void MapTreasuryResetEndpoints(IEndpointRouteBuilder endpoints)
     {
@@ -56,11 +56,11 @@ internal static class FinanceTreasuryReset
             await db.PaymentOrderLines.Where(x => x.TenantId == t).ExecuteDeleteAsync(ct);
             await db.PaymentOrders.Where(x => x.TenantId == t).ExecuteDeleteAsync(ct);
             await db.ReceivedCheques.Where(x => x.TenantId == t).ExecuteDeleteAsync(ct);
-            await db.ExpenseReportLines.Where(x => x.TenantId == t && x.MovementId != null)
-                .ExecuteUpdateAsync(s => s.SetProperty(x => x.MovementId, (Guid?)null), ct);
-            await db.ExpenseReports.Where(x => x.TenantId == t && x.Status == "Approved")
-                .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, "Open").SetProperty(x => x.ApprovedBy, (string?)null).SetProperty(x => x.ApprovedAtUtc, (DateTime?)null), ct);
+            await db.ExpenseReportLines.Where(x => x.TenantId == t).ExecuteDeleteAsync(ct);
+            await db.ExpenseReports.Where(x => x.TenantId == t).ExecuteDeleteAsync(ct);
             await db.Movements.Where(x => x.TenantId == t).ExecuteDeleteAsync(ct);
+            await db.Accounts.Where(x => x.TenantId == t && x.OpeningBalance != 0m)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.OpeningBalance, 0m), ct);
             await db.BankStatementImports.Where(x => x.TenantId == t).ExecuteDeleteAsync(ct);
             await db.InvestmentFundOperations.Where(x => x.TenantId == t).ExecuteDeleteAsync(ct);
             await tx.CommitAsync(ct);
@@ -79,5 +79,7 @@ internal static class FinanceTreasuryReset
         await db.CustomerAdvances.CountAsync(x => x.TenantId == t, ct),
         await db.PaymentBatches.CountAsync(x => x.TenantId == t, ct),
         await db.InvestmentFundOperations.CountAsync(x => x.TenantId == t, ct),
-        await db.ExpenseReports.CountAsync(x => x.TenantId == t && x.Status == "Approved", ct));
+        await db.ExpenseReports.CountAsync(x => x.TenantId == t, ct),
+        await db.Movements.Where(x => x.TenantId == t && x.TransferId != null).Select(x => x.TransferId).Distinct().CountAsync(ct),
+        await db.Accounts.CountAsync(x => x.TenantId == t && x.OpeningBalance != 0m, ct));
 }
