@@ -38,6 +38,21 @@ internal static class FinanceVoid
         receipt.Status = "Voided";
         receipt.VoidReason = body.Reason.Trim();
         receipt.VoidedAtUtc = DateTime.UtcNow;
+
+        // Si el recibo tenía una Orden de Pago espejo por compensación, se anula en conjunto.
+        var compPrefix = $"COMPENSACION:{id}";
+        var mirrorOrders = await db.PaymentOrders
+            .Where(x => x.TenantId == tenantId && x.Status != "Voided" && x.Notes != null && x.Notes.StartsWith(compPrefix))
+            .ToListAsync(ct);
+        foreach (var mirror in mirrorOrders)
+        {
+            db.PaymentOrderImputations.RemoveRange(
+                await db.PaymentOrderImputations.Where(x => x.PaymentOrderId == mirror.Id && x.TenantId == tenantId).ToListAsync(ct));
+            mirror.Status = "Voided";
+            mirror.VoidReason = $"Anulado junto al recibo {receipt.ReceiptNumber}: {body.Reason.Trim()}";
+            mirror.VoidedAtUtc = DateTime.UtcNow;
+        }
+
         await db.SaveChangesAsync(ct);
         return Results.Ok(new { receipt.Id, receipt.Status, receipt.VoidReason });
     }
@@ -101,6 +116,28 @@ internal static class FinanceVoid
         foreach (var w in await db.Withholdings.Where(x => x.TenantId == tenantId && x.PaymentOrderId == id).ToListAsync(ct)) w.Status = "Voided";
         order.VoidReason = body.Reason.Trim();
         order.VoidedAtUtc = DateTime.UtcNow;
+
+        // Si es una OP espejo generada por compensación, anular también el recibo origen si seguía activo.
+        if (order.Notes is not null && order.Notes.StartsWith("COMPENSACION:", StringComparison.Ordinal))
+        {
+            var rawId = order.Notes["COMPENSACION:".Length..].Split('|', ' ')[0].Trim();
+            if (Guid.TryParse(rawId, out var linkedReceiptId))
+            {
+                var linkedReceipt = await db.CollectionReceipts
+                    .SingleOrDefaultAsync(x => x.Id == linkedReceiptId && x.TenantId == tenantId && x.Status != "Voided", ct);
+                if (linkedReceipt is not null)
+                {
+                    db.CollectionReceiptImputations.RemoveRange(
+                        await db.CollectionReceiptImputations.Where(x => x.ReceiptId == linkedReceipt.Id && x.TenantId == tenantId).ToListAsync(ct));
+                    db.CustomerAdvances.RemoveRange(
+                        await db.CustomerAdvances.Where(x => x.CollectionReceiptId == linkedReceipt.Id && x.TenantId == tenantId).ToListAsync(ct));
+                    linkedReceipt.Status = "Voided";
+                    linkedReceipt.VoidReason = $"Anulado junto a la OP {order.OrderNumber}: {body.Reason.Trim()}";
+                    linkedReceipt.VoidedAtUtc = DateTime.UtcNow;
+                }
+            }
+        }
+
         await db.SaveChangesAsync(ct);
         return Results.Ok(new { order.Id, order.Status, order.VoidReason });
     }

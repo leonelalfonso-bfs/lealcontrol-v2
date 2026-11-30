@@ -171,11 +171,14 @@ internal static class FinanceAccountingPublisher
     private static Dictionary<string, decimal> BuildReceiptAmounts(
         CollectionReceipt receipt, IReadOnlyList<CollectionReceiptLine> lines, decimal realizedDifferenceArs)
     {
-        decimal bank = 0, cash = 0, cheque = 0, retention = 0;
+        decimal bank = 0, cash = 0, cheque = 0, retention = 0, compensation = 0;
         foreach (var line in lines)
         {
             var method = line.Method ?? "";
-            if (method.Contains("Bank", StringComparison.OrdinalIgnoreCase)
+            if (method.Equals("Compensation", StringComparison.OrdinalIgnoreCase)
+                || method.Contains("Compens", StringComparison.OrdinalIgnoreCase))
+                compensation += line.Amount;
+            else if (method.Contains("Bank", StringComparison.OrdinalIgnoreCase)
                 || method.Contains("Transfer", StringComparison.OrdinalIgnoreCase))
                 bank += line.Amount;
             else if (method.Contains("Cash", StringComparison.OrdinalIgnoreCase))
@@ -197,11 +200,12 @@ internal static class FinanceAccountingPublisher
         {
             [AccountingAmountSources.Total] = receipt.Amount,
             [AccountingAmountSources.Withholdings] = retention,
-            [AccountingAmountSources.PaymentAmount] = Math.Max(0m, receipt.Amount - retention),
+            [AccountingAmountSources.PaymentAmount] = Math.Max(0m, receipt.Amount - retention - compensation),
             [AccountingAmountSources.BankAmount] = bank,
             [AccountingAmountSources.CashAmount] = cash,
             [AccountingAmountSources.ChequeAmount] = cheque,
             [AccountingAmountSources.RetentionAmount] = retention,
+            [AccountingAmountSources.CompensationAmount] = compensation,
             [AccountingAmountSources.ImputedAmount] = imputed,
             [AccountingAmountSources.AdvanceAmount] = receipt.AdvanceAmount
         };

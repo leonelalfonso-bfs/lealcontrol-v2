@@ -702,9 +702,10 @@ public sealed class AccountingDbContext : DbContext
             Description = "Modelo para imputación contable de cobranzas con valores y retenciones sufridas.",
             Status = "Active"
         };
-        collection.Lines.Add(new JournalTemplateLine { TemplateId = collection.Id, TenantId = tenantId, OrderIndex = 1, AccountCode = "1.1.01.001", AccountName = "Caja Central Administración", DebitCredit = "Debit", AmountSource = "PaymentAmount", Condition = "Always" });
+        collection.Lines.Add(new JournalTemplateLine { TemplateId = collection.Id, TenantId = tenantId, OrderIndex = 1, AccountCode = "1.1.01.001", AccountName = "Caja Central Administración", DebitCredit = "Debit", AmountSource = "PaymentAmount", Condition = "IfHasPaymentAmount" });
         collection.Lines.Add(new JournalTemplateLine { TemplateId = collection.Id, TenantId = tenantId, OrderIndex = 2, AccountCode = "1.1.03.002", AccountName = "Retenciones y Percepciones IIBB", DebitCredit = "Debit", AmountSource = "Withholdings", Condition = "IfHasWithholding" });
-        collection.Lines.Add(new JournalTemplateLine { TemplateId = collection.Id, TenantId = tenantId, OrderIndex = 3, AccountCode = "1.1.02.001", AccountName = "Deudores por Ventas (Clientes)", DebitCredit = "Credit", AmountSource = "Total", Condition = "Always" });
+        collection.Lines.Add(new JournalTemplateLine { TemplateId = collection.Id, TenantId = tenantId, OrderIndex = 3, AccountCode = "2.1.01.001", AccountName = "Proveedores de Mercaderías & Servicios", DebitCredit = "Debit", AmountSource = AccountingAmountSources.CompensationAmount, Condition = "IfHasCompensationAmount" });
+        collection.Lines.Add(new JournalTemplateLine { TemplateId = collection.Id, TenantId = tenantId, OrderIndex = 4, AccountCode = "1.1.02.001", AccountName = "Deudores por Ventas (Clientes)", DebitCredit = "Credit", AmountSource = "Total", Condition = "Always" });
         AddCollectionExchangeLines(collection);
 
         var payment = new JournalTemplate
@@ -785,6 +786,21 @@ public sealed class AccountingDbContext : DbContext
             AddCollectionExchangeLines(collectionTemplate);
             foreach (var line in collectionTemplate.Lines.Skip(collectionTemplate.Lines.Count - 2))
                 Entry(line).State = EntityState.Added;
+            collectionTemplate.UpdatedAtUtc = DateTime.UtcNow;
+        }
+        if (collectionTemplate is not null && !collectionTemplate.Lines.Any(l => l.AmountSource == AccountingAmountSources.CompensationAmount))
+        {
+            var payLine = collectionTemplate.Lines.FirstOrDefault(l => l.AmountSource == AccountingAmountSources.PaymentAmount && l.Condition == "Always");
+            if (payLine is not null) payLine.Condition = "IfHasPaymentAmount";
+            var nextIdx = collectionTemplate.Lines.Count == 0 ? 1 : collectionTemplate.Lines.Max(l => l.OrderIndex) + 1;
+            var compLine = new JournalTemplateLine
+            {
+                TemplateId = collectionTemplate.Id, TenantId = collectionTemplate.TenantId, OrderIndex = nextIdx,
+                AccountCode = "2.1.01.001", AccountName = "Proveedores de Mercaderías & Servicios",
+                DebitCredit = "Debit", AmountSource = AccountingAmountSources.CompensationAmount, Condition = "IfHasCompensationAmount"
+            };
+            collectionTemplate.Lines.Add(compLine);
+            Entry(compLine).State = EntityState.Added;
             collectionTemplate.UpdatedAtUtc = DateTime.UtcNow;
         }
         if (installed)

@@ -14,7 +14,10 @@ public sealed record CollectionReceiptLineInput(
     string? RetentionType,
     string? RetentionCertificate,
     string? Notes,
-    string? Jurisdiction = null);
+    string? Jurisdiction = null,
+    Guid? PurchaseInvoiceId = null,
+    string? PurchaseInvoiceNumber = null,
+    decimal? PurchaseInvoiceTotal = null);
 
 public sealed record CollectionReceiptImputationInput(
     Guid InvoiceId,

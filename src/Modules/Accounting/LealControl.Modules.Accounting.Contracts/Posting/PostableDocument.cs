@@ -85,6 +85,7 @@ public static class AccountingAmountSources
     public const string ThirdPartyChequeAmount = "ThirdPartyChequeAmount";
     public const string OwnChequeAmount = "OwnChequeAmount";
     public const string RetentionAmount = "RetentionAmount";
+    public const string CompensationAmount = "CompensationAmount";
     public const string ImputedAmount = "ImputedAmount";
     public const string AdvanceAmount = "AdvanceAmount";
     // Sueldos (liquidación de RRHH).

@@ -62,7 +62,7 @@ internal static class CurrentAccounts
     public static async Task<Snapshot> LoadAsync(SalesDbContext db, TenantId tenantId, CancellationToken ct)
     {
         var sales = await db.Invoices.AsNoTracking()
-            .Where(i => i.TenantId == tenantId && i.Status != "Cancelled" && i.Status != "Rejected" && i.InvoiceType != "Proforma")
+            .Where(i => i.TenantId == tenantId && i.Status != "Cancelled" && i.Status != "Rejected")
             .Select(i => new SaleRow(i.Id, i.CustomerId, i.InvoiceType, i.Status, i.PointOfSale, i.InvoiceNumber,
                 i.FormattedNumber, i.IssueDate, i.CreatedAtUtc, i.Currency, i.ExchangeRate, i.Total, i.Notes,
                 i.ExchangeDifferenceImputationId))
@@ -189,6 +189,8 @@ internal static class CurrentAccounts
 
     private static string Label(string type, bool usd, bool purchase)
     {
+        if (!purchase && string.Equals(type, "Proforma", StringComparison.OrdinalIgnoreCase))
+            return usd ? "Factura Proforma (USD)" : "Factura Proforma";
         var letter = type.Length > 0 ? type[^1..] : "";
         var fce = type.Contains("FCE_", StringComparison.Ordinal);
         var kind = IsCredit(type) ? "Nota de Crédito" : IsDebit(type) ? "Nota de Débito" : "Factura";
