@@ -654,3 +654,79 @@
   box-shadow: var(--lc-raise-3);
   color: var(--lc-ink);
 }
+
+/* Favoritos y acceso directo al catálogo de pantallas. */
+.ins-favorites {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 29dvh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.ins-favorites__header,
+.ins-favorites__row,
+.ins-module-picker__row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ins-favorites__header {
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.ins-favorites__header .ins-nav__group-label { padding-bottom: 0; }
+.ins-favorites__row .ins-nav__item,
+.ins-module-picker__row .ins-nav__item { flex: 1; min-width: 0; }
+
+.ins-favorites__edit,
+.ins-favorites__move {
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ins-ink-2);
+  padding: 4px;
+  cursor: pointer;
+}
+
+.ins-favorites__move { display: grid; place-items: center; }
+.ins-favorites__edit:hover,
+.ins-favorites__move:hover:not(:disabled) { background: var(--ins-surface-2); }
+.ins-favorites__move:disabled,
+.ins-favorite-button:disabled { opacity: .45; cursor: default; }
+.ins-favorite-button[aria-pressed="true"] { color: var(--lc-accent-strong); }
+.ins-favorite-button[aria-pressed="true"] path { fill: currentColor; }
+
+.ins-module-picker {
+  display: grid;
+  grid-template-columns: minmax(110px, 1fr) minmax(0, 2fr);
+  gap: clamp(8px, 3vw, 24px);
+}
+
+.ins-module-picker__modules,
+.ins-module-picker__screens {
+  max-height: min(60dvh, 580px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.ins-module-picker__modules {
+  border-right: 1px solid var(--lc-line);
+  padding-right: 8px;
+}
+
+.ins-module-picker__modules .ins-nav__group + .ins-nav__group { margin-top: 12px; }
+.ins-module-picker__modules .ins-nav__module { overflow-wrap: anywhere; }
+.ins-module-picker__modules .ins-nav__module[aria-pressed="true"],
+.ins-module-picker__row .ins-nav__item.active {
+  background: var(--lc-accent-soft);
+  color: var(--lc-accent-ink);
+}
+
+.ins-module-picker__screens h4 { margin: 0 0 8px; }
+.ins-module-picker__row { min-height: 40px; }
+.ins-module-picker__row .ins-nav__item { overflow-wrap: anywhere; }
+.ins-module-picker__row .ins-favorite-button { width: 30px; height: 30px; flex: none; }

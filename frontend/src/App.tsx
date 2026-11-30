@@ -374,6 +374,7 @@ export function App() {
         tenant={tenant}
         availableTenants={availableTenants}
         onSwitchTenant={(id) => switchTenant(id)}
+        userId={user?.id ?? ""}
         userName={user?.fullName ?? ""}
         userRole={user?.role ?? ""}
         onLogout={logout}

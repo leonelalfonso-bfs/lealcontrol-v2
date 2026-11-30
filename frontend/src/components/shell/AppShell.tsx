@@ -7,6 +7,7 @@ import { tenantTitle } from "../../utils/tenantLabel";
 import { CommunicationsNotificationBell } from "../CommunicationsNotificationBell";
 import { NoticesBell } from "../notices/NoticesBell";
 import { Icon } from "../ui/Icon";
+import { Modal } from "../ui/Modal";
 import { CommandPalette, type RecentPage } from "./CommandPalette";
 
 type TenantOption = { id: string; legalName: string; tradeName?: string | null; documentNumber?: string | null };
@@ -21,6 +22,7 @@ type AppShellProps = {
   tenant: TenantOption | null | undefined;
   availableTenants: readonly TenantOption[];
   onSwitchTenant: (tenantId: string) => void;
+  userId: string;
   userName: string;
   userRole: string;
   onLogout: () => void;
@@ -34,6 +36,7 @@ type AppShellProps = {
   };
 };
 
+const FAVORITE_LIMIT = 6;
 const RECENT_KEY = "ins-recent-pages";
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -127,6 +130,7 @@ export function AppShell({
   tenant,
   availableTenants,
   onSwitchTenant,
+  userId,
   userName,
   userRole,
   onLogout,
@@ -140,6 +144,21 @@ export function AppShell({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [expanded, setExpanded] = useState<string[]>([]);
   const [recent, setRecent] = useState<RecentPage[]>(() => readJson<RecentPage[]>(RECENT_KEY, []));
+  const [modulePickerId, setModulePickerId] = useState<string | null>(null);
+  const [editingFavorites, setEditingFavorites] = useState(false);
+  const currentTenantId = tenant?.id ?? "";
+  const favoriteKey = JSON.stringify(["ins-favorite-pages", userId, currentTenantId]);
+  const [favoriteState, setFavoriteState] = useState<{ key: string; paths: string[] } | null>(null);
+  const storedFavorites = useMemo(() => {
+    const value = readJson<unknown>(favoriteKey, []);
+    return Array.isArray(value) ? [...new Set(value.filter((path): path is string => typeof path === "string"))] : [];
+  }, [favoriteKey]);
+  const favoritePaths = favoriteState?.key === favoriteKey ? favoriteState.paths : storedFavorites;
+  const favorites = favoritePaths.flatMap((path) => {
+    const module = modules.find((entry) => entry.items.some((item) => item.path === path));
+    const item = module?.items.find((entry) => entry.path === path);
+    return module && item ? [{ module, item }] : [];
+  });
   const companyMenu = usePopover();
   const userMenu = usePopover();
   const newMenu = usePopover();
@@ -147,13 +166,62 @@ export function AppShell({
   const actions = useMemo(() => allowedQuickActions(allowedModuleIds), [allowedModuleIds]);
   const activeItem = resolveActiveItem(activeModule, location.pathname);
   const leafLabel = resolveLeafLabel(activeItem?.path, location.pathname);
+  const currentMenuItem = activeItem && modules.some((module) =>
+    module.id === activeModule.id && module.items.some((item) => item.path === activeItem.path)
+  ) ? activeItem : null;
+  const selectedModule = modules.find((module) => module.id === modulePickerId) ?? modules[0];
+
+  function saveFavorites(paths: string[]) {
+    setFavoriteState({ key: favoriteKey, paths });
+    writeJson(favoriteKey, paths);
+  }
+
+  function toggleFavorite(path: string) {
+    if (favoritePaths.includes(path)) {
+      saveFavorites(favoritePaths.filter((entry) => entry !== path));
+    } else if (favorites.length < FAVORITE_LIMIT) {
+      saveFavorites([...favoritePaths, path]);
+    }
+  }
+
+  function moveFavorite(index: number, direction: -1 | 1) {
+    const first = favoritePaths.indexOf(favorites[index].item.path);
+    const second = favoritePaths.indexOf(favorites[index + direction].item.path);
+    const next = [...favoritePaths];
+    [next[first], next[second]] = [next[second], next[first]];
+    saveFavorites(next);
+  }
+
+  function renderFavoriteButton(item: NavigationItem) {
+    const pinned = favoritePaths.includes(item.path);
+    const full = !pinned && favorites.length >= FAVORITE_LIMIT;
+    const label = pinned ? `Quitar ${item.label} de favoritos` : `Fijar ${item.label} en favoritos`;
+    return (
+      <button
+        type="button"
+        className="ins-icon-btn ins-favorite-button"
+        aria-label={label}
+        aria-pressed={pinned}
+        title={full ? "Ya tenés 6 favoritos. Quitá uno para agregar otro." : label}
+        disabled={full}
+        onClick={() => toggleFavorite(item.path)}
+      >
+        <Icon name="star" size={16} />
+      </button>
+    );
+  }
 
   // Acordeón: al cambiar de módulo se despliega solo el actual (los demás se abren a mano).
   useEffect(() => {
     setExpanded([activeModule.id]);
   }, [activeModule.id]);
 
-  useEffect(() => setDrawerOpen(false), [location.pathname]);
+  useEffect(() => {
+    setDrawerOpen(false);
+    setModulePickerId(null);
+  }, [location.pathname, currentTenantId]);
+
+  useEffect(() => setEditingFavorites(false), [favoriteKey]);
 
   // El ítem activo siempre visible dentro del menú.
   const navRef = useRef<HTMLElement>(null);
@@ -184,6 +252,7 @@ export function AppShell({
     const onKey = (event: globalThis.KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
+        setModulePickerId(null);
         setPaletteOpen((v) => !v);
       }
     };
@@ -199,7 +268,6 @@ export function AppShell({
     (area) => area.modules.length > 0
   );
 
-  const currentTenantId = tenant?.id ?? "";
   const canSwitch = availableTenants.length > 1;
   const shortcutLabel = isMac ? "⌘K" : "Ctrl K";
 
@@ -267,6 +335,59 @@ export function AppShell({
           <span>Buscar o ir a…</span>
           <kbd className="ins-kbd">{shortcutLabel}</kbd>
         </button>
+
+        <button
+          type="button"
+          className="ins-cmdk-trigger"
+          aria-haspopup="dialog"
+          onClick={() => setModulePickerId(activeModule.id)}
+        >
+          <Icon name="grid" size={16} />
+          <span>Todos los módulos</span>
+          <Icon name="chevronRight" size={14} />
+        </button>
+
+        {favorites.length > 0 && (
+          <nav className="ins-favorites" aria-label="Favoritos">
+            <div className="ins-favorites__header">
+              <span className="ins-nav__group-label">Favoritos</span>
+              {favorites.length > 1 && (
+                <button
+                  type="button"
+                  className="ins-favorites__edit"
+                  aria-pressed={editingFavorites}
+                  onClick={() => setEditingFavorites((value) => !value)}
+                >
+                  {editingFavorites ? "Listo" : "Ordenar"}
+                </button>
+              )}
+            </div>
+            {favorites.map(({ module, item }, index) => (
+              <div className="ins-favorites__row" key={item.path}>
+                <NavLink
+                  to={item.path}
+                  end={item.end ?? item.path === "/"}
+                  className="ins-nav__item"
+                  onClick={() => setDrawerOpen(false)}
+                  title={`${module.label} · ${item.label}`}
+                >
+                  <Icon name={module.glyph} size={14} />
+                  <span className="ins-nav__label">{item.label}</span>
+                </NavLink>
+                {editingFavorites && favorites.length > 1 && (
+                  <>
+                    <button type="button" className="ins-favorites__move" aria-label={`Subir ${item.label}`} disabled={index === 0} onClick={() => moveFavorite(index, -1)}>
+                      <Icon name="arrowUp" size={14} />
+                    </button>
+                    <button type="button" className="ins-favorites__move" aria-label={`Bajar ${item.label}`} disabled={index === favorites.length - 1} onClick={() => moveFavorite(index, 1)}>
+                      <Icon name="arrowDown" size={14} />
+                    </button>
+                  </>
+                )}
+              </div>
+            ))}
+          </nav>
+        )}
 
         <nav className="ins-nav" aria-label="Módulos" ref={navRef}>
           {grouped.map((area) => (
@@ -425,6 +546,7 @@ export function AppShell({
               </>
             )}
           </nav>
+          {currentMenuItem && renderFavoriteButton(currentMenuItem)}
           <button type="button" className="ins-search-pill" onClick={() => setPaletteOpen(true)} aria-label="Abrir buscador universal">
             <Icon name="search" size={16} />
             <span>Buscar…</span>
@@ -477,6 +599,56 @@ export function AppShell({
 
         {children}
       </div>
+
+      <Modal
+        open={modulePickerId !== null}
+        onClose={() => setModulePickerId(null)}
+        title="Todos los módulos"
+        contentStyle={{ width: "min(850px, 100%)" }}
+      >
+        <div className="ins-module-picker">
+          <nav className="ins-module-picker__modules" aria-label="Elegir módulo">
+            {grouped.map((area) => (
+              <div className="ins-nav__group" key={area.id}>
+                <span className="ins-nav__group-label">{area.label}</span>
+                {area.modules.map((module) => (
+                  <button
+                    type="button"
+                    key={module.id}
+                    className="ins-nav__module"
+                    aria-pressed={selectedModule?.id === module.id}
+                    onClick={() => setModulePickerId(module.id)}
+                  >
+                    <Icon name={module.glyph} size={16} />
+                    <span>{module.label}</span>
+                  </button>
+                ))}
+              </div>
+            ))}
+          </nav>
+          {selectedModule && (
+            <section className="ins-module-picker__screens" aria-label={`Pantallas de ${selectedModule.label}`}>
+              <h4>{selectedModule.label}</h4>
+              {selectedModule.items.map((item) => (
+                <div className="ins-module-picker__row" key={item.path}>
+                  <NavLink
+                    className="ins-nav__item"
+                    to={item.path}
+                    end={item.end ?? item.path === "/"}
+                    onClick={() => {
+                      setModulePickerId(null);
+                      setDrawerOpen(false);
+                    }}
+                  >
+                    {item.label}
+                  </NavLink>
+                  {renderFavoriteButton(item)}
+                </div>
+              ))}
+            </section>
+          )}
+        </div>
+      </Modal>
 
       <CommandPalette
         open={paletteOpen}

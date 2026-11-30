@@ -11,6 +11,7 @@ const SECTIONS = [
   { id: "usuarios", title: "Usuarios y permisos" },
   { id: "avisos", title: "Mis avisos" },
   { id: "respaldo", title: "Respaldo" },
+  { id: "navegacion", title: "Encontrar pantallas y ordenar favoritos" },
   { id: "problemas", title: "Cuando el sistema no te deja" }
 ];
 
@@ -141,6 +142,20 @@ export function ConfigurationHelpPage() {
         <p style={{ margin: 0 }}>
           “Descargar copia (.sql.gz)” baja una copia completa de los datos de la empresa. Además, el sistema guarda una copia cifrada todas las noches fuera del servidor.
         </p>
+      </ManualPart>
+
+      <ManualPart id="navegacion" title="Encontrar pantallas y ordenar favoritos">
+        <Steps>
+          <Step title="Abrí Todos los módulos en el menú lateral.">
+            Elegí un módulo y después la pantalla que querés abrir.
+          </Step>
+          <Step title="Tocá la estrella para fijar o quitar una pantalla.">
+            Está en la barra superior y junto a cada pantalla del panel. Podés tener hasta seis favoritos por usuario y empresa en este navegador.
+          </Step>
+          <Step title="Usá Ordenar en Favoritos para mover tus accesos.">
+            Subilos o bajalos con las flechas y tocá Listo al terminar.
+          </Step>
+        </Steps>
       </ManualPart>
 
       <ManualPart id="problemas" title="10. Cuando el sistema no te deja">
