@@ -85,6 +85,10 @@ public sealed class PendingBankAutoMatchTests : IClassFixture<FinanceWebApplicat
             // Un solo movimiento suma al saldo.
             (await db.Movements.Where(x => x.AccountId == account).ToListAsync()).Count(FinanceImport.CountsTowardBankBalance).Should().Be(1);
         });
+        // Y en la pantalla se ve una sola línea: la del banco, conciliada.
+        var rows = await client.GetFromJsonAsync<JsonElement>($"/api/v1/finance/accounts/{account}/movements-detail");
+        rows.GetArrayLength().Should().Be(1);
+        rows[0].GetProperty("id").GetGuid().Should().Be(row);
     }
 
     [Fact]
