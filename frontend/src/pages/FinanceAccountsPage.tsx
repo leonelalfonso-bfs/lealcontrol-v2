@@ -1257,7 +1257,7 @@ export function FinanceAccountsPage() {
                               </button>
                             </div>
                           )}
-                          {x.origin === "Imported" && !x.linkedEntityId && !x.transferId && !isExcluded && pendingBankCount > 0 && (
+                          {x.origin === "Imported" && !x.linkedEntityId && !x.transferId && pendingBankCount > 0 && (
                             <button
                               type="button"
                               className="btn ghost compact"

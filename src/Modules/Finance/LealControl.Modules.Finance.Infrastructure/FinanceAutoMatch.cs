@@ -37,8 +37,10 @@ public static partial class FinanceAutoMatch
                 && x.Origin == FinancialMovementOrigin.Imported
                 && (x.ReconciliationStatus == FinancialReconciliationStatus.Available
                     || x.ReconciliationStatus == FinancialReconciliationStatus.Suggested
-                    // Clasificado a mano con un concepto, sin documento: todavía puede recibir el suyo.
-                    || (x.ReconciliationStatus == FinancialReconciliationStatus.Reconciled && x.LinkedEntityId == null && x.TransferId == null)))
+                    // Clasificado a mano con un concepto, sin documento (confirmar un concepto "solo movimiento", como
+                    // "Depósito de cheque en banco", lo deja Excluido): todavía puede recibir el suyo.
+                    || ((x.ReconciliationStatus == FinancialReconciliationStatus.Reconciled || x.ReconciliationStatus == FinancialReconciliationStatus.Excluded)
+                        && x.LinkedEntityId == null && x.TransferId == null)))
             .ToListAsync(ct);
         return imported.Where(x => !takenSet.Contains(x.Id)).ToList();
     }
