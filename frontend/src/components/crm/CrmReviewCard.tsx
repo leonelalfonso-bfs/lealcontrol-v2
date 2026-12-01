@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../../api/client";
 import type { CrmReviewItem } from "../../api/types";
 import { useCan } from "../../context/PermissionsContext";
+import { MergeCustomersModal } from "./MergeCustomersModal";
 
 const KIND: Record<string, string> = {
   "lead-is-customer": "Prospecto que ya era cliente",
@@ -23,6 +24,8 @@ export function CrmReviewCard({ onChanged }: { onChanged?: () => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showApplied, setShowApplied] = useState(false);
+  const [merge, setMerge] = useState<[string, string] | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const load = () => api.getCrmReview()
     .then((r) => { setItems(r.items); setLastRun(r.lastRunAtUtc ?? null); })
@@ -86,16 +89,23 @@ export function CrmReviewCard({ onChanged }: { onChanged?: () => void }) {
         {canAdmin && <button className="btn btn-outline" disabled={busy !== null} onClick={() => void runNow()}>{busy === "run" ? "Revisando…" : "Revisar ahora"}</button>}
       </div>
       {error && <div className="alert">{error}</div>}
+      {notice && <div className="success-banner">{notice}</div>}
+      <MergeCustomersModal ids={merge} onClose={() => setMerge(null)} onDone={(m) => { setNotice(m); void load(); onChanged?.(); }} />
 
       {proposed.length > 0 && (
         <>
           <h3>Para aprobar ({proposed.length})</h3>
           {proposed.map((i) => row(i, <>
-            {i.kind !== "customer-duplicate" && (
+            {i.kind === "customer-duplicate" ? (
+              <button className="btn compact" disabled={busy !== null} onClick={() => {
+                const ids = (JSON.parse(i.payloadJson ?? "{}") as { customerIds?: string[] }).customerIds;
+                if (ids?.length === 2) setMerge([ids[0], ids[1]]);
+              }}>Unir…</button>
+            ) : (
               <button className="btn compact" disabled={busy !== null} onClick={() => void act(i.id, "approve")}>Aprobar</button>
             )}
             <button className="btn ghost compact" disabled={busy !== null} onClick={() => void act(i.id, "dismiss")}>
-              {i.kind === "customer-duplicate" ? "Entendido" : "Descartar"}
+              {i.kind === "customer-duplicate" ? "No son el mismo" : "Descartar"}
             </button>
           </>))}
         </>

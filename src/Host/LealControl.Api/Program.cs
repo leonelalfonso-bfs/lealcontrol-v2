@@ -438,6 +438,7 @@ try
     app.MapAutomationEndpoints();
     LealControl.Api.Ai.AiEndpoints.MapAiEndpoints(app);
     LealControl.Api.Ai.CrmReview.MapCrmReview(app);
+    LealControl.Api.Automation.CustomerMerge.MapCustomerMerge(app);
     LealControl.Api.Automation.CrmSalesSyncEndpoints.MapCrmSalesSyncEndpoints(app);
     app.MapPublicWebhookEndpoints();
     app.MapGet("/api/v1/public/features", async (ICommunicationsInboxSettings settings, CancellationToken ct) =>
