@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import { label, type Activity, type CustomerSummary, type Lead, type Opportunity } from "../api/types";
 import { SearchField } from "../components/ui/SearchField";
+import { CrmReviewCard } from "../components/crm/CrmReviewCard";
 
 function startOfLocalDay(d = new Date()) {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -209,6 +210,8 @@ export function HoyPage() {
           </div>
         </form>
       )}
+
+      <CrmReviewCard onChanged={() => void load()} />
 
       {buckets.toQuote.length > 0 && (
         <section className="card pad" style={{ marginBottom: 18 }}>

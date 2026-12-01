@@ -108,6 +108,23 @@ export function CrmHelpPage() {
           <li>El presupuesto sale del aviso al aceptarlo, rechazarlo o pasarlo a pedido; la actividad, al marcarla como hecha.</li>
         </ul>
       </section>
+
+      <section className="card pad">
+        <h2>Revisión del CRM (cada noche)</h2>
+        <ul>
+          <li><strong>Se arregla sola</strong> (con “Deshacer” en el tablero CRM → “Ver lo que hizo la revisión”):
+            el prospecto que ya es cliente (mismo mail o CUIT, o su oportunidad ya tiene cliente) pasa a convertido y sus
+            oportunidades y mails quedan del cliente; los prospectos con el mismo mail se unen en el más antiguo; y una
+            oportunidad vacía (sin presupuesto ni actividades) que repite a otra del mismo cliente, con título parecido y
+            abierta con pocos días de diferencia, se cierra como Perdida y su historial pasa a la otra.</li>
+          <li><strong>Se propone para aprobar</strong>: oportunidades que la IA considera la misma venta aunque el título sea
+            distinto (al aprobar, la que no tiene presupuesto se une en la que sí), oportunidades sin movimiento hace 30 días
+            y sin presupuesto (se cierran como Perdidas), y clientes que parecen duplicados (solo aviso: unir clientes toca
+            cuenta corriente y facturas, se hace a mano).</li>
+          <li>Aprobar, descartar, deshacer y “Revisar ahora” piden nivel Administrar en Ventas. Funciona con la IA
+            configurada (Configuración → Comunicaciones → Correo); la parte de IA respeta el tope mensual.</li>
+        </ul>
+      </section>
     </div>
   );
 }

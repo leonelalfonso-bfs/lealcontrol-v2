@@ -439,6 +439,10 @@ export const api = {
       { method: "POST", body: JSON.stringify(body) }),
   archiveLead: (id: string) =>
     request<Lead>(`/api/v1/crm/leads/${id}/archive`, { method: "POST" }),
+  getCrmReview: () => request<{ lastRunAtUtc?: string | null; items: import("./types").CrmReviewItem[] }>("/api/v1/crm/review"),
+  runCrmReview: () => request<{ found: number }>("/api/v1/crm/review/run", { method: "POST" }),
+  crmReviewAction: (id: string, action: "approve" | "dismiss" | "undo") =>
+    request<void>(`/api/v1/crm/review/${id}/${action}`, { method: "POST" }),
   listOpportunities: () => request<Opportunity[]>("/api/v1/crm/opportunities"),
   getKanbanBoard: (ownerName?: string) =>
     request<Record<string, Opportunity[]>>(`/api/v1/crm/opportunities/kanban${ownerName ? `?ownerName=${encodeURIComponent(ownerName)}` : ""}`),
