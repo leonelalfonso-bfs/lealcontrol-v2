@@ -131,6 +131,16 @@ public static class FinanceConcepts
 
     public static async Task ApplySuggestionAsync(FinanceDbContext db, Guid tenantId, FinancialMovement movement, CancellationToken ct)
     {
+        // Un cargo del banco (comisión, impuesto, interés) trae igual un CUIT en el renglón (el del banco o el de quien
+        // libró el cheque): no es un pago a ese proveedor. Se reconoce por el texto antes que por el CUIT; si la empresa
+        // tiene una regla propia para ese texto, manda la regla.
+        if (movement.Kind == FinancialMovementKind.Debit
+            && BankChargeClassifier.Classify(movement.Description) is "COMISION" or "IMPUESTO_RETENCION" or "INTERES_PAGADO")
+        {
+            await ApplyRulesOrBuiltInAsync(db, tenantId, movement, ct);
+            return;
+        }
+
         // El CUIT que trae el banco en el renglón (Galicia, Santander) vale más que uno escrito en la descripción.
         var cuit = movement.CounterpartyTaxId ?? FinanceCounterpartyLookup.ExtractCuit(movement.Description);
         if (cuit is not null)
@@ -153,6 +163,12 @@ public static class FinanceConcepts
             }
         }
 
+        await ApplyRulesOrBuiltInAsync(db, tenantId, movement, ct);
+    }
+
+    /// <summary>Las reglas de la empresa y, si ninguna reconoce el movimiento, los textos conocidos del banco.</summary>
+    private static async Task ApplyRulesOrBuiltInAsync(FinanceDbContext db, Guid tenantId, FinancialMovement movement, CancellationToken ct)
+    {
         var rules = await (from rule in db.FinancialConceptRules
                            join concept in db.FinancialConcepts on rule.FinancialConceptId equals concept.Id
                            where rule.TenantId == tenantId && rule.IsActive && concept.IsActive
