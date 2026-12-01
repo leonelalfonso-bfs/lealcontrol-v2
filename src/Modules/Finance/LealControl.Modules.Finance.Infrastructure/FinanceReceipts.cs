@@ -194,6 +194,8 @@ public static class FinanceReceipts
                     Difference = x.ReportedBalance.HasValue ? running - x.ReportedBalance.Value : (decimal?)null,
                     x.ReconciliationStatus,
                     Origin = x.Origin.ToString(),
+                    x.LinkedEntityId,
+                    x.TransferId,
                     x.ConceptId,
                     ConceptName = x.ConceptId.HasValue && concepts.TryGetValue(x.ConceptId.Value, out var name) ? name : null,
                     x.ClassificationStatus

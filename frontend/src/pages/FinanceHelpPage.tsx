@@ -150,6 +150,16 @@ export function FinanceHelpPage() {
             En “Todos” abarca todas las sugerencias seleccionables de la cuenta. Las selecciones de otros filtros se conservan y se incluyen al confirmar.
           </Step>
           <Step title="Revisá las sugerencias tildadas (podés destildar las que no correspondan) y tocá “✓ Confirmar”: se concilian todas juntas." />
+          <Step title="“Pendiente banco” registrado después de importar el extracto: se une solo con su renglón.">
+            Un cobro, un pago o un depósito de cheque queda “Pendiente banco” hasta que aparece en el extracto. Si el renglón del
+            banco ya estaba importado (aunque lo hayas clasificado a mano), al registrar el documento se unen solos y queda un solo
+            movimiento conciliado, con el concepto y el vínculo al recibo, pago o cheque. Se une con certeza: el número de cheque
+            presente en el renglón del banco (un cheque diferido puede acreditarse hasta 60 días después del depósito), o un único
+            renglón del mismo tipo, importe y fecha cercana (±5 días). Para lo que quedó separado de antes, en la cuenta tocá
+            <strong> “🔗 Buscar parejas pendientes”</strong>: muestra qué va a unir antes de hacerlo. Lo dudoso (por ejemplo, dos
+            renglones iguales) se une a mano con <strong>🔗</strong> en el renglón del banco, eligiendo uno o varios pendientes
+            que sumen su importe (varios cheques de un mismo depósito).
+          </Step>
         </Steps>
         <Tip>Una cuenta manual se carga con “+ Cargar movimiento”. Una “+ Expectativa manual” anota algo que va a entrar o salir y se empareja sola al importar el extracto.</Tip>
       </ManualPart>

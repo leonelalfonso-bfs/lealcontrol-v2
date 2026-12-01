@@ -238,7 +238,13 @@ internal sealed class CreatePaymentOrderCommandHandler
             });
         }
 
+        var pendingAccounts = _db.ChangeTracker.Entries<FinancialMovement>()
+            .Where(e => e.State == EntityState.Added && e.Entity.Origin == FinancialMovementOrigin.System
+                && e.Entity.ReconciliationStatus == FinancialReconciliationStatus.PendingBank)
+            .Select(e => e.Entity.AccountId).ToList();
         await _db.SaveChangesAsync(ct);
+        // Si el extracto con este movimiento ya estaba importado, se une ahora (queda un solo movimiento conciliado).
+        await FinanceAutoMatch.TryMatchAccountsAsync(_db, tenantId, pendingAccounts, ct);
 
         var savedLines = await _db.PaymentOrderLines.AsNoTracking()
             .Where(x => x.PaymentOrderId == orderId && x.TenantId == tenantId)
