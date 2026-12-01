@@ -172,7 +172,11 @@ public static class FinanceReceipts
             var tenantId = tenant.TenantId.Value;
             var account = await db.Accounts.AsNoTracking().SingleOrDefaultAsync(x => x.Id == accountId && x.TenantId == tenantId, ct);
             if (account is null) return Results.NotFound("Cuenta financiera inexistente.");
-            var rows = FinanceImport.StatementOrder(await db.Movements.AsNoTracking().Where(x => x.AccountId == accountId && x.TenantId == tenantId).ToListAsync(ct));
+            // Un movimiento del sistema ya unido a su renglón del extracto (MatchedToImport) no se lista: lo representa el
+            // renglón del banco, conciliado y con el vínculo al documento. Tampoco suma al saldo.
+            var rows = FinanceImport.StatementOrder(await db.Movements.AsNoTracking()
+                .Where(x => x.AccountId == accountId && x.TenantId == tenantId && x.ReconciliationStatus != FinancialReconciliationStatus.MatchedToImport)
+                .ToListAsync(ct));
             var conceptIds = rows.Where(x => x.ConceptId.HasValue).Select(x => x.ConceptId!.Value).Distinct().ToList();
             var concepts = await db.FinancialConcepts.AsNoTracking().Where(x => x.TenantId == tenantId && conceptIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, ct);
             var running = account.OpeningBalance;
