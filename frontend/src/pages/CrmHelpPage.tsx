@@ -119,8 +119,10 @@ export function CrmHelpPage() {
             abierta con pocos días de diferencia, se cierra como Perdida y su historial pasa a la otra.</li>
           <li><strong>Se propone para aprobar</strong>: oportunidades que la IA considera la misma venta aunque el título sea
             distinto (al aprobar, la que no tiene presupuesto se une en la que sí), oportunidades sin movimiento hace 30 días
-            y sin presupuesto (se cierran como Perdidas), y clientes que parecen duplicados (solo aviso: unir clientes toca
-            cuenta corriente y facturas, se hace a mano).</li>
+            y sin presupuesto (se cierran como Perdidas), y clientes que parecen duplicados: con <strong>“Unir…”</strong> elegís cuál
+            queda (siempre el que tiene CUIT), ves cuántos presupuestos, facturas, cobros, contactos, oportunidades y mails se
+            pasan, y al confirmar todo queda en ese cliente y el repetido se da de baja (las facturas conservan el nombre y CUIT
+            con que se emitieron). Si tienen CUIT distintos no se pueden unir: son empresas distintas (“No son el mismo”).</li>
           <li>Aprobar, descartar, deshacer y “Revisar ahora” piden nivel Administrar en Ventas. Funciona con la IA
             configurada (Configuración → Comunicaciones → Correo); la parte de IA respeta el tope mensual.</li>
         </ul>

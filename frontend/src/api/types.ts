@@ -2879,4 +2879,13 @@ export type CrmReviewItem = {
   link?: string | null;
   createdAtUtc: string;
   resolvedAtUtc?: string | null;
+  /** Datos de la propuesta (por ejemplo, { customerIds: [a, b] } en clientes duplicados). */
+  payloadJson?: string;
+};
+
+export type CustomerMergePreview = {
+  keep: { id: string; name: string; cuit?: string | null };
+  remove: { id: string; name: string; cuit?: string | null };
+  moves: { table: string; label: string; count: number }[];
+  error?: string | null;
 };

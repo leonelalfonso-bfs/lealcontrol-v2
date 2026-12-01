@@ -542,7 +542,7 @@ public sealed partial class CrmReview(IAiClient ai, AiKeyProtector keys, ILogger
             var since = clock.GetUtcNow().UtcDateTime.AddDays(-30);
             var items = await db.ReviewItems.AsNoTracking().Where(i => i.TenantId == id && i.Status != "Checked" && (i.Status == "Proposed" || i.CreatedAtUtc >= since))
                 .OrderByDescending(i => i.CreatedAtUtc).Take(100)
-                .Select(i => new { i.Id, i.Kind, i.Status, i.Title, i.Reason, i.Link, i.CreatedAtUtc, i.ResolvedAtUtc }).ToListAsync(ct);
+                .Select(i => new { i.Id, i.Kind, i.Status, i.Title, i.Reason, i.Link, i.CreatedAtUtc, i.ResolvedAtUtc, i.PayloadJson }).ToListAsync(ct);
             return Results.Ok(new { lastRunAtUtc = lastRun, items });
         });
 
