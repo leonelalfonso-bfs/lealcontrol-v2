@@ -9,6 +9,12 @@ public interface IOpportunityQuoteSync
     Task<Guid?> OpenForQuoteAsync(Guid customerId, string title, decimal amount, string currency, string? ownerName, CancellationToken cancellationToken = default);
 
     /// <summary>Actualiza monto/moneda y avanza la etapa de la oportunidad cuando un presupuesto se edita, envía o acepta.</summary>
+    /// <summary>
+    /// Presupuesto hecho desde una oportunidad de un prospecto (sin cliente): la oportunidad pasa a ser del cliente del
+    /// presupuesto. Si ya tiene otro cliente, no se toca.
+    /// </summary>
+    Task AttachCustomerIfMissingAsync(Guid opportunityId, Guid customerId, CancellationToken cancellationToken = default);
+
     Task SyncQuoteProgressAsync(Guid opportunityId, decimal amount, string currency, bool isSent, bool isAccepted, CancellationToken cancellationToken = default);
 
     /// <summary>Marca la oportunidad como Ganada (y actualiza su monto al del pedido si se informa).</summary>
