@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { CustomerLocationForm } from "../components/crm/CustomerLocationForm";
 import {
@@ -47,6 +47,9 @@ export const QuoteFormPage: React.FC = () => {
   const [locationId, setLocationId] = useState("");
   const [contactId, setContactId] = useState("");
   const [opportunityId, setOpportunityId] = useState<string | null>(null);
+  const [searchParams] = useSearchParams();
+  /** Oportunidad desde la que se cotiza (botón "Cotizar →" del CRM): título y si ya tiene cliente. */
+  const [fromOpportunity, setFromOpportunity] = useState<{ title: string; hasCustomer: boolean } | null>(null);
   const [currency, setCurrency] = useState("ARS");
   const [discountPercent, setDiscountPercent] = useState<number>(0);
   const [validDays, setValidDays] = useState<number>(15);
@@ -176,6 +179,15 @@ export const QuoteFormPage: React.FC = () => {
                 nativeUnitPrice: l.unitPrice
               }))
             );
+          }
+        } else if (searchParams.get("opportunityId")) {
+          // Cotizar desde una oportunidad: el presupuesto queda vinculado a ella y, si tiene cliente, viene elegido.
+          const oppId = searchParams.get("opportunityId")!;
+          const opportunity = (await api.listOpportunities()).find((o) => o.id === oppId);
+          if (opportunity) {
+            setOpportunityId(opportunity.id);
+            if (opportunity.customerId) setCustomerId(opportunity.customerId);
+            setFromOpportunity({ title: opportunity.title, hasCustomer: !!opportunity.customerId });
           }
         }
       } catch (err: unknown) {
@@ -532,6 +544,14 @@ export const QuoteFormPage: React.FC = () => {
       )}
 
       {error && <div className="alert">{error}</div>}
+      {fromOpportunity && (
+        <div className={`alert ${fromOpportunity.hasCustomer ? "ok" : "warn"}`}>
+          Presupuesto para la oportunidad <strong>{fromOpportunity.title}</strong>.
+          {fromOpportunity.hasCustomer
+            ? " Al guardarlo queda vinculado a ella."
+            : " La oportunidad es de un prospecto sin empresa: elegí el cliente (o crealo con “+”). Al guardar, la oportunidad queda de ese cliente."}
+        </div>
+      )}
 
       {revisions.length > 0 && id && (
         <section className="card pad stack">

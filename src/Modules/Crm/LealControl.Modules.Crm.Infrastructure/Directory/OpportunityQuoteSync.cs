@@ -34,6 +34,15 @@ internal sealed class OpportunityQuoteSync(CrmDbContext db, ITenantContext tenan
         return opened.Value.Id.Value;
     }
 
+    public async Task AttachCustomerIfMissingAsync(Guid opportunityId, Guid customerId, CancellationToken cancellationToken = default)
+    {
+        var opportunity = await db.Opportunities.FirstOrDefaultAsync(
+            o => o.TenantId == tenant.TenantId && o.Id == new OpportunityId(opportunityId), cancellationToken);
+        if (opportunity is null || opportunity.CustomerId is not null) return;
+        opportunity.AttachCustomer(new CustomerId(customerId), clock.GetUtcNow().UtcDateTime);
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
     public async Task SyncQuoteProgressAsync(Guid opportunityId, decimal amount, string currency, bool isSent, bool isAccepted, CancellationToken cancellationToken = default)
     {
         var opportunity = await db.Opportunities.FirstOrDefaultAsync(

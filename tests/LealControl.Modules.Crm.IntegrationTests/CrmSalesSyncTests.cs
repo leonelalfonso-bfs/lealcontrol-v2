@@ -39,6 +39,41 @@ public sealed class CrmSalesSyncTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Quote_made_from_a_prospect_opportunity_stays_linked_and_gives_it_the_customer()
+    {
+        using var client = _factory.CreateAuthenticatedClient();
+        // Oportunidad abierta por la IA para un prospecto, sin empresa.
+        var lead = await Json(await client.PostAsJsonAsync("/api/v1/crm/leads", new
+        {
+            name = "Astilleros del Río", contactName = "Ana Prueba", email = "ana@astilleros-prueba.com", source = "Email"
+        }));
+        var opp = await Json(await client.PostAsJsonAsync("/api/v1/crm/opportunities", new
+        {
+            title = "Reparación de 2 balanzas", leadId = lead.GetProperty("id").GetGuid()
+        }));
+        var oppId = opp.GetProperty("id").GetGuid();
+
+        // "Cotizar →": se elige el cliente en el presupuesto, que lleva la oportunidad.
+        var customerId = (await Json(await client.PostAsJsonAsync("/api/v1/crm/customers", new
+        {
+            legalName = "Astilleros del Río SA", documentType = "Cuit", documentNumber = "20304050609",
+            taxCondition = "ResponsableInscripto", isCustomer = true
+        }))).GetProperty("id").GetGuid();
+        var quote = await Json(await client.PostAsJsonAsync("/api/v1/sales/quotes", new
+        {
+            customerId, locationId = (Guid?)null, contactId = (Guid?)null, opportunityId = oppId, currency = "ARS",
+            exchangeRateUsdBillete = 1500m, exchangeRateUsdDivisa = 1480m, discountPercent = 0m, validDays = 15, paymentTerms = "Contado",
+            paymentMethod = (string?)null, deliveryTimeDays = (int?)null, transportation = (string?)null, warranty = (string?)null, notes = (string?)null,
+            ownerName = "Vendedor", lines = new[] { new { description = "Reparación", quantity = 1m, unitPrice = 100000m, discountPercent = 0m, taxRate = 21m, isOptional = false, currencyCode = "ARS" } }
+        }));
+
+        Assert.Equal(oppId, quote.GetProperty("opportunityId").GetGuid());
+        Assert.Equal(customerId, (await GetOpportunityAsync(client, oppId)).GetProperty("customerId").GetGuid());
+        // No se abrió otra oportunidad aparte para el cliente.
+        Assert.Single((await Json(await client.GetAsync($"/api/v1/crm/customers/{customerId}/opportunities"))).EnumerateArray());
+    }
+
+    [Fact]
     public async Task Syncs_quote_and_order_lifecycle_bidirectionally_and_repairs_desynced_opportunities()
     {
         using var client = _factory.CreateAuthenticatedClient();
@@ -209,6 +244,8 @@ public sealed class CrmSalesSyncTests : IAsyncLifetime
     private sealed class ThrowingOpportunityQuoteSync : IOpportunityQuoteSync
     {
         public Task<Guid?> OpenForQuoteAsync(Guid customerId, string title, decimal amount, string currency, string? ownerName, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Falla simulada de CRM");
+        public Task AttachCustomerIfMissingAsync(Guid opportunityId, Guid customerId, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("Falla simulada de CRM");
         public Task SyncQuoteProgressAsync(Guid opportunityId, decimal amount, string currency, bool isSent, bool isAccepted, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("Falla simulada de CRM");

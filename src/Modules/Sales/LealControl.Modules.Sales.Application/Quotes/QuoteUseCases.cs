@@ -248,6 +248,19 @@ internal sealed class CreateQuoteCommandHandler : IRequestHandler<CreateQuoteCom
         var persisted = await PersistQuoteAsync(quote, renumberOnCollision: true, cancellationToken);
         if (persisted is not null) return persisted;
 
+        // Hecho desde una oportunidad de un prospecto: la oportunidad queda del cliente del presupuesto.
+        if (quote.OpportunityId is { } fromOpportunity)
+        {
+            try
+            {
+                await _crm.AttachCustomerIfMissingAsync(fromOpportunity, quote.CustomerId, cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "No se pudo asignar el cliente a la oportunidad {OpportunityId}", fromOpportunity);
+            }
+        }
+
         // Hecho sin pasar por el CRM: abre la oportunidad, así el presupuesto queda en el embudo del cliente.
         if (quote.OpportunityId is null)
         {
