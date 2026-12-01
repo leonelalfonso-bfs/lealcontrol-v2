@@ -245,7 +245,15 @@ export const api = {
     if (conceptId) params.set("conceptId", conceptId);
     return request<FinanceAvailableMovement[]>(`/api/v1/finance/payments/available-movements?${params.toString()}`);
   },
-  listFinanceMovementDetails: (accountId: string) => request<{ id: string; operationDateUtc: string; description: string; externalReference?: string; kind: string; amount: number; currency: string; reportedBalance?: number; systemBalance: number; difference?: number; reconciliationStatus: string; stage?: string }[]>(`/api/v1/finance/accounts/${accountId}/movements-detail`),
+  previewPendingMatches: (accountId: string) =>
+    request<{ importedId: string; importedDateUtc: string; importedDescription: string; amount: number; systemDescription: string }[]>(`/api/v1/finance/reconciliation/pending-matches?accountId=${accountId}`),
+  applyPendingMatches: (accountId: string) =>
+    request<{ joined: number }>(`/api/v1/finance/reconciliation/pending-matches?accountId=${accountId}`, { method: "POST" }),
+  listPendingForBankRow: (accountId: string, importedId: string) =>
+    request<{ id: string; operationDateUtc: string; description: string; amount: number; externalReference?: string | null }[]>(`/api/v1/finance/reconciliation/pending-for/${importedId}?accountId=${accountId}`),
+  linkPendingToBankRow: (accountId: string, importedId: string, systemIds: string[]) =>
+    request<{ joined: boolean }>("/api/v1/finance/reconciliation/link-pending", { method: "POST", body: JSON.stringify({ accountId, importedId, systemIds }) }),
+  listFinanceMovementDetails: (accountId: string) => request<{ id: string; operationDateUtc: string; description: string; externalReference?: string; kind: string; amount: number; currency: string; reportedBalance?: number; systemBalance: number; difference?: number; reconciliationStatus: string; stage?: string; origin?: string; linkedEntityId?: string | null; transferId?: string | null }[]>(`/api/v1/finance/accounts/${accountId}/movements-detail`),
   reconcileFinanceMovement: (movementId: string, body: { entityType: string; entityId: string }) => request(`/api/v1/finance/movements/${movementId}/reconcile`, { method: "POST", body: JSON.stringify(body) }),
   getWithholdingSettings: () => request<import("./types/finance").WithholdingSettings>("/api/v1/finance/withholdings/settings"),
   saveWithholdingSettings: (body: { isAgent: boolean; agentSince?: string | null }) =>

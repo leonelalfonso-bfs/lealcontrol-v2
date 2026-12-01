@@ -527,6 +527,7 @@ public static class FinanceImport
         FinancePayments.MapFinancePaymentEndpoints(endpoints);
         FinanceExtras.MapFinanceExtrasEndpoints(endpoints);
         FinanceReconciliationTray.MapReconciliationTray(endpoints);
+        FinanceAutoMatch.MapFinanceAutoMatch(endpoints);
         FinanceWithholdings.MapWithholdingEndpoints(endpoints);
         SufferedTaxes.MapSufferedTaxEndpoints(endpoints);
         PaymentBatches.MapPaymentBatchEndpoints(endpoints);
@@ -769,13 +770,8 @@ public static class FinanceImport
             .Where(s => !used.Contains(s.Id))
             .Where(s => s.Kind == kind && s.Amount == amount)
             .Where(s => Math.Abs((s.OperationDateUtc.Date - operationDateUtc.Date).TotalDays) <= MatchDateTolerance.TotalDays)
-            .Where(s =>
-            {
-                var sysRef = NormalizeReference(s.ExternalReference);
-                if (string.IsNullOrEmpty(sysRef) || string.IsNullOrEmpty(impRef))
-                    return true;
-                return sysRef == impRef;
-            })
+            // La referencia solo desempata: el recibo (RC-…) o la orden de pago tienen numeración propia y el banco trae
+            // el número de su comprobante; que no coincidan no quiere decir que sean operaciones distintas.
             .ToList();
 
         if (!string.IsNullOrEmpty(impRef))

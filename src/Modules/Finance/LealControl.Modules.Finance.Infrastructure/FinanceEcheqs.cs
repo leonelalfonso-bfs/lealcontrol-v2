@@ -146,6 +146,8 @@ public static class FinanceEcheqs
             cheque.BankMovementId = movement.Id;
             cheque.DepositedAtUtc = body.DepositDateUtc;
             await db.SaveChangesAsync(ct);
+            // Si el extracto con la acreditación ya estaba importado, se une ahora (queda un solo movimiento conciliado).
+            await FinanceAutoMatch.TryMatchAccountsAsync(db, tenantId, [body.BankAccountId], ct);
             return Results.Ok(cheque);
         });
         group.MapPost("/{id:guid}/reject", async (Guid id, RejectChequeRequest body, FinanceDbContext db, LealControl.BuildingBlocks.Tenancy.ITenantContext tenant, CancellationToken ct) =>

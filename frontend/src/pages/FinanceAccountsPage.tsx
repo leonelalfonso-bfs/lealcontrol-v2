@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import { Modal } from "../components/ui/Modal";
 import { ResetStatementModal } from "../components/finance/ResetStatementModal";
 import { TreasuryResetModal } from "../components/finance/TreasuryResetModal";
+import { LinkPendingModal } from "../components/finance/LinkPendingModal";
 import { useAuth } from "../context/AuthContext";
 import { exportToExcel, type ExcelColumn } from "../components/ExcelTools";
 
@@ -43,6 +44,9 @@ type Movement = {
   conceptName?: string;
   classificationStatus?: string | number;
   reconciliationStatus?: string | number;
+  origin?: string;
+  linkedEntityId?: string | null;
+  transferId?: string | null;
 };
 
 const money = (n: number, c = "ARS") =>
@@ -150,6 +154,7 @@ export function FinanceAccountsPage() {
   });
 
   const [showManualMovement, setShowManualMovement] = useState(false);
+  const [linkTarget, setLinkTarget] = useState<Movement | null>(null);
   const [manualBusy, setManualBusy] = useState(false);
   const [manualForm, setManualForm] = useState({
     kind: "Credit" as "Credit" | "Debit",
@@ -703,6 +708,28 @@ export function FinanceAccountsPage() {
     }
   };
 
+  const pendingBankCount = movements.filter((m) => m.reconciliationStatus === "PendingBank").length;
+
+  const findPendingPairs = async () => {
+    if (!selectedAccount) return;
+    setError(null);
+    setSuccessMsg(null);
+    try {
+      const preview = await api.previewPendingMatches(selectedAccount.id);
+      if (preview.length === 0) {
+        setSuccessMsg("No hay parejas seguras para unir. Para los casos dudosos usá 🔗 en el renglón del banco.");
+        return;
+      }
+      const detail = preview.slice(0, 8).map((p) => `• ${businessDate(p.importedDateUtc)} ${money(p.amount, selectedAccount.currency)}: ${p.systemDescription}`).join("\n");
+      if (!window.confirm(`Se van a unir ${preview.length} movimiento(s) pendiente(s) con su renglón del extracto:\n${detail}${preview.length > 8 ? "\n…" : ""}\n\n¿Continuar?`)) return;
+      const result = await api.applyPendingMatches(selectedAccount.id);
+      setSuccessMsg(`Se unieron ${result.joined} movimiento(s): cada uno quedó una sola vez, conciliado.`);
+      await openAccount(selectedAccount);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudieron buscar las parejas.");
+    }
+  };
+
   if (selectedAccount) {
     const totalConfirmed = movements.filter(
       (m) => isConfirmedStatus(m.classificationStatus) || isExcludedStatus(m.reconciliationStatus)
@@ -729,6 +756,16 @@ export function FinanceAccountsPage() {
             <button className="btn btn-outline" onClick={() => setSelectedAccount(null)}>
               ← Volver a Cuentas
             </button>
+            {pendingBankCount > 0 && !isManualAccount(selectedAccount) && (
+              <button
+                type="button"
+                className="btn btn-outline"
+                title="Une los movimientos “Pendiente banco” con su renglón del extracto ya importado"
+                onClick={() => void findPendingPairs()}
+              >
+                🔗 Buscar parejas pendientes ({pendingBankCount})
+              </button>
+            )}
             {movements.length === 0 && (
               <button
                 type="button"
@@ -1220,6 +1257,17 @@ export function FinanceAccountsPage() {
                               </button>
                             </div>
                           )}
+                          {x.origin === "Imported" && !x.linkedEntityId && !x.transferId && !isExcluded && pendingBankCount > 0 && (
+                            <button
+                              type="button"
+                              className="btn ghost compact"
+                              style={{ marginLeft: 4 }}
+                              title="Vincular con un movimiento “Pendiente banco” (cobro, depósito de cheque o pago)"
+                              onClick={() => setLinkTarget(x)}
+                            >
+                              🔗
+                            </button>
+                          )}
                         </td>
                       </tr>
                     );
@@ -1230,6 +1278,12 @@ export function FinanceAccountsPage() {
           </div>
         </section>
 
+        <LinkPendingModal
+          accountId={selectedAccount.id}
+          row={linkTarget}
+          onClose={() => setLinkTarget(null)}
+          onDone={(message) => { setSuccessMsg(message); void openAccount(selectedAccount); }}
+        />
         <ResetStatementModal
           account={resetOpen ? selectedAccount : null}
           onClose={() => setResetOpen(false)}
