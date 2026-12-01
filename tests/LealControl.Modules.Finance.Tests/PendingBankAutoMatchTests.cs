@@ -39,7 +39,8 @@ public sealed class PendingBankAutoMatchTests : IClassFixture<FinanceWebApplicat
             {
                 Id = id, TenantId = _tenantId, AccountId = accountId, Kind = FinancialMovementKind.Credit, Amount = amount, Currency = "ARS",
                 OperationDateUtc = date, Description = description, ExternalReference = reference, Origin = FinancialMovementOrigin.Imported,
-                ReconciliationStatus = classified ? FinancialReconciliationStatus.Reconciled : FinancialReconciliationStatus.Available,
+                // Confirmar un concepto "solo movimiento" (Depósito de cheque en banco) deja el renglón Excluido.
+                ReconciliationStatus = classified ? FinancialReconciliationStatus.Excluded : FinancialReconciliationStatus.Available,
                 CreatedAtUtc = DateTime.UtcNow
             });
             await db.SaveChangesAsync();
