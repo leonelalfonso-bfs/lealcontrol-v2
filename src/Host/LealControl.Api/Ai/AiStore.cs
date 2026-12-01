@@ -86,6 +86,8 @@ public sealed class AiDbContext(DbContextOptions<AiDbContext> options) : DbConte
     public DbSet<AiSettings> Settings => Set<AiSettings>();
     public DbSet<AiUsage> Usage => Set<AiUsage>();
     public DbSet<AiBriefing> Briefings => Set<AiBriefing>();
+    public DbSet<CrmReviewItem> ReviewItems => Set<CrmReviewItem>();
+    public DbSet<CrmReviewRun> ReviewRuns => Set<CrmReviewRun>();
 
     public static AiDbContext Open(string connectionString) =>
         new(new DbContextOptionsBuilder<AiDbContext>().UseNpgsql(connectionString).Options);
@@ -107,6 +109,18 @@ public sealed class AiDbContext(DbContextOptions<AiDbContext> options) : DbConte
             b.HasKey(x => x.Id);
             b.Property(x => x.CostUsd).HasPrecision(12, 6);
             b.HasIndex(x => new { x.TenantId, x.AtUtc });
+        });
+        modelBuilder.Entity<CrmReviewItem>(b =>
+        {
+            b.ToTable("crm_review_items");
+            b.HasKey(x => x.Id);
+            b.HasIndex(x => new { x.TenantId, x.Status });
+            b.HasIndex(x => new { x.TenantId, x.Key });
+        });
+        modelBuilder.Entity<CrmReviewRun>(b =>
+        {
+            b.ToTable("crm_review_runs");
+            b.HasKey(x => new { x.TenantId, x.Day });
         });
         modelBuilder.Entity<AiBriefing>(b =>
         {
@@ -143,6 +157,27 @@ public sealed class AiDbContext(DbContextOptions<AiDbContext> options) : DbConte
             CREATE INDEX IF NOT EXISTS "IX_usage_TenantId_AtUtc" ON ai.usage ("TenantId", "AtUtc");
             ALTER TABLE ai.settings ADD COLUMN IF NOT EXISTS "SupervisorEnabled" boolean NOT NULL DEFAULT false;
             ALTER TABLE ai.settings ADD COLUMN IF NOT EXISTS "WebCuitLookupEnabled" boolean NOT NULL DEFAULT true;
+            CREATE TABLE IF NOT EXISTS ai.crm_review_items (
+                "Id" uuid PRIMARY KEY,
+                "TenantId" uuid NOT NULL,
+                "CreatedAtUtc" timestamp with time zone NOT NULL,
+                "Kind" text NOT NULL,
+                "Key" text NOT NULL,
+                "Status" text NOT NULL,
+                "Title" text NOT NULL,
+                "Reason" text NOT NULL,
+                "Link" text,
+                "PayloadJson" text NOT NULL,
+                "ChangesJson" text NOT NULL,
+                "ResolvedAtUtc" timestamp with time zone,
+                "ResolvedBy" uuid);
+            CREATE INDEX IF NOT EXISTS "IX_crm_review_items_TenantId_Status" ON ai.crm_review_items ("TenantId", "Status");
+            CREATE INDEX IF NOT EXISTS "IX_crm_review_items_TenantId_Key" ON ai.crm_review_items ("TenantId", "Key");
+            CREATE TABLE IF NOT EXISTS ai.crm_review_runs (
+                "TenantId" uuid NOT NULL,
+                "Day" date NOT NULL,
+                "CreatedAtUtc" timestamp with time zone NOT NULL,
+                PRIMARY KEY ("TenantId", "Day"));
             CREATE TABLE IF NOT EXISTS ai.briefings (
                 "TenantId" uuid NOT NULL,
                 "Day" date NOT NULL,

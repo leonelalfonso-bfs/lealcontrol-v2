@@ -42,6 +42,7 @@ public static class AiEndpoints
         services.AddSingleton<IAiArcaCuitLookup, ScopedAiArcaCuitLookup>();
         services.AddSingleton<AiMailReader>();
         services.AddSingleton<AiSupervisor>();
+        services.AddSingleton<CrmReview>();
         services.AddSingleton<AiReplyDrafter>();
         services.AddSingleton<CollectionReminderDrafter>();
         services.AddScoped<LealControl.Modules.Crm.Application.Leads.ILeadConvertedHook, CommunicationsLeadConvertedHook>();
@@ -247,6 +248,7 @@ public sealed class AiBackgroundService(IServiceProvider services, TimeProvider 
         var connections = scope.ServiceProvider.GetRequiredService<ITenantConnectionProvider>();
         var reader = scope.ServiceProvider.GetRequiredService<AiMailReader>();
         var supervisor = scope.ServiceProvider.GetRequiredService<AiSupervisor>();
+        var crmReview = scope.ServiceProvider.GetRequiredService<CrmReview>();
         var tenants = await master.Tenants.AsNoTracking()
             .Where(x => x.IsActive && (x.Status == "Active" || x.Status == "Trial")).Select(x => x.Id).ToListAsync(ct);
         foreach (var tenantId in tenants)
@@ -257,6 +259,8 @@ public sealed class AiBackgroundService(IServiceProvider services, TimeProvider 
                 await (await AiEndpoints.OpenAsync(cs, ct)).DisposeAsync();
                 var read = await reader.ReadPendingAsync(cs, tenantId, clock.GetUtcNow().UtcDateTime, ct);
                 if (read > 0) logger.LogInformation("IA: {Count} conversaciones leídas (empresa {TenantId})", read, tenantId);
+                var reviewed = await crmReview.RunAsync(cs, tenantId, clock.GetUtcNow().UtcDateTime, force: false, ct);
+                if (reviewed > 0) logger.LogInformation("IA: revisión del CRM dejó {Count} ítems (empresa {TenantId})", reviewed, tenantId);
                 if (await supervisor.GenerateAsync(cs, tenantId, clock.GetUtcNow().UtcDateTime, ct))
                     logger.LogInformation("IA: informe del supervisor comercial listo (empresa {TenantId})", tenantId);
             }

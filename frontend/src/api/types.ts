@@ -2868,3 +2868,15 @@ export type CollectionReminderDraftResult = {
   }>;
   error?: string | null;
 };
+
+/** Algo que encontró la revisión del CRM: arreglado solo (Applied), propuesto (Proposed), aprobado, descartado o deshecho. */
+export type CrmReviewItem = {
+  id: string;
+  kind: string;
+  status: "Applied" | "Proposed" | "Approved" | "Dismissed" | "Undone";
+  title: string;
+  reason: string;
+  link?: string | null;
+  createdAtUtc: string;
+  resolvedAtUtc?: string | null;
+};

@@ -437,6 +437,7 @@ try
     app.MapQualityModule();
     app.MapAutomationEndpoints();
     LealControl.Api.Ai.AiEndpoints.MapAiEndpoints(app);
+    LealControl.Api.Ai.CrmReview.MapCrmReview(app);
     LealControl.Api.Automation.CrmSalesSyncEndpoints.MapCrmSalesSyncEndpoints(app);
     app.MapPublicWebhookEndpoints();
     app.MapGet("/api/v1/public/features", async (ICommunicationsInboxSettings settings, CancellationToken ct) =>
