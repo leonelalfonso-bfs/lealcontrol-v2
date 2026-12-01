@@ -432,6 +432,12 @@ public sealed partial class AiMailReader(IAiClient ai, AiKeyProtector keys, ILog
     /// 4) Nombre normalizado de empresa solo si hay un único cliente coincidente.
     /// En casos dudosos o en conflicto devuelve null con HasAmbiguityOrConflict = true para que la bandeja sugiera candidatos.
     /// </summary>
+    /// <summary>Sin empresa leída no hay con qué comparar: se acepta. Con empresa, tiene que coincidir con el cliente.</summary>
+    private static bool NameAgrees(string company, CustomerCandidate candidate) =>
+        NormalizeCompanyName(company).Length < 3 || ArcaNameMatchesCompany(company, candidate.LegalName, candidate.TradeName);
+
+    private static string Name(CustomerCandidate candidate) => string.IsNullOrWhiteSpace(candidate.TradeName) ? candidate.LegalName : candidate.TradeName!;
+
     private static CustomerResolution ResolveCustomerWithCertainty(
         Conversation conversation, MailReading reading, List<CustomerCandidate> candidates, string ownCuit = "")
     {
@@ -463,15 +469,21 @@ public sealed partial class AiMailReader(IAiClient ai, AiKeyProtector keys, ILog
                 return new(null, true, "Sin vincular: el CUIT del mail y el remitente apuntan a clientes distintos");
             if (domainMatches.Count > 0 && !domainMatches.Any(id => cuitMatches.Contains(id)))
                 return new(null, true, "Sin vincular: el CUIT del mail y el dominio del remitente apuntan a clientes distintos");
-            return cuitMatches.Count == 1
+            if (cuitMatches.Count > 1) return new(null, true, "Sin vincular: más de un cliente con ese CUIT");
+            // Un mail suele nombrar a terceros con su CUIT (quien instaló el equipo, un proveedor anterior): el CUIT solo
+            // vincula si el cliente es la empresa que pide.
+            return NameAgrees(reading.Company, candidates.First(c => c.Id == cuitMatches[0]))
                 ? new(cuitMatches[0], false, "Cliente vinculado por CUIT")
-                : new(null, true, "Sin vincular: más de un cliente con ese CUIT");
+                : new(null, true, $"Sin vincular: el CUIT del mail es de «{Name(candidates.First(c => c.Id == cuitMatches[0]))}», pero pide «{reading.Company}»");
         }
 
         if (emailMatches.Count == 1) return new(emailMatches[0], false, "Cliente vinculado por mail");
         if (emailMatches.Count > 1) return new(null, true, "Sin vincular: más de un cliente tiene ese mail");
 
-        if (domainMatches.Count == 1) return new(domainMatches[0], false, $"Cliente vinculado por dominio (@{corporateDomain})");
+        if (domainMatches.Count == 1)
+            return NameAgrees(reading.Company, candidates.First(c => c.Id == domainMatches[0]))
+                ? new(domainMatches[0], false, $"Cliente vinculado por dominio (@{corporateDomain})")
+                : new(null, true, $"Sin vincular: @{corporateDomain} es de «{Name(candidates.First(c => c.Id == domainMatches[0]))}», pero pide «{reading.Company}»");
         if (domainMatches.Count > 1) return new(null, true, $"Sin vincular: {domainMatches.Count} clientes comparten @{corporateDomain}");
 
         var normalizedCompany = NormalizeCompanyName(reading.Company);

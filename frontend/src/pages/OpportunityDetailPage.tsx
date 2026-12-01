@@ -198,6 +198,9 @@ export function OpportunityDetailPage() {
     }
   };
 
+  /** Corregir un cliente mal vinculado (por ejemplo, por la IA): reabre el panel de vincular cliente. */
+  const [changingCustomer, setChangingCustomer] = useState(false);
+
   const attachExistingCustomer = async (e: FormEvent) => {
     e.preventDefault();
     if (!opportunity || !selectedCustomerId) return;
@@ -206,6 +209,7 @@ export function OpportunityDetailPage() {
     try {
       await api.attachCustomerToOpportunity(opportunity.id, selectedCustomerId);
       setSelectedCustomerId("");
+      setChangingCustomer(false);
       await load();
     } catch (err) {
       setError((err as Error).message);
@@ -324,6 +328,12 @@ export function OpportunityDetailPage() {
               }}
               onClose={() => setShowEmail(false)}
             />
+          )}
+          {!isClosed && opportunity.customerId && (
+            <button type="button" className="btn btn-outline" onClick={() => setChangingCustomer((v) => !v)}
+              title="Si el cliente quedó mal vinculado (por ejemplo, por la IA), elegí el correcto: los mails de la oportunidad pasan a ese cliente">
+              🔁 Cambiar cliente
+            </button>
           )}
           {!isClosed && (
             <button type="button" className="btn btn-outline" onClick={openEditPanel}>
@@ -500,12 +510,14 @@ export function OpportunityDetailPage() {
       )}
 
       {/* Panel integrado: Vincular cliente existente o convertir prospecto con ARCA */}
-      {!opportunity.customerId && !isClosed && (
+      {(!opportunity.customerId || changingCustomer) && !isClosed && (
         <section className="card pad" style={{ marginBottom: 16 }}>
           <div className="section-head">
             <div>
-              <span className="eyebrow">CLIENTE PENDIENTE</span>
-              <h2>Vincular o dar de alta el cliente para poder presupuestar</h2>
+              <span className="eyebrow">{changingCustomer ? "CORREGIR CLIENTE" : "CLIENTE PENDIENTE"}</span>
+              <h2>{changingCustomer
+                ? "Elegí el cliente correcto: los mails de la oportunidad pasan a ese cliente"
+                : "Vincular o dar de alta el cliente para poder presupuestar"}</h2>
             </div>
             <div className="toolbar">
               <button

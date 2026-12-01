@@ -46,6 +46,7 @@ public static class AiEndpoints
         services.AddSingleton<AiReplyDrafter>();
         services.AddSingleton<CollectionReminderDrafter>();
         services.AddScoped<LealControl.Modules.Crm.Application.Leads.ILeadConvertedHook, CommunicationsLeadConvertedHook>();
+        services.AddScoped<LealControl.Modules.Crm.Application.Pipeline.IOpportunityCustomerChangedHook, CommunicationsOpportunityCustomerChangedHook>();
         services.AddSingleton<LealControl.BuildingBlocks.Notices.INoticeProvider, AiBriefingNotices>();
         services.AddHostedService<AiBackgroundService>();
         return services;
@@ -302,6 +303,51 @@ internal sealed class CommunicationsLeadConvertedHook(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "No se pudieron re-vincular conversaciones al convertir el lead {LeadId}", leadId.Value);
+        }
+    }
+}
+
+
+/// <summary>
+/// Cliente de una oportunidad corregido: sus mails pasan al cliente nuevo y, si la IA había agregado al remitente como
+/// contacto del cliente equivocado, ese contacto se saca.
+/// </summary>
+internal sealed class CommunicationsOpportunityCustomerChangedHook(
+    ITenantConnectionProvider connections,
+    ILogger<CommunicationsOpportunityCustomerChangedHook> logger) : LealControl.Modules.Crm.Application.Pipeline.IOpportunityCustomerChangedHook
+{
+    public async Task OnCustomerChangedAsync(TenantId tenantId, LealControl.Modules.Crm.Domain.Opportunities.OpportunityId opportunityId,
+        LealControl.Modules.Crm.Domain.Customers.CustomerId? previousCustomerId, LealControl.Modules.Crm.Domain.Customers.CustomerId customerId,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var cs = await connections.GetConnectionStringAsync(tenantId, cancellationToken);
+            await using var comms = new LealControl.Modules.Communications.Infrastructure.Persistence.CommunicationsDbContext(
+                new DbContextOptionsBuilder<LealControl.Modules.Communications.Infrastructure.Persistence.CommunicationsDbContext>().UseNpgsql(cs).Options);
+            var threads = await comms.Conversations
+                .Where(c => c.TenantId == tenantId.Value && c.RelatedOpportunityId == opportunityId.Value)
+                .ToListAsync(cancellationToken);
+            foreach (var thread in threads) thread.LinkCustomer(customerId.Value);
+            await comms.SaveChangesAsync(cancellationToken);
+
+            if (previousCustomerId is not { } previous || threads.Count == 0) return;
+            var senders = threads.Select(t => (t.ParticipantEmail ?? "").Trim().ToLowerInvariant()).Where(e => e.Length > 0).ToHashSet();
+            await using var crm = new LealControl.Modules.Crm.Infrastructure.Persistence.CrmDbContext(
+                new DbContextOptionsBuilder<LealControl.Modules.Crm.Infrastructure.Persistence.CrmDbContext>().UseNpgsql(cs).Options);
+            var wrong = await crm.Customers.Include(c => c.Contacts).FirstOrDefaultAsync(c => c.Id == previous, cancellationToken);
+            if (wrong is null) return;
+            foreach (var contact in wrong.Contacts.Where(c => c.AddedAutomatically && c.Email is not null && senders.Contains(c.Email.Value.ToLowerInvariant())).ToList())
+                wrong.RemoveContact(contact.Id, DateTime.UtcNow);
+            await crm.SaveChangesAsync(cancellationToken);
+        }
+        catch (Npgsql.PostgresException ex) when (ex.SqlState == Npgsql.PostgresErrorCodes.UndefinedTable)
+        {
+            // La empresa todavía no usa la bandeja de entrada.
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "No se pudieron acomodar los mails al corregir el cliente de la oportunidad {OpportunityId}", opportunityId.Value);
         }
     }
 }
