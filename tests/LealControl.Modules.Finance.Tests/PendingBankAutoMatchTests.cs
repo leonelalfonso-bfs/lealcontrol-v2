@@ -171,3 +171,32 @@ public sealed class PendingBankAutoMatchTests : IClassFixture<FinanceWebApplicat
             FinancialMovementKind.Credit, 10m, day, "BANCO-9", []).Should().ContainSingle();
     }
 }
+
+/// <summary>Los cargos del banco se reconocen por el texto aunque el renglón traiga un CUIT (no son pagos a proveedor).</summary>
+public sealed class BankChargeBeforeCuitTests : IClassFixture<FinanceWebApplicationFactory>
+{
+    private readonly FinanceWebApplicationFactory _factory;
+    public BankChargeBeforeCuitTests(FinanceWebApplicationFactory factory) => _factory = factory;
+
+    [Theory]
+    [InlineData("Com. Deposito De Cheque 71018017", "COMISION")]
+    [InlineData("Percep. Iva", "IMPUESTO_RETENCION")]
+    [InlineData("Iva", "IMPUESTO_RETENCION")]
+    public async Task Bank_charge_with_a_cuit_is_suggested_by_its_text(string description, string expected)
+    {
+        var tenantId = FinanceWebApplicationFactory.DemoTenantId;
+        await _factory.WithDbAsync(async db =>
+        {
+            await FinanceConcepts.EnsureBaseConceptsAsync(db, tenantId, default);
+            var movement = new FinancialMovement
+            {
+                Id = Guid.NewGuid(), TenantId = tenantId, AccountId = Guid.NewGuid(), Kind = FinancialMovementKind.Debit, Amount = 100m, Currency = "ARS",
+                OperationDateUtc = DateTime.UtcNow, Description = description, CounterpartyTaxId = "30712345671", Origin = FinancialMovementOrigin.Imported
+            };
+            await FinanceConcepts.ApplySuggestionAsync(db, tenantId, movement, default);
+            var code = await db.FinancialConcepts.Where(x => x.Id == movement.ConceptId).Select(x => x.Code).SingleAsync();
+            code.Should().Be(expected);
+            movement.ClassificationStatus.Should().Be(FinancialClassificationStatus.Suggested);
+        });
+    }
+}
