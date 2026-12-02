@@ -254,6 +254,14 @@ public sealed class PurchaseInvoice : Entity<Guid>
         PurchaseReceptionId = receptionId;
     }
 
+    /// <summary>CAE de 14 dígitos (el que vino dañado por Excel, "8,64854E+13", se reemplaza al reimportar de ARCA).</summary>
+    public static bool IsValidCae(string? cae) => cae is { Length: 14 } && cae.All(char.IsDigit);
+
+    public void RepairCae(string cae)
+    {
+        if (IsValidCae(cae) && !IsValidCae(Cae)) Cae = cae;
+    }
+
     public void Cancel(string? reason = null)
     {
         if (string.Equals(Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
@@ -467,6 +475,11 @@ public sealed class PurchaseArcaVoucher : Entity<Guid>
             importBatch,
             "Pending",
             DateTime.UtcNow);
+    }
+
+    public void RepairCae(string cae)
+    {
+        if (PurchaseInvoice.IsValidCae(cae) && !PurchaseInvoice.IsValidCae(Cae)) Cae = cae;
     }
 
     public void LinkPurchase(Guid purchaseInvoiceId)

@@ -968,6 +968,7 @@ public sealed class PurchaseQueryHandlers :
         int updated = 0;
         int skipped = 0;
         int linked = 0;
+        int brokenCae = 0, repairedCae = 0;
 
         for (int i = 1; i < lines.Length; i++)
         {
@@ -985,7 +986,14 @@ public sealed class PurchaseQueryHandlers :
             string cuit = Regex.Replace(GetCol(cols, idxCuit), @"\D", "");
             string name = GetCol(cols, idxName);
             string typeRaw = GetCol(cols, idxType);
-            string cae = GetCol(cols, idxCae);
+            string cae = GetCol(cols, idxCae).Trim();
+            // Excel convierte el CAE (14 dígitos) a notación científica ("8,64854E+13") y pierde los últimos dígitos:
+            // ese texto no sirve para constatar, así que no se guarda.
+            if (cae.Length > 0 && !PurchaseInvoice.IsValidCae(cae))
+            {
+                cae = "";
+                brokenCae++;
+            }
 
             if (string.IsNullOrWhiteSpace(cuit) || cuit.Length < 10)
             {
@@ -1026,6 +1034,15 @@ public sealed class PurchaseQueryHandlers :
 
             if (existing != null)
             {
+                // Reimportar el archivo original de ARCA repara el CAE dañado del comprobante y de su factura.
+                if (cae.Length > 0 && !PurchaseInvoice.IsValidCae(existing.Cae))
+                {
+                    existing.RepairCae(cae);
+                    if (existing.PurchaseInvoiceId is { } linkedInvoiceId
+                        && await _dbContext.Set<PurchaseInvoice>().FirstOrDefaultAsync(i => i.Id == linkedInvoiceId && i.TenantId == tenantId, cancellationToken) is { } linkedInvoice)
+                        linkedInvoice.RepairCae(cae);
+                    repairedCae++;
+                }
                 // Si el comprobante existente tenía la razón social dañada o importes en 0, actualizarlo
                 if (existing.IssuerName == "80" || string.IsNullOrWhiteSpace(existing.IssuerName) || (existing.NetAmount == 0 && net > 0))
                 {
@@ -1086,7 +1103,9 @@ public sealed class PurchaseQueryHandlers :
             imported + updated,
             skipped,
             linked,
-            $"Importación ARCA procesada con éxito: {imported} comprobantes nuevos, {updated} actualizados con datos oficiales, {linked} conciliados con facturas existentes, {skipped} omitidos/duplicados."));
+            $"Importación ARCA procesada con éxito: {imported} comprobantes nuevos, {updated} actualizados con datos oficiales, {linked} conciliados con facturas existentes, {skipped} omitidos/duplicados."
+            + (repairedCae > 0 ? $" Se repararon {repairedCae} CAE dañados." : "")
+            + (brokenCae > 0 ? $" Atención: {brokenCae} comprobantes traían el CAE en notación científica (el archivo se abrió y guardó con Excel) y quedaron sin CAE: descargá el archivo de ARCA de nuevo y subilo sin abrirlo." : "")));
     }
 
     private static int FindHeader(List<string> headers, params string[] patterns)

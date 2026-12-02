@@ -7,6 +7,7 @@ import { numberToWords } from "../utils/numberToWords";
 import { type CompanySettings, type PurchaseInvoice, type Supplier } from "../api/types";
 
 import { arcaVoucherCode } from "../lib/documents";
+import { paidOf } from "../lib/purchasePayments";
 export function PurchaseInvoicePrintPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -18,6 +19,8 @@ export function PurchaseInvoicePrintPage() {
   const [loading, setLoading] = useState(true);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Lo pagado sale de las órdenes de pago imputadas (igual que en el listado de facturas). */
+  const [paid, setPaid] = useState(0);
 
   useEffect(() => {
     if (!id) return;
@@ -30,6 +33,7 @@ export function PurchaseInvoicePrintPage() {
         ]);
         setInvoice(inv);
         setCompany(comp);
+        api.listPaymentOrders().then((orders) => setPaid(paidOf(inv, orders))).catch(() => setPaid(0));
 
         if (inv.supplierId && inv.supplierId !== "00000000-0000-0000-0000-000000000000") {
           const sup = await api.getSupplier(inv.supplierId).catch(() => null);
@@ -84,6 +88,8 @@ export function PurchaseInvoicePrintPage() {
   const totalIva = invoice.iva21 + invoice.iva105 + invoice.iva27;
   const hasStockItems = !!invoice.requiresReception;
   const isReceived = !!invoice.purchaseReceptionId;
+  const pending = Math.max(0, Math.round((invoice.total - paid) * 100) / 100);
+  const isPaid = pending < 0.01;
 
   const invoiceTypeTitle =
     invoice.invoiceType.startsWith("NC")
@@ -151,7 +157,7 @@ export function PurchaseInvoicePrintPage() {
             </Link>
           )}
 
-          {invoice.status !== "Paid" && (
+          {!isPaid && invoice.status !== "Cancelled" && (
             <Link
               to={`/finanzas/pagos/nueva`}
               style={{
@@ -432,15 +438,15 @@ export function PurchaseInvoicePrintPage() {
                   flex: 1,
                   padding: "6px 10px",
                   borderRadius: "6px",
-                  background: invoice.status === "Paid" ? "rgba(16, 185, 129, 0.1)" : "rgba(239, 68, 68, 0.1)",
-                  border: invoice.status === "Paid" ? "1px solid #10b981" : "1px solid #ef4444"
+                  background: isPaid ? "rgba(16, 185, 129, 0.1)" : paid > 0 ? "rgba(245, 158, 11, 0.12)" : "rgba(239, 68, 68, 0.1)",
+                  border: isPaid ? "1px solid #10b981" : paid > 0 ? "1px solid #f59e0b" : "1px solid #ef4444"
                 }}
               >
                 <span style={{ fontSize: "8px", textTransform: "uppercase", fontWeight: "bold", color: "#475569" }}>
                   Estado de Pago:
                 </span>
-                <div style={{ fontWeight: 700, fontSize: "10px", color: invoice.status === "Paid" ? "#065f46" : "#b91c1c" }}>
-                  {invoice.status === "Paid" ? "✓ Factura Pagada" : "⏳ Pendiente de Pago"}
+                <div style={{ fontWeight: 700, fontSize: "10px", color: isPaid ? "#065f46" : paid > 0 ? "#92400e" : "#b91c1c" }}>
+                  {isPaid ? "✓ Factura Pagada" : paid > 0 ? `◐ Pago parcial: falta ${pending.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "⏳ Pendiente de Pago"}
                 </div>
               </div>
             </div>
