@@ -1134,6 +1134,8 @@ export type PurchaseReceptionWrite = {
 export type PurchaseInvoiceItem = {
   id: string;
   productId?: string | null;
+  /** El producto lleva stock: este renglón se recibe con remito. */
+  tracksStock?: boolean;
   code: string;
   description: string;
   quantity: number;
@@ -1150,6 +1152,8 @@ export type ExpenseCategory = { id: string; code: string; name: string; isActive
 
 export type PurchaseInvoice = {
   id: string;
+  /** Tiene al menos un renglón con un producto que lleva stock: espera una recepción (remito). */
+  requiresReception?: boolean;
   invoiceType: string;
   pointOfSale: number;
   invoiceNumber: number;

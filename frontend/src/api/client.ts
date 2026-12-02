@@ -443,6 +443,8 @@ export const api = {
     request<import("./types").CustomerMergePreview>(`/api/v1/crm/customer-merge/preview?keepId=${keepId}&removeId=${removeId}`),
   mergeCustomers: (keepId: string, removeId: string) =>
     request<void>("/api/v1/crm/customer-merge", { method: "POST", body: JSON.stringify({ keepId, removeId }) }),
+  listPurchaseProductsToReview: () =>
+    request<{ id: string; code: string; name: string; invoices: number }[]>("/api/v1/purchases/products-to-review"),
   getCrmReview: () => request<{ lastRunAtUtc?: string | null; items: import("./types").CrmReviewItem[] }>("/api/v1/crm/review"),
   runCrmReview: () => request<{ found: number }>("/api/v1/crm/review/run", { method: "POST" }),
   crmReviewAction: (id: string, action: "approve" | "dismiss" | "undo") =>
