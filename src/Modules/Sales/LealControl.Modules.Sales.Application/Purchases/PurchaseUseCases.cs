@@ -75,7 +75,9 @@ public sealed record PurchaseInvoiceItemDto(
     decimal NetSubtotal,
     decimal VatAmount,
     decimal Total,
-    Guid? ExpenseCategoryId = null);
+    Guid? ExpenseCategoryId = null,
+    /// <summary>El producto del renglón lleva stock: hay que recibirlo. Servicios, gastos y renglones sin producto, no.</summary>
+    bool TracksStock = false);
 
 public sealed record PurchaseInvoiceDto(
     Guid Id,
@@ -112,7 +114,9 @@ public sealed record PurchaseInvoiceDto(
     string? SupplierProvince = null,
     decimal InternalTaxes = 0,
     decimal GananciasPerception = 0,
-    decimal MunicipalTaxes = 0);
+    decimal MunicipalTaxes = 0,
+    /// <summary>Tiene al menos un renglón con un producto que lleva stock: espera una recepción (remito).</summary>
+    bool RequiresReception = false);
 
 public sealed record PurchaseArcaVoucherDto(
     Guid Id,

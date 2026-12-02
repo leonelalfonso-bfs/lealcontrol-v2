@@ -81,6 +81,29 @@ public static class PurchaseEndpoints
         }).RequireAuthorization("RequirePurchases");
 
         // Purchase Invoices (Facturas de Proveedor)
+        // Productos que llevan stock, aparecen en facturas de compra y nunca se recibieron: casi siempre son servicios o
+        // gastos dados de alta como mercadería (dejan facturas "Recepción pendiente" para siempre).
+        purchases.MapGet("/products-to-review", async (SalesDbContext db, LealControl.BuildingBlocks.Tenancy.ITenantContext tenant, CancellationToken ct) =>
+        {
+            var tenantId = tenant.TenantId;
+            var lines = await db.Set<LealControl.Modules.Sales.Domain.Purchases.PurchaseInvoice>().AsNoTracking()
+                .Where(i => i.TenantId == tenantId && i.Status != "Cancelled")
+                .SelectMany(i => i.Items.Where(it => it.ProductId != null).Select(it => new { ProductId = it.ProductId!.Value, InvoiceId = i.Id }))
+                .ToListAsync(ct);
+            if (lines.Count == 0) return Results.Ok(Array.Empty<object>());
+            var productIds = lines.Select(l => l.ProductId).Distinct().ToList();
+            var received = (await db.StockMovements.AsNoTracking()
+                .Where(m => m.TenantId == tenantId && m.MovementType == "PurchaseReception" && productIds.Contains(m.ProductId))
+                .Select(m => m.ProductId).Distinct().ToListAsync(ct)).ToHashSet();
+            var typed = productIds.Select(id => new LealControl.Modules.Sales.Domain.Products.ProductId(id)).ToList();
+            var products = await db.Products.AsNoTracking()
+                .Where(p => p.TenantId == tenantId && typed.Contains(p.Id) && p.TrackStock)
+                .Select(p => new { p.Id, p.Code, p.Name }).ToListAsync(ct);
+            return Results.Ok(products.Where(p => !received.Contains(p.Id.Value))
+                .Select(p => new { id = p.Id.Value, p.Code, p.Name, invoices = lines.Where(l => l.ProductId == p.Id.Value).Select(l => l.InvoiceId).Distinct().Count() })
+                .OrderByDescending(p => p.invoices).ToList());
+        });
+
         purchases.MapGet("/invoices", async (string? search, string? status, ISender sender, CancellationToken ct) =>
         {
             var result = await sender.Send(new ListPurchaseInvoicesQuery(search, status), ct);

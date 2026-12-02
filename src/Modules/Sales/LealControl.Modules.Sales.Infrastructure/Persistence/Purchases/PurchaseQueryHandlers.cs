@@ -474,6 +474,9 @@ public sealed class PurchaseQueryHandlers :
                 if (product != null) prodId = product.Id.Value;
             }
 
+            // Un servicio o gasto (producto que no lleva stock) no suma existencias ni genera movimiento.
+            if (product is { TrackStock: false }) continue;
+
             if (prodId.HasValue && prodId.Value != Guid.Empty)
             {
                 var stock = await _dbContext.StockItems
@@ -682,7 +685,8 @@ public sealed class PurchaseQueryHandlers :
             }
         }
 
-        return Result<IReadOnlyList<PurchaseInvoiceDto>>.Success(list.Select(MapInvoiceToDto).ToList());
+        var stockProducts = await StockProductIdsAsync(list, cancellationToken);
+        return Result<IReadOnlyList<PurchaseInvoiceDto>>.Success(list.Select(i => MapInvoiceToDto(i, stockProducts)).ToList());
     }
 
     public async Task<Result<PurchaseInvoiceDto>> Handle(GetPurchaseInvoiceQuery request, CancellationToken cancellationToken)
@@ -695,7 +699,7 @@ public sealed class PurchaseQueryHandlers :
         if (inv == null)
             return Result<PurchaseInvoiceDto>.Failure(Error.NotFound("Purchases.Invoice.NotFound", $"Factura {request.Id} no encontrada."));
 
-        return Result<PurchaseInvoiceDto>.Success(MapInvoiceToDto(inv));
+        return Result<PurchaseInvoiceDto>.Success(await InvoiceDtoAsync(inv, cancellationToken));
     }
 
     public async Task<Result<PurchaseInvoiceDto>> Handle(CreatePurchaseInvoiceCommand request, CancellationToken cancellationToken)
@@ -834,7 +838,7 @@ public sealed class PurchaseQueryHandlers :
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
-        return Result<PurchaseInvoiceDto>.Success(MapInvoiceToDto(invoice));
+        return Result<PurchaseInvoiceDto>.Success(await InvoiceDtoAsync(invoice, cancellationToken));
     }
 
     public async Task<Result<PurchaseInvoiceDto>> Handle(CancelPurchaseInvoiceCommand request, CancellationToken cancellationToken)
@@ -850,7 +854,7 @@ public sealed class PurchaseQueryHandlers :
 
         inv.Cancel(request.Reason);
         await _dbContext.SaveChangesAsync(cancellationToken);
-        return Result<PurchaseInvoiceDto>.Success(MapInvoiceToDto(inv));
+        return Result<PurchaseInvoiceDto>.Success(await InvoiceDtoAsync(inv, cancellationToken));
     }
 
     public async Task<Result<PurchaseInvoiceDto>> Handle(LinkPurchaseInvoiceReceptionCommand request, CancellationToken cancellationToken)
@@ -885,7 +889,7 @@ public sealed class PurchaseQueryHandlers :
 
         inv.LinkReception(reception.Id);
         await _dbContext.SaveChangesAsync(cancellationToken);
-        return Result<PurchaseInvoiceDto>.Success(MapInvoiceToDto(inv));
+        return Result<PurchaseInvoiceDto>.Success(await InvoiceDtoAsync(inv, cancellationToken));
     }
 
     // ARCA Mis Comprobantes Handlers
@@ -1260,7 +1264,21 @@ public sealed class PurchaseQueryHandlers :
                 i.UnitMeasure,
                 i.SerialNumber)).ToList());
 
-    private static PurchaseInvoiceDto MapInvoiceToDto(PurchaseInvoice i) =>
+    /// <summary>Los productos de estas facturas que llevan stock (los únicos que se reciben con remito).</summary>
+    private async Task<HashSet<Guid>> StockProductIdsAsync(IEnumerable<PurchaseInvoice> invoices, CancellationToken ct)
+    {
+        var ids = invoices.SelectMany(i => i.Items).Where(it => it.ProductId is { } p && p != Guid.Empty)
+            .Select(it => new ProductId(it.ProductId!.Value)).Distinct().ToList();
+        if (ids.Count == 0) return [];
+        var tenantId = _tenantContext.TenantId;
+        return (await _dbContext.Products.AsNoTracking().Where(p => p.TenantId == tenantId && ids.Contains(p.Id) && p.TrackStock)
+            .Select(p => p.Id).ToListAsync(ct)).Select(p => p.Value).ToHashSet();
+    }
+
+    private async Task<PurchaseInvoiceDto> InvoiceDtoAsync(PurchaseInvoice invoice, CancellationToken ct) =>
+        MapInvoiceToDto(invoice, await StockProductIdsAsync([invoice], ct));
+
+    private static PurchaseInvoiceDto MapInvoiceToDto(PurchaseInvoice i, IReadOnlySet<Guid> stockProducts) =>
         new(
             i.Id,
             i.InvoiceType,
@@ -1302,12 +1320,14 @@ public sealed class PurchaseQueryHandlers :
                 it.NetSubtotal,
                 it.VatAmount,
                 it.Total,
-                it.ExpenseCategoryId)).ToList(),
+                it.ExpenseCategoryId,
+                it.ProductId is { } p && stockProducts.Contains(p))).ToList(),
             i.ImputationPeriod,
             i.SupplierProvince,
             i.InternalTaxes,
             i.GananciasPerception,
-            i.MunicipalTaxes);
+            i.MunicipalTaxes,
+            i.Items.Any(it => it.ProductId is { } p && stockProducts.Contains(p)));
 
     // Purchase Requests Handlers
     public async Task<Result<IReadOnlyList<PurchaseRequestDto>>> Handle(ListPurchaseRequestsQuery request, CancellationToken cancellationToken)

@@ -4,6 +4,7 @@ import { api, type PurchaseArcaCheck } from "../api/client";
 import { type PurchaseInvoice } from "../api/types";
 import { type PurchaseReception } from "../api/types";
 import { SearchField } from "../components/ui/SearchField";
+import { ProductsToReviewNotice } from "../components/purchases/ProductsToReviewNotice";
 import { matchesSearch, parseSearch } from "../lib/search";
 import { paidOf } from "../lib/purchasePayments";
 import { InvoiceCategoriesModal } from "../components/purchases/InvoiceCategoriesModal";
@@ -170,6 +171,7 @@ export function PurchaseInvoicesPage() {
       </div>
 
       {arcaMsg && <div className="alert" style={{ marginBottom: 16 }}>{arcaMsg}</div>}
+      <ProductsToReviewNotice />
       {error && (
         <div className="alert t-danger" style={{ marginBottom: 16 }}>
           ⚠️ {error}
@@ -286,7 +288,8 @@ export function PurchaseInvoicesPage() {
               </thead>
               <tbody>
                 {filteredInvoices.map((inv) => {
-                  const hasInventoryItems = inv.items && inv.items.some((i) => !!i.productId);
+                  // Solo espera remito si algún renglón es de un producto que lleva stock (no servicios ni gastos).
+                  const hasInventoryItems = !!inv.requiresReception;
                   const isReceived = !!inv.purchaseReceptionId;
                   const linkedRecIds = new Set(
                     invoices
@@ -473,8 +476,8 @@ export function PurchaseInvoicesPage() {
                             </Link>
                           </div>
                         ) : (
-                          <span className="muted t-small">
-                            📋 No inventariable
+                          <span className="muted t-small" title="Servicios, gastos o renglones sin producto que lleve stock: no se reciben con remito">
+                            📋 Sin recepción (servicio o gasto)
                           </span>
                         )}
                       </td>

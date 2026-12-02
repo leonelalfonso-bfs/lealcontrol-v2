@@ -161,12 +161,39 @@ export function PurchaseHelpPage() {
         ]} />
       </ManualPart>
 
+      <ManualPart id="servicios" title="Servicios, gastos y mercadería: qué se recibe y qué no">
+        <p style={{ marginTop: 0 }}>
+          Una factura de compra pide <strong>recepción (remito)</strong> solo si tiene renglones de productos que <strong>llevan
+          stock</strong> (insumos, repuestos, mercadería). Los servicios (mano de obra, calibraciones externas, fletes), los gastos
+          (luz, internet, software, alquiler) y los renglones sin producto no se reciben: la factura queda como
+          <strong> “Sin recepción (servicio o gasto)”</strong> y solo falta pagarla.
+        </p>
+        <Steps>
+          <Step title="Al dar de alta un producto, elegí bien el tipo.">
+            Mercadería o insumo: tipo <em>Producto</em>, <em>Repuesto</em> o <em>Materia prima</em> con “Controla stock”. Mano de obra,
+            fletes, abonos y gastos: tipo <em>Servicio</em> (no lleva stock). Ante la duda: ¿se guarda en un depósito? Entonces lleva stock.
+          </Step>
+          <Step title="En la factura de compra, los gastos pueden ir sin producto.">
+            Para luz, teléfono o software alcanza con la descripción y el rubro de gasto; no hace falta elegir un producto.
+          </Step>
+          <Step title="Factura mixta (repuestos + mano de obra): “📦 Recibir Mercadería” ofrece solo los repuestos.">
+            Aunque el remito incluya la mano de obra, los servicios no suman existencias.
+          </Step>
+          <Step title="Si ves el aviso “N productos de compras nunca se recibieron”, revisalos.">
+            Arriba del listado de facturas aparece cuando hay productos que llevan stock, se facturaron y nunca se recibieron: casi
+            siempre son gastos o servicios dados de alta como mercadería. Tocá “Ver cuáles”, entrá a cada uno y cambiá el tipo a
+            <em> Servicio</em> (o sacale “Controla stock”). Sus facturas dejan de pedir recepción al instante.
+          </Step>
+        </Steps>
+        <Tip>Si un producto sí es mercadería pero nunca se recibió, no lo cambies: registrá la recepción (o vinculá la que ya existe) para que el stock quede bien.</Tip>
+      </ManualPart>
+
       <ManualPart id="estados" title="10. Qué significa cada estado">
         <ul style={{ margin: 0, display: "grid", gap: 6 }}>
           <li><strong>Solicitudes:</strong> Pendiente de Aprobación, Aprobada, En Orden de Compra, Rechazada.</li>
           <li><strong>Órdenes de compra:</strong> Borrador, Enviada a Proveedor, Recepción Parcial, Recibida Completa, Anulada.</li>
           <li><strong>Recepciones:</strong> Sin factura, Facturada, Anulada.</li>
-          <li><strong>Facturas de compra:</strong> Pendiente, Pago Parcial, Pagada, Anulada; y en stock: Stock Recibido, Recepción Pendiente o No inventariable.</li>
+          <li><strong>Facturas de compra:</strong> Pendiente, Pago Parcial, Pagada, Anulada; y en stock: Stock Recibido, Recepción Pendiente (tiene renglones de productos que llevan stock) o Sin recepción (servicio o gasto).</li>
         </ul>
       </ManualPart>
     </HelpManual>

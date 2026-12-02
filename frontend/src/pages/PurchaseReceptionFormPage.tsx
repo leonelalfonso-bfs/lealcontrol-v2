@@ -74,9 +74,11 @@ export function PurchaseReceptionFormPage() {
             setSupplierName(inv.supplierName);
             setNotes(`Ingreso de mercadería s/ Factura ${inv.invoiceType} ${inv.formattedNumber}`);
 
-            if (inv.items && inv.items.length > 0) {
+            // Solo los renglones de productos que llevan stock: los servicios y gastos de la factura no se reciben.
+            const stockItems = (inv.items ?? []).filter((it) => it.tracksStock);
+            if (stockItems.length > 0) {
               setItems(
-                inv.items.map((it) => ({
+                stockItems.map((it) => ({
                   productId: it.productId || undefined,
                   code: it.code || "ITEM",
                   description: it.description,
