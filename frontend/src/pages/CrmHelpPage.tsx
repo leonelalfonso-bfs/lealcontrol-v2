@@ -127,6 +127,17 @@ export function CrmHelpPage() {
             configurada (Configuración → Comunicaciones → Correo); la parte de IA respeta el tope mensual.</li>
         </ul>
       </section>
+
+      <section className="card pad">
+        <h2>Cliente mal vinculado</h2>
+        <p>
+          Si una oportunidad quedó con el cliente equivocado, en la oportunidad tocá <strong>“🔁 Cambiar cliente”</strong> y elegí
+          el correcto (si es nuevo, primero dalo de alta en Clientes). Los mails de la oportunidad pasan a ese cliente y, si la IA
+          había agregado al remitente como contacto del cliente equivocado, ese contacto se saca. Queda anotado en el historial.
+          La IA solo vincula por CUIT o dominio del mail cuando el nombre de ese cliente coincide con la empresa que pide: un
+          mail suele nombrar a terceros con su CUIT (quien instaló el equipo, un proveedor anterior).
+        </p>
+      </section>
     </div>
   );
 }

@@ -252,6 +252,15 @@ internal sealed class ClassifyOpportunityCommandHandler
     }
 }
 
+/// <summary>
+/// Cambió el cliente de una oportunidad (vincular o corregir uno equivocado): los módulos que guardan vínculos con la
+/// oportunidad (por ejemplo, los mails) los acomodan.
+/// </summary>
+public interface IOpportunityCustomerChangedHook
+{
+    Task OnCustomerChangedAsync(TenantId tenantId, OpportunityId opportunityId, CustomerId? previousCustomerId, CustomerId customerId, CancellationToken cancellationToken = default);
+}
+
 internal sealed class AttachCustomerToOpportunityCommandHandler
     : IRequestHandler<AttachCustomerToOpportunityCommand, Result<OpportunityDto>>
 {
@@ -261,6 +270,7 @@ internal sealed class AttachCustomerToOpportunityCommandHandler
     private readonly IUnitOfWork _unitOfWork;
     private readonly ITenantContext _tenant;
     private readonly IClock _clock;
+    private readonly IEnumerable<IOpportunityCustomerChangedHook> _hooks;
 
     public AttachCustomerToOpportunityCommandHandler(
         IOpportunityRepository opportunities,
@@ -268,8 +278,10 @@ internal sealed class AttachCustomerToOpportunityCommandHandler
         IActivityRepository activities,
         IUnitOfWork unitOfWork,
         ITenantContext tenant,
-        IClock clock)
+        IClock clock,
+        IEnumerable<IOpportunityCustomerChangedHook>? hooks = null)
     {
+        _hooks = hooks ?? [];
         _opportunities = opportunities;
         _customers = customers;
         _activities = activities;
@@ -288,11 +300,16 @@ internal sealed class AttachCustomerToOpportunityCommandHandler
         var customer = await _customers.GetByIdAsync(new CustomerId(request.CustomerId), cancellationToken);
         if (customer is null || customer.IsDeleted) return Result<OpportunityDto>.Failure(CrmErrors.CustomerNotFound);
 
+        if (opportunity.IsClosed) return Result<OpportunityDto>.Failure(CrmErrors.OpportunityInvalidTransition);
+        var previous = opportunity.CustomerId;
+        if (previous == customer.Id) return Result<OpportunityDto>.Success(OpenOpportunityCommandHandler.ToDto(opportunity, "Gray", _clock.UtcNow));
         opportunity.AttachCustomer(customer.Id, _clock.UtcNow);
         var activity = Activity.Log(
             _tenant.TenantId,
             ActivityType.Note,
-            $"Cliente vinculado a la oportunidad: {customer.TradeName ?? customer.LegalName}.",
+            previous is null
+                ? $"Cliente vinculado a la oportunidad: {customer.TradeName ?? customer.LegalName}."
+                : $"Cliente corregido: ahora es {customer.TradeName ?? customer.LegalName}.",
             customer.Id,
             opportunity.LeadId,
             opportunity.Id,
@@ -302,6 +319,8 @@ internal sealed class AttachCustomerToOpportunityCommandHandler
         if (activity.IsSuccess) _activities.Add(activity.Value);
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+        foreach (var hook in _hooks)
+            await hook.OnCustomerChangedAsync(_tenant.TenantId, opportunity.Id, previous, customer.Id, cancellationToken);
         return Result<OpportunityDto>.Success(OpenOpportunityCommandHandler.ToDto(opportunity, "Gray", _clock.UtcNow));
     }
 }
