@@ -1,6 +1,7 @@
 using LealControl.BuildingBlocks.Tenancy;
 using LealControl.Modules.Accounting.Contracts.VatBooks;
 using LealControl.Modules.Sales.Domain.Invoices;
+using LealControl.Modules.Sales.Domain.Products;
 using LealControl.Modules.Sales.Domain.Purchases;
 using LealControl.Modules.Sales.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -50,6 +51,21 @@ internal sealed class SalesVatBookSource(SalesDbContext db, ITenantContext tenan
             .ToListAsync(cancellationToken);
         var categories = await db.Set<ExpenseCategory>().AsNoTracking().Where(c => c.TenantId == tenantId)
             .ToDictionaryAsync(c => c.Id, c => c.Label, cancellationToken);
+        // La categoría del catálogo de cada producto comprado; si el renglón no tiene producto (o el producto no tiene
+        // categoría) vale la categoría de gasto que se eligió al cargar la factura.
+        var productIds = invoices.SelectMany(i => i.Items).Select(x => x.ProductId).OfType<Guid>().Distinct()
+            .Select(id => new ProductId(id)).ToList();
+        var productCategory = await db.Products.AsNoTracking()
+            .Where(p => p.TenantId == tenantId && productIds.Contains(p.Id) && p.CategoryId != null)
+            .Select(p => new { p.Id, p.CategoryId }).ToListAsync(cancellationToken);
+        var catalog = await db.ProductCategories.AsNoTracking().Where(c => c.TenantId == tenantId)
+            .ToDictionaryAsync(c => c.Id, c => c.Name, cancellationToken);
+        var productLabel = productCategory
+            .Where(p => catalog.ContainsKey(p.CategoryId!.Value))
+            .ToDictionary(p => p.Id.Value, p => catalog[p.CategoryId!.Value]);
+        string? Label(PurchaseInvoiceItem x) =>
+            x.ProductId is { } pid && productLabel.TryGetValue(pid, out var product) ? product
+            : x.ExpenseCategoryId is { } id && categories.TryGetValue(id, out var expense) ? expense : null;
 
         return invoices.Select(i => Voucher(i.IssueDate, i.InvoiceType, FiscalVoucherCodes.Any(i.InvoiceType) ?? 0,
             i.PointOfSale, i.InvoiceNumber, FiscalVoucherCodes.ReceiverDocument(i.SupplierDocument), i.SupplierName,
@@ -61,9 +77,7 @@ internal sealed class SalesVatBookSource(SalesDbContext db, ITenantContext tenan
             AccountingDate = i.AccountingDate,
             CounterpartyTaxCondition = i.SupplierTaxCondition,
             Jurisdiction = Jurisdiction(i.SupplierProvince),
-            Categories = string.Join("; ", i.Items
-                .Select(x => x.ExpenseCategoryId is { } id && categories.TryGetValue(id, out var label) ? label : null)
-                .OfType<string>().Distinct().Order())
+            Categories = string.Join("; ", i.Items.Select(Label).OfType<string>().Distinct().Order())
         }).ToList();
     }
 
