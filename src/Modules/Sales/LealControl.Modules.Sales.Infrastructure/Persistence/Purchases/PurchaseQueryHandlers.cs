@@ -1032,17 +1032,23 @@ public sealed class PurchaseQueryHandlers :
             var existing = await _dbContext.Set<PurchaseArcaVoucher>()
                 .FirstOrDefaultAsync(v => v.TenantId == tenantId && v.IssuerCuit == cuit && v.PointOfSale == ptoVta && v.VoucherNumber == num, cancellationToken);
 
+            // La factura de compra de este comprobante (mismo CUIT, punto de venta y número), se haya cargado como se haya
+            // cargado: a mano, desde una planilla o desde ARCA. El CUIT puede estar guardado con guiones.
+            var matchedInv = await _dbContext.Set<PurchaseInvoice>()
+                .FirstOrDefaultAsync(inv => inv.TenantId == tenantId && inv.PointOfSale == ptoVta && inv.InvoiceNumber == num
+                    && inv.SupplierDocument.Replace("-", "").Replace(" ", "").Replace(".", "") == cuit, cancellationToken);
+
+            // Un CAE válido de ARCA repara el dañado ("8,64854E+13") o vacío del comprobante y de su factura.
+            if (cae.Length > 0)
+            {
+                var repaired = false;
+                if (matchedInv != null && !PurchaseInvoice.IsValidCae(matchedInv.Cae)) { matchedInv.RepairCae(cae); repaired = true; }
+                if (existing != null && !PurchaseInvoice.IsValidCae(existing.Cae)) { existing.RepairCae(cae); repaired = true; }
+                if (repaired) repairedCae++;
+            }
+
             if (existing != null)
             {
-                // Reimportar el archivo original de ARCA repara el CAE dañado del comprobante y de su factura.
-                if (cae.Length > 0 && !PurchaseInvoice.IsValidCae(existing.Cae))
-                {
-                    existing.RepairCae(cae);
-                    if (existing.PurchaseInvoiceId is { } linkedInvoiceId
-                        && await _dbContext.Set<PurchaseInvoice>().FirstOrDefaultAsync(i => i.Id == linkedInvoiceId && i.TenantId == tenantId, cancellationToken) is { } linkedInvoice)
-                        linkedInvoice.RepairCae(cae);
-                    repairedCae++;
-                }
                 // Si el comprobante existente tenía la razón social dañada o importes en 0, actualizarlo
                 if (existing.IssuerName == "80" || string.IsNullOrWhiteSpace(existing.IssuerName) || (existing.NetAmount == 0 && net > 0))
                 {
@@ -1055,10 +1061,6 @@ public sealed class PurchaseQueryHandlers :
                 }
                 continue;
             }
-
-            // Buscar si ya está registrada la factura en purchase_invoices
-            var matchedInv = await _dbContext.Set<PurchaseInvoice>()
-                .FirstOrDefaultAsync(inv => inv.TenantId == tenantId && inv.SupplierDocument == cuit && inv.PointOfSale == ptoVta && inv.InvoiceNumber == num, cancellationToken);
 
             var voucher = PurchaseArcaVoucher.Create(
                 tenantId,

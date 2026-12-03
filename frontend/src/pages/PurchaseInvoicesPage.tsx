@@ -6,7 +6,7 @@ import { type PurchaseReception } from "../api/types";
 import { SearchField } from "../components/ui/SearchField";
 import { ProductsToReviewNotice } from "../components/purchases/ProductsToReviewNotice";
 import { matchesSearch, parseSearch } from "../lib/search";
-import { paidOf } from "../lib/purchasePayments";
+import { ordersOf, paidOf } from "../lib/purchasePayments";
 import { InvoiceCategoriesModal } from "../components/purchases/InvoiceCategoriesModal";
 
 const money = (n: number, c = "ARS") =>
@@ -384,6 +384,7 @@ export function PurchaseInvoicesPage() {
                             <div className="muted t-small" style={{ marginTop: 2 }}>
                               ✓ 100% saldada
                             </div>
+                            <PaidWith orders={ordersOf(inv, paymentOrders)} />
                           </div>
                         ) : inv.isPartial ? (
                           <div>
@@ -395,6 +396,7 @@ export function PurchaseInvoicesPage() {
                             <div className="t-small t-danger t-strong" style={{ marginTop: 2 }}>
                               Resta: {money(inv.saldoPendiente, inv.currency)}
                             </div>
+                            <PaidWith orders={ordersOf(inv, paymentOrders)} />
                             <div className="muted t-small">
                               {inv.daysSinceIssue === 0 ? "Emitida hoy" : `${inv.daysSinceIssue}d sin pagar`}
                             </div>
@@ -572,6 +574,21 @@ export function PurchaseInvoicesPage() {
       </div>
 
       <InvoiceCategoriesModal invoice={categorizing} onClose={() => setCategorizing(null)} onSaved={() => void loadData()} />
+    </div>
+  );
+}
+
+/** Enlaces a las órdenes de pago con que se pagó la factura (para ver cómo se pagó). */
+function PaidWith({ orders }: { orders: { id: string; orderNumber: string }[] }) {
+  if (orders.length === 0) return null;
+  return (
+    <div className="t-small" style={{ marginTop: 2 }}>
+      {orders.map((o, i) => (
+        <span key={o.id}>
+          {i > 0 && " · "}
+          <Link to={`/finanzas/pagos/${o.id}/imprimir`} title="Ver la orden de pago">🧾 {o.orderNumber}</Link>
+        </span>
+      ))}
     </div>
   );
 }

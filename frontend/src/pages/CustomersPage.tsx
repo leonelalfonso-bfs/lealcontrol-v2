@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import { label, type CustomerSummary } from "../api/types";
 import { ExcelToolbar } from "../components/ExcelTools";
 import { SearchField } from "../components/ui/SearchField";
+import { DirectoryArcaButton } from "../components/directory/DirectoryArcaButton";
 
 function parseCustomerRow(row: Record<string, unknown>) {
   const getField = (...candidates: string[]): string => {
@@ -143,6 +144,7 @@ export function CustomersPage() {
           <div className="muted">{items.length} en este tenant</div>
         </div>
         <div className="toolbar">
+          <DirectoryArcaButton onFinished={() => window.location.reload()} />
           <ExcelToolbar
             fileName="clientes"
             rows={items}
