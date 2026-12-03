@@ -138,6 +138,17 @@ export function CrmHelpPage() {
           mail suele nombrar a terceros con su CUIT (quien instaló el equipo, un proveedor anterior).
         </p>
       </section>
+
+      <section className="card pad">
+        <h2>Completar el directorio con ARCA</h2>
+        <p>
+          En Clientes o Proveedores, <strong>“🏛 Completar todo con ARCA”</strong> (nivel Administrar en Ventas) hace con cada
+          cliente y proveedor con CUIT lo mismo que el botón ARCA de su ficha, y guarda: razón social, condición de IVA y
+          domicilio fiscal oficiales. El nombre de fantasía cargado se respeta. Corre en segundo plano (medio segundo por cada
+          uno) y el botón muestra el avance; al terminar resume cuántos se actualizaron, cuántos no estaban en ARCA o figuran
+          inactivos (esos no se tocan). Capital Federal se guarda como provincia “Capital Federal”.
+        </p>
+      </section>
     </div>
   );
 }

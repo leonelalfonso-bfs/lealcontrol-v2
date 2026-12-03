@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import { label, type CustomerSummary } from "../api/types";
 import { ExcelToolbar } from "../components/ExcelTools";
 import { SearchField } from "../components/ui/SearchField";
+import { DirectoryArcaButton } from "../components/directory/DirectoryArcaButton";
 
 function parseSupplierRow(row: Record<string, unknown>) {
   const getField = (...candidates: string[]): string => {
@@ -143,6 +144,7 @@ export function SuppliersPage() {
           <p className="muted">Ficha unificada de registro comercial, fiscal y compras</p>
         </div>
         <div className="toolbar">
+          <DirectoryArcaButton onFinished={() => window.location.reload()} />
           <ExcelToolbar
             fileName="proveedores"
             rows={items}

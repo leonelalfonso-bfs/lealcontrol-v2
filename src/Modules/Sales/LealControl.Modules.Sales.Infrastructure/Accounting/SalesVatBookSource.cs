@@ -74,7 +74,7 @@ internal sealed class SalesVatBookSource(SalesDbContext db, ITenantContext tenan
     internal static string Jurisdiction(string? province) => province?.Trim() switch
     {
         null or "" => "",
-        "Caba" => "CIUDAD AUTONOMA DE BUENOS AIRES",
+        "Caba" or "CapitalFederal" => "CIUDAD AUTONOMA DE BUENOS AIRES",
         "TierraDelFuego" => "TIERRA DEL FUEGO",
         "SantiagoDelEstero" => "SANTIAGO DEL ESTERO",
         "EntreRios" => "ENTRE RIOS",

@@ -2,7 +2,8 @@ namespace LealControl.Modules.Crm.Domain.Shared;
 
 public enum ArgentineProvince
 {
-    Caba = 1,
+    /// <summary>Ciudad Autónoma de Buenos Aires. Mismo nombre que usan la pantalla y el padrón de ARCA (antes "Caba").</summary>
+    CapitalFederal = 1,
     BuenosAires = 2,
     Catamarca = 3,
     Chaco = 4,

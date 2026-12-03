@@ -267,6 +267,10 @@ public sealed class CrmDbContext : DbContext, IUnitOfWork
             @"ALTER TABLE crm.opportunities ADD COLUMN IF NOT EXISTS ""Priority"" character varying(20) DEFAULT 'Normal';", cancellationToken);
         await TryEnsureAsync("opp.Probability",
             @"ALTER TABLE crm.opportunities ADD COLUMN IF NOT EXISTS ""Probability"" integer DEFAULT 10;", cancellationToken);
+        // La provincia "Caba" pasó a llamarse "CapitalFederal" (como la pantalla y ARCA): se convierten los datos guardados.
+        await TryEnsureAsync("province.capitalfederal",
+            @"UPDATE crm.customers SET fiscal_province = 'CapitalFederal' WHERE fiscal_province = 'Caba';
+              UPDATE crm.customer_locations SET province = 'CapitalFederal' WHERE province = 'Caba';", cancellationToken);
         await TryEnsureAsync("opp.RottingDays",
             @"ALTER TABLE crm.opportunities ADD COLUMN IF NOT EXISTS ""RottingDays"" integer;", cancellationToken);
         await TryEnsureAsync("opp.ExpectedCloseDate",

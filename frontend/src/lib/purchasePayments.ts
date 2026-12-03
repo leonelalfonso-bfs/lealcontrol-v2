@@ -26,3 +26,12 @@ export function paidOf(inv: PurchaseInvoice, paymentOrders: any[]): number {
 
 /** Saldo pendiente de pago (nunca negativo). */
 export const pendingOf = (inv: PurchaseInvoice, paymentOrders: any[]) => Math.max(0, Math.round((inv.total - paidOf(inv, paymentOrders)) * 100) / 100);
+
+/** Las órdenes de pago vigentes que pagaron (total o parcialmente) esta factura: imputadas por id, o las viejas por número. */
+export function ordersOf(inv: PurchaseInvoice, paymentOrders: any[]): { id: string; orderNumber: string }[] {
+  return paymentOrders
+    .filter((po: any) => !["voided", "cancelled", "anulado"].includes(String(po.status || "").toLowerCase()))
+    .filter((po: any) => (po.imputations ?? []).some((imp: any) => imp.invoiceId === inv.id)
+      || (!po.imputations?.length && po.invoicesSummary?.includes(inv.formattedNumber) && po.supplierId === inv.supplierId))
+    .map((po: any) => ({ id: po.id, orderNumber: po.orderNumber ?? po.number ?? "OP" }));
+}
