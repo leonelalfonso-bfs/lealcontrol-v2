@@ -365,6 +365,8 @@ public static class SalesEndpoints
             return Results.Ok(rows.ToDictionary(r => r.Id.Value, r => r.ImagePath!));
         });
 
+        sales.MapProductImageEndpoints();
+
         sales.MapGet("/products/{id:guid}", async (Guid id, ISender sender, CancellationToken cancellationToken) =>
         {
             var result = await sender.Send(new GetProductQuery(id), cancellationToken);
