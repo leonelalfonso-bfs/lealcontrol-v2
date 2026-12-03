@@ -16,12 +16,20 @@ export function DirectoryArcaButton({ onFinished }: { onFinished?: () => void })
   const [progress, setProgress] = useState<Progress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const timer = useRef<number | null>(null);
+  // Solo se avisa "terminó" si en esta pantalla se lo vio corriendo: un resultado viejo al entrar no recarga la página
+  // (antes eso recargaba en bucle y agotaba el cupo de pedidos del usuario).
+  const sawRunning = useRef(false);
 
   const poll = () => {
     api.getDirectoryArcaProgress().then((p) => {
       setProgress(p);
-      if (p.running) timer.current = window.setTimeout(poll, 3000);
-      else if (p.total > 0) onFinished?.();
+      if (p.running) {
+        sawRunning.current = true;
+        timer.current = window.setTimeout(poll, 3000);
+      } else if (sawRunning.current) {
+        sawRunning.current = false;
+        onFinished?.();
+      }
     }).catch(() => undefined);
   };
   useEffect(() => { poll(); return () => { if (timer.current) window.clearTimeout(timer.current); }; }, []);
@@ -33,6 +41,7 @@ export function DirectoryArcaButton({ onFinished }: { onFinished?: () => void })
     setError(null);
     try {
       setProgress(await api.startDirectoryArca());
+      sawRunning.current = true;
       timer.current = window.setTimeout(poll, 2000);
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo iniciar.");
