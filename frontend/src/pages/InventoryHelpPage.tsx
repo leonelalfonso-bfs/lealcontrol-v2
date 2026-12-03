@@ -42,8 +42,8 @@ export function InventoryHelpPage() {
             Los servicios y los productos sin control de stock no generan movimientos.
           </Step>
           <Step title="Contabilidad & Impuestos ARCA: alícuota de IVA y cuentas contables." />
-          <Step title="Muchos de una vez: “Importar” con la plantilla de Excel (Código, Nombre, Rubro, Tipo, Unidad, Precio Venta, Costo, IVA, Stock Mínimo, Imagen).">
-            El rubro que no existe se crea solo. En “Imagen” va el enlace a la foto (mejor la oficial del fabricante): el sistema la
+          <Step title="Muchos de una vez: “Importar” con la plantilla de Excel (Código, Nombre, Rubro, Tipo, Unidad, Moneda Venta, Precio Venta, Moneda Compra, Costo, IVA, Stock Mínimo, Imagen).">
+            El rubro que no existe se crea solo. Moneda: ARS (si se deja vacía), USD o “USD Billete” (dólar billete BNA) o “USD Divisa”. En “Imagen” va el enlace a la foto (mejor la oficial del fabricante): el sistema la
             baja y la achica como si la subieras a mano. Si el código ya existe, solo se le carga la foto, sin tocar precios ni datos;
             así podés completar las fotos de un catálogo ya cargado importando solo Código e Imagen.
           </Step>

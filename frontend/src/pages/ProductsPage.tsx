@@ -185,14 +185,15 @@ export const ProductsPage: React.FC = () => {
         row.baseUnit ?? row.BaseUnit ?? row["Unidad"] ?? row["UNIDAD"] ?? row["Unidad de Medida"] ?? row.unit ?? "UN"
       ).trim() || "UN";
 
-      // Currency
-      const saleCurrency = String(
-        row.saleCurrency ?? row.SaleCurrency ?? row["Moneda Venta"] ?? row["Moneda"] ?? row.currency ?? "ARS"
-      ).trim().toUpperCase() === "USD" ? "USD" : "ARS";
-
-      const purchaseCurrency = String(
-        row.purchaseCurrency ?? row.PurchaseCurrency ?? row["Moneda Compra"] ?? "ARS"
-      ).trim().toUpperCase() === "USD" ? "USD" : "ARS";
+      // Moneda: el sistema usa ARS, USD_BILLETE o USD_DIVISA. "USD", "U$S" o "Dólar" a secas es dólar billete (BNA).
+      const currencyOf = (val: unknown): "ARS" | "USD_BILLETE" | "USD_DIVISA" => {
+        const s = String(val ?? "").trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+        if (s.includes("DIVISA")) return "USD_DIVISA";
+        if (s.startsWith("USD") || s.startsWith("U$S") || s.startsWith("US$") || s.includes("DOLAR")) return "USD_BILLETE";
+        return "ARS";
+      };
+      const saleCurrency = currencyOf(row.saleCurrency ?? row.SaleCurrency ?? row["Moneda Venta"] ?? row["Moneda"] ?? row.currency);
+      const purchaseCurrency = currencyOf(row.purchaseCurrency ?? row.PurchaseCurrency ?? row["Moneda Compra"] ?? row["Moneda"]);
 
       // Number parsing
       const parseNumber = (val: unknown): number => {
@@ -309,7 +310,7 @@ export const ProductsPage: React.FC = () => {
               { key: "basePrice", header: "Precio venta" },
               { key: "costPrice", header: "Costo" }
             ]}
-            templateColumns={["Código", "Nombre", "Rubro", "Tipo", "Unidad", "Precio Venta", "Costo", "IVA", "Stock Mínimo", "Imagen"]}
+            templateColumns={["Código", "Nombre", "Rubro", "Tipo", "Unidad", "Moneda Venta", "Precio Venta", "Moneda Compra", "Costo", "IVA", "Stock Mínimo", "Imagen"]}
             onImport={handleImportProducts}
           />
           <Link to="/productos/nuevo" className="btn">
