@@ -161,7 +161,7 @@ export function AccountingHelpPage() {
           </Step>
           <Step title="“📥 Excel” descarga el libro que estás viendo, con los totales del mes.">
             Compras sale con las columnas del libro del estudio: fecha de imputación contable, fecha, comprobante, razón social, tipo y número
-            de documento, condición, jurisdicción, Producto/Gasto (rubros), no gravados, neto e IVA por alícuota, percepciones de IVA e IIBB,
+            de documento, condición, jurisdicción, Producto/Gasto (la categoría del catálogo de cada producto comprado, o el rubro del gasto), no gravados, neto e IVA por alícuota, percepciones de IVA e IIBB,
             impuestos internos, percepción de Ganancias, municipales y total.
           </Step>
           <Step title="Si arriba aparece “No se puede exportar a ARCA…”, corregí esos comprobantes.">
