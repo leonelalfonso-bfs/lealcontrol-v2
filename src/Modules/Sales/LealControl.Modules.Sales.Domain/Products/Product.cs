@@ -261,6 +261,13 @@ public sealed class Product : AggregateRoot<ProductId>
         UpdatedAtUtc = DateTime.UtcNow;
     }
 
+    /// <summary>Cambia solo la foto (por ejemplo, al importar el catálogo con la columna "Imagen").</summary>
+    public void SetImage(string? imagePath)
+    {
+        ImagePath = string.IsNullOrWhiteSpace(imagePath) ? null : imagePath;
+        UpdatedAtUtc = DateTime.UtcNow;
+    }
+
     public void ToggleActive(bool isActive)
     {
         IsActive = isActive;

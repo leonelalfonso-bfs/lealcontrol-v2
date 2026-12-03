@@ -136,7 +136,7 @@ async function requestAllDirectory(role: string, search = ""): Promise<CustomerS
   return page.items;
 }
 
-async function requestBlob(path: string): Promise<Blob> {
+async function requestBlob(path: string, body?: object): Promise<Blob> {
   const normalToken = typeof window !== "undefined" ? localStorage.getItem("leal_token") : null;
   const superToken = typeof window !== "undefined" ? localStorage.getItem("leal_superadmin_token") : null;
   const token = normalToken || superToken;
@@ -144,9 +144,11 @@ async function requestBlob(path: string): Promise<Blob> {
   const headers: Record<string, string> = {};
   if (token) headers["Authorization"] = `Bearer ${token}`;
   if (tenantId) headers["X-Tenant-Id"] = tenantId;
-  const response = await fetch(`${API_BASE}${path}`, { headers });
+  if (body) headers["Content-Type"] = "application/json";
+  const response = await fetch(`${API_BASE}${path}`, body ? { method: "POST", headers, body: JSON.stringify(body) } : { headers });
   if (!response.ok) {
-    throw new Error(`Error al descargar (${response.status})`);
+    const detail = await response.json().then((j: { error?: string }) => j?.error).catch(() => undefined);
+    throw new Error(detail ?? `Error al descargar (${response.status})`);
   }
   return response.blob();
 }
@@ -548,6 +550,10 @@ export const api = {
   getProduct: (id: string) => request<Product>(`/api/v1/sales/products/${id}`),
   createProduct: (body: object) =>
     request<Product>("/api/v1/sales/products", { method: "POST", body: JSON.stringify(body) }),
+  /** Baja la foto de un enlace (la columna "Imagen" de la importación) a través del servidor. */
+  fetchProductImage: (url: string) => requestBlob("/api/v1/sales/products/image-from-url", { url }),
+  setProductImage: (id: string, imagePath: string | null) =>
+    request<void>(`/api/v1/sales/products/${id}/image`, { method: "PUT", body: JSON.stringify({ imagePath }) }),
   updateProduct: (id: string, body: object) =>
     request<Product>(`/api/v1/sales/products/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   deleteProduct: (id: string) =>

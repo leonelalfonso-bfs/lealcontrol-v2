@@ -12,6 +12,7 @@ import {
 import { ExcelToolbar } from "../components/ExcelTools";
 import { SearchField } from "../components/ui/SearchField";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
+import { shrinkImage } from "../utils/shrinkImage";
 
 export const ProductsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -103,6 +104,8 @@ export const ProductsPage: React.FC = () => {
     let successCount = 0;
     const errors: string[] = [];
     const currentCategories = [...categories];
+    // Todo el catálogo (no solo lo filtrado en pantalla), para reconocer los códigos que ya existen.
+    const catalog = await api.listProducts("", "", "", false).catch(() => products);
 
     for (let i = 0; i < rawRows.length; i++) {
       const row = rawRows[i];
@@ -216,8 +219,34 @@ export const ProductsPage: React.FC = () => {
         row.minStock ?? row.MinStock ?? row["Stock Mínimo"] ?? row["Stock Minimo"] ?? 0
       );
 
+      // Imagen: un enlace a la foto (por ejemplo, la del fabricante). La baja el servidor y se achica como al cargarla a mano.
+      const imageUrl = String(row.image ?? row.Image ?? row["Imagen"] ?? row["IMAGEN"] ?? row["Foto"] ?? row["FOTO"] ?? "").trim();
+      let imagePath: string | undefined;
+      let imageError: string | undefined;
+      if (/^https?:\/\//i.test(imageUrl)) {
+        try {
+          const blob = await api.fetchProductImage(imageUrl);
+          imagePath = await shrinkImage(new File([blob], "imagen", { type: blob.type }), 1200);
+        } catch (err: unknown) {
+          imageError = err instanceof Error ? err.message : "no se pudo bajar la imagen";
+        }
+      }
+      // Si el código ya existe, solo se le carga la foto (no se tocan precios ni datos).
+      const existing = imagePath ? catalog.find((p) => p.code.trim().toLowerCase() === code.toLowerCase()) : undefined;
+      if (existing && imagePath) {
+        try {
+          await api.setProductImage(existing.id, imagePath);
+          successCount++;
+        } catch (err: unknown) {
+          errors.push(`Fila ${rowNum} (${code}): ya existía y no se le pudo cargar la foto: ${err instanceof Error ? err.message : ""}`);
+        }
+        continue;
+      }
+      if (imageError) errors.push(`Fila ${rowNum} (${code}): se carga sin foto (${imageError}).`);
+
       try {
         await api.createProduct({
+          imagePath,
           code,
           name,
           description: String(row.description ?? row["Descripción"] ?? row["Descripcion"] ?? "") || undefined,
@@ -280,7 +309,7 @@ export const ProductsPage: React.FC = () => {
               { key: "basePrice", header: "Precio venta" },
               { key: "costPrice", header: "Costo" }
             ]}
-            templateColumns={["Código", "Nombre", "Rubro", "Tipo", "Unidad", "Precio Venta", "Costo", "IVA", "Stock Mínimo"]}
+            templateColumns={["Código", "Nombre", "Rubro", "Tipo", "Unidad", "Precio Venta", "Costo", "IVA", "Stock Mínimo", "Imagen"]}
             onImport={handleImportProducts}
           />
           <Link to="/productos/nuevo" className="btn">
