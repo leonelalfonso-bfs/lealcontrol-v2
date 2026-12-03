@@ -271,6 +271,15 @@ public sealed class CrmDbContext : DbContext, IUnitOfWork
         await TryEnsureAsync("province.capitalfederal",
             @"UPDATE crm.customers SET fiscal_province = 'CapitalFederal' WHERE fiscal_province = 'Caba';
               UPDATE crm.customer_locations SET province = 'CapitalFederal' WHERE province = 'Caba';", cancellationToken);
+        // Un CUIT, un cliente: los CUIT viejos guardados con guiones o puntos pasan a solo dígitos (así los encuentra el
+        // control de repetidos) y la base no deja dos clientes activos con el mismo CUIT. Si todavía hay repetidos, el
+        // índice no se crea (queda en el log) hasta que se unan.
+        await TryEnsureAsync("customers.cuit-digits",
+            @"UPDATE crm.customers SET document_number = regexp_replace(document_number, '\D', '', 'g')
+              WHERE document_type = 'Cuit' AND document_number ~ '\D' AND length(regexp_replace(document_number, '\D', '', 'g')) = 11;", cancellationToken);
+        await TryEnsureAsync("customers.cuit-unique",
+            @"CREATE UNIQUE INDEX IF NOT EXISTS ""UX_customers_TenantId_Cuit"" ON crm.customers (""TenantId"", document_number)
+              WHERE document_type = 'Cuit' AND deleted_at_utc IS NULL;", cancellationToken);
         await TryEnsureAsync("opp.RottingDays",
             @"ALTER TABLE crm.opportunities ADD COLUMN IF NOT EXISTS ""RottingDays"" integer;", cancellationToken);
         await TryEnsureAsync("opp.ExpectedCloseDate",
