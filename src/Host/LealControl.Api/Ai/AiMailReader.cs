@@ -766,7 +766,7 @@ public sealed partial class AiMailReader(IAiClient ai, AiKeyProtector keys, ILog
             .Distinct()
             .ToList();
 
-    internal static bool TryParseProvince(string? raw, out ArgentineProvince province)
+    public static bool TryParseProvince(string? raw, out ArgentineProvince province)
     {
         province = default;
         if (string.IsNullOrWhiteSpace(raw)) return false;
@@ -780,7 +780,7 @@ public sealed partial class AiMailReader(IAiClient ai, AiKeyProtector keys, ILog
                 return true;
             }
         }
-        if (norm.Contains("capitalfederal") || norm.Contains("autonomadebuenosaires")) { province = ArgentineProvince.CapitalFederal; return true; }
+        if (norm.Contains("capitalfederal") || norm.Contains("autonomadebuenosaires") || norm.Contains("autonomabuenosaires")) { province = ArgentineProvince.CapitalFederal; return true; }
         return false;
     }
 

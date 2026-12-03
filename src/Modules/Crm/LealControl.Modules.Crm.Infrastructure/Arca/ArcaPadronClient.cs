@@ -99,8 +99,10 @@ internal sealed class ArcaPadronClient
             var street = JoinAddress(
                 Extract(body, "direccion") ?? Extract(body, "calle"),
                 Extract(body, "numero"));
-            var city = Extract(body, "localidad") ?? Extract(body, "descripcionProvincia");
-            var province = MapProvince(Extract(body, "descripcionProvincia") ?? Extract(body, "idProvincia"));
+            // El código (idProvincia) es lo más confiable; el texto queda de respaldo. En Capital ARCA no informa localidad.
+            var province = MapProvince(Extract(body, "idProvincia")) ?? MapProvince(Extract(body, "descripcionProvincia"));
+            var city = Extract(body, "localidad")
+                ?? (province == "CapitalFederal" ? "Ciudad Autónoma de Buenos Aires" : Extract(body, "descripcionProvincia"));
             var postal = Extract(body, "codPostal");
             var estado = Extract(body, "estadoClave") ?? Extract(body, "estado");
 
@@ -186,7 +188,8 @@ internal sealed class ArcaPadronClient
         if (key.StartsWith("TIERRADELFUEGO", StringComparison.Ordinal)) return "TierraDelFuego";
         return key switch
         {
-            "CAPITALFEDERAL" or "CABA" or "CIUDADAUTONOMADEBUENOSAIRES" => "CapitalFederal",
+            // ARCA escribe "CIUDAD AUTONOMA BUENOS AIRES" (sin "DE").
+            "CAPITALFEDERAL" or "CABA" or "CIUDADAUTONOMADEBUENOSAIRES" or "CIUDADAUTONOMABUENOSAIRES" or "CIUDADDEBUENOSAIRES" => "CapitalFederal",
             "BUENOSAIRES" => "BuenosAires",
             "CATAMARCA" => "Catamarca",
             "CHACO" => "Chaco",
