@@ -35,7 +35,7 @@ export function FleetServiceOrderReportPage() {
         margin: [10, 10, 10, 10] as [number, number, number, number],
         filename: `Informe_${order.code}.pdf`,
         image: { type: "jpeg" as const, quality: 0.92 },
-        html2canvas: { scale: 2, useCORS: true, logging: false, backgroundColor: "var(--lc-surface)", windowWidth: 794 },
+        html2canvas: { scale: 2, useCORS: true, logging: false, backgroundColor: "#ffffff" /* el PDF es papel blanco; html2canvas no entiende var() */, windowWidth: 794 },
         jsPDF: { unit: "mm" as const, format: "a4", orientation: "portrait" as const },
         pagebreak: { mode: ["css", "legacy"] }
       }).from(element).save();
