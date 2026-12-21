@@ -80,7 +80,7 @@ public sealed class PurchaseInvoice : Entity<Guid>
     }
 
     public TenantId TenantId { get; private set; }
-    public string InvoiceType { get; private set; } = "A"; // A, B, C, M, NC_*, ND_*, TF_A/TF_B (tique factura), OC_A/OC_B (otros comp. RG 1415), X
+    public string InvoiceType { get; private set; } = "A"; // A, B, C, M, NC_*, ND_*, TF_A/TF_B (tique factura), LIQ_A/LIQ_B (liquidación 063/064, p. ej. bancos), OC_A/OC_B (otros comp. RG 1415), X
 
     /// <summary>Compra sin factura (comprobante X): no es fiscal, no va al Libro IVA ni se constata en ARCA.</summary>
     public const string NonFiscalType = "X";

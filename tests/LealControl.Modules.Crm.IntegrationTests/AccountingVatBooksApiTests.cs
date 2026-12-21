@@ -188,6 +188,43 @@ public sealed class AccountingVatBooksApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Bank_liquidacion_a_from_arca_goes_to_the_purchase_book_as_063_with_vat_credit()
+    {
+        using var client = _factory.CreateAuthenticatedClient();
+        // Mis Comprobantes trae la liquidación mensual del banco (RG 5824/2026) como "63 - Liquidación A".
+        const string csv = "Fecha de Emisión;Tipo de Comprobante;Punto de Venta;Número Desde;Cód. Autorización;Nro. Doc. Emisor;Denominación Emisor;Imp. Neto Gravado Total;Total IVA;Imp. Total;Moneda\n"
+            + "30/09/2026;63 - Liquidación A;1002;180314;86485412345678;30111222333;BANCO FICTICIO SA;69000,00;14490,00;83490,00;$\n";
+        await Json(await client.PostAsJsonAsync("/api/v1/purchases/arca/import", new { csvContent = csv }));
+        var voucher = (await Json(await client.GetAsync("/api/v1/purchases/arca/vouchers?status=Pending"))).EnumerateArray().Single();
+        Assert.Equal(63, voucher.GetProperty("voucherTypeCode").GetInt32());
+        Assert.Equal("A", voucher.GetProperty("invoiceLetter").GetString());
+
+        await Json(await client.PostAsJsonAsync("/api/v1/purchases/invoices", new
+        {
+            invoiceType = "LIQ_A", pointOfSale = 1002, invoiceNumber = 180314, supplierId = Guid.NewGuid(), supplierName = "Banco Ficticio SA",
+            supplierDocument = "30111222333", supplierTaxCondition = "ResponsableInscripto", cae = "86485412345678",
+            issueDate = "2026-09-30T00:00:00Z", dueDate = "2026-09-30T00:00:00Z", currency = "ARS", exchangeRate = 1m,
+            iibbPerception = 0m, ivaPerception = 0m, otherTaxes = 0m, arcaVoucherId = voucher.GetProperty("id").GetGuid(),
+            items = new[] { new { code = "COM", description = "Comisión por servicio de cuenta", quantity = 1m, unitPrice = 69000m, vatRate = 21m } }
+        }));
+
+        var row = (await Json(await client.GetAsync("/api/v1/accounting/vat-books?year=2026&month=9")))
+            .GetProperty("purchases").GetProperty("rows")[0];
+        Assert.Equal("Liquidación A 01002-00180314", row.GetProperty("voucher").GetString());
+        Assert.Equal(83490m, row.GetProperty("total").GetDecimal());
+
+        using var export = await client.GetAsync("/api/v1/accounting/vat-books/arca?year=2026&month=9");
+        using var zip = new ZipArchive(await export.Content.ReadAsStreamAsync());
+        string[] Lines(string name)
+        {
+            using var reader = new StreamReader(zip.GetEntry(name)!.Open());
+            return reader.ReadToEnd().Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        }
+        Assert.Equal("063", Assert.Single(Lines("LIBRO_IVA_DIGITAL_COMPRAS_CBTE_202609.txt")).Substring(8, 3));
+        Assert.Single(Lines("LIBRO_IVA_DIGITAL_COMPRAS_ALICUOTAS_202609.txt")); // la A discrimina IVA: es crédito fiscal
+    }
+
+    [Fact]
     public async Task Purchase_takes_the_jurisdiction_from_the_supplier_in_the_directory()
     {
         using var client = _factory.CreateAuthenticatedClient();

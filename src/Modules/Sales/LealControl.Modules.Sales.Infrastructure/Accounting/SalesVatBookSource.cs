@@ -121,6 +121,7 @@ internal sealed class SalesVatBookSource(SalesDbContext db, ITenantContext tenan
         var kind = isCreditNote ? "NC" : invoiceType.StartsWith("ND_", StringComparison.Ordinal) ? "ND" : "FC";
         if (FiscalVoucherCodes.IsFce(invoiceType)) kind += " FCE";
         var label = invoiceType.StartsWith("TF_", StringComparison.Ordinal) ? $"Tique factura {letter} {pointOfSale:D5}-{number:D8}"
+            : invoiceType.StartsWith("LIQ_", StringComparison.Ordinal) ? $"Liquidación {letter} {pointOfSale:D5}-{number:D8}"
             : invoiceType.StartsWith("OC_", StringComparison.Ordinal) ? $"Otros comp. RG 1415 {pointOfSale:D5}-{number:D8}"
             : $"{kind} {letter} {pointOfSale:D5}-{number:D8}";
         return new VatBookVoucher(

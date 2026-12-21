@@ -35,6 +35,12 @@ function TaxInput({ label, value, onChange, disabled }: { label: string; value: 
   );
 }
 
+/** Tipo de comprobante de compra según el código de ARCA que trae Mis Comprobantes (las notas y liquidaciones incluidas). */
+const ARCA_CODE_TYPES: Record<number, string> = {
+  1: "A", 2: "ND_A", 3: "NC_A", 6: "B", 7: "ND_B", 8: "NC_B", 11: "C", 51: "M",
+  63: "LIQ_A", 64: "LIQ_B", 81: "TF_A", 82: "TF_B"
+};
+
 const money = (n: number, c = "ARS") =>
   new Intl.NumberFormat("es-AR", { style: "currency", currency: c }).format(n);
 
@@ -122,7 +128,7 @@ export function PurchaseInvoiceFormPage() {
             const vouchers = await api.listArcaVouchers("All");
             const v = vouchers.find((x) => x.id === arcaIdParam);
             if (v) {
-              setInvoiceType(v.invoiceLetter || "A");
+              setInvoiceType(ARCA_CODE_TYPES[v.voucherTypeCode] ?? (v.invoiceLetter || "A"));
               setPointOfSale(v.pointOfSale);
               setInvoiceNumber(v.voucherNumber);
               setSupplierName(v.issuerName);
@@ -445,6 +451,8 @@ export function PurchaseInvoiceFormPage() {
                   <option value="NC_B">Nota de Crédito B (08)</option>
                   <option value="ND_A">Nota de Débito A (02)</option>
                   <option value="ND_B">Nota de Débito B (07)</option>
+                  <option value="LIQ_A">Liquidación A (063) — bancos, tarjetas, seguros</option>
+                  <option value="LIQ_B">Liquidación B (064)</option>
                   <option value="TF_A">Tique factura A (081)</option>
                   <option value="TF_B">Tique factura B (082)</option>
                   <option value="OC_A">Otros comp. RG 1415, con IVA (099)</option>

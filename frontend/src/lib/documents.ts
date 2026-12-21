@@ -14,6 +14,7 @@ export function documentLabel(type: string): string {
   if (type.startsWith("OC_")) return type === "OC_A" ? "Otros comp. RG 1415 (con IVA)" : "Otros comp. RG 1415 (sin IVA)";
   const letter = letterOf(type);
   if (type.startsWith("TF_")) return `Tique factura ${letter}`;
+  if (type.startsWith("LIQ_")) return `Liquidación ${letter}`;
   const fce = isFceType(type);
   const kind = type.startsWith("NC_") ? "Nota de Crédito" : type.startsWith("ND_") ? "Nota de Débito" : "Factura";
   if (!fce) return `${kind} ${letter}`;
@@ -31,7 +32,7 @@ const ARCA_VOUCHER_CODES: Record<string, string> = {
   ND_A: "02", ND_B: "07", ND_C: "12", ND_M: "53",
   FCE_A: "201", ND_FCE_A: "202", NC_FCE_A: "203",
   FCE_B: "206", ND_FCE_B: "207", NC_FCE_B: "208",
-  TF_A: "081", TF_B: "082", OC_A: "099", OC_B: "099",
+  TF_A: "081", TF_B: "082", LIQ_A: "063", LIQ_B: "064", OC_A: "099", OC_B: "099",
   Proforma: "00"
 };
 

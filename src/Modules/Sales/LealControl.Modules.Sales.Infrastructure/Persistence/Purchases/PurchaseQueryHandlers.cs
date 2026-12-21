@@ -1185,6 +1185,8 @@ public sealed class PurchaseQueryHandlers :
                 51 => ("51 - FACTURA M", 51, "M"),
                 52 => ("52 - NOTA DE DÉBITO M", 52, "M"),
                 53 => ("53 - NOTA DE CRÉDITO M", 53, "M"),
+                63 => ("63 - LIQUIDACIÓN A", 63, "A"),
+                64 => ("64 - LIQUIDACIÓN B", 64, "B"),
                 81 => ("81 - TIQUE FACTURA A", 81, "A"),
                 82 => ("82 - TIQUE FACTURA B", 82, "B"),
                 111 => ("111 - TIQUE FACTURA C", 111, "C"),
@@ -1197,7 +1199,9 @@ public sealed class PurchaseQueryHandlers :
         string resolvedLetter = "A";
         string resolvedName = clean.ToUpperInvariant();
 
-        if (t.Contains("factura a") || t.Contains("01 -")) { resolvedCode = 1; resolvedLetter = "A"; resolvedName = "01 - FACTURA A"; }
+        if (t.Contains("liquidaci") && (t.EndsWith(" b") || t.StartsWith("64"))) { resolvedCode = 64; resolvedLetter = "B"; resolvedName = "64 - LIQUIDACIÓN B"; }
+        else if (t.Contains("liquidaci")) { resolvedCode = 63; resolvedLetter = "A"; resolvedName = "63 - LIQUIDACIÓN A"; }
+        else if (t.Contains("factura a") || t.Contains("01 -")) { resolvedCode = 1; resolvedLetter = "A"; resolvedName = "01 - FACTURA A"; }
         else if (t.Contains("nota de débito a") || t.Contains("02 -")) { resolvedCode = 2; resolvedLetter = "A"; resolvedName = "02 - NOTA DE DÉBITO A"; }
         else if (t.Contains("nota de crédito a") || t.Contains("03 -")) { resolvedCode = 3; resolvedLetter = "A"; resolvedName = "03 - NOTA DE CRÉDITO A"; }
         else if (t.Contains("factura b") || t.Contains("06 -")) { resolvedCode = 6; resolvedLetter = "B"; resolvedName = "06 - FACTURA B"; }
