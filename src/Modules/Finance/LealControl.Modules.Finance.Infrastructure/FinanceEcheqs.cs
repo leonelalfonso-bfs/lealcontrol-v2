@@ -11,12 +11,26 @@ public sealed record CreateReceivedChequeRequest(string CheckNumber, decimal Amo
 public sealed record ImportReceivedChequesRequest(string CsvContent);
 public sealed record ImportIssuedChequesRequest(string CsvContent);
 public sealed record LinkChequeMovementRequest(Guid AccountId, Guid MovementId, bool IsCredit);
-public sealed record UseChequeForPaymentRequest(string Reference);
 public sealed record DepositChequeRequest(Guid BankAccountId, DateTime DepositDateUtc);
 public sealed record RejectChequeRequest(DateTime RejectDateUtc, decimal? Fees, string? Note);
 public sealed record CancelChequeRequest(string Reason);
 public sealed record AssignChequeSupplierRequest(Guid? SupplierId);
 public sealed record AssignChequeCustomerRequest(Guid? CustomerId);
+
+/// <summary>
+/// El recibo de cobranza y la orden de pago mandan en el circuito: un cheque recibido no se deposita ni se endosa si no
+/// entró por un recibo, y uno propio no se concilia con el débito del banco si no salió en una orden de pago.
+/// </summary>
+public static class ChequeWorkflow
+{
+    public static string? MissingDocument(ReceivedCheque cheque) => cheque.Direction == ChequeDirection.Received
+        ? cheque.CollectionReceiptId is null
+            ? $"El cheque N° {cheque.CheckNumber} no está en ningún recibo de cobranza: primero cargalo en el recibo del cliente."
+            : null
+        : cheque.PaymentOrderId is null
+            ? $"El cheque N° {cheque.CheckNumber} no está en ninguna orden de pago: primero hacé la orden de pago al proveedor."
+            : null;
+}
 
 public static class FinanceEcheqs
 {
@@ -107,6 +121,7 @@ public static class FinanceEcheqs
         {
             var cheque = await db.ReceivedCheques.SingleOrDefaultAsync(x => x.Id == id && x.TenantId == tenant.TenantId.Value, ct); var movement = await db.Movements.SingleOrDefaultAsync(x => x.Id == body.MovementId && x.AccountId == body.AccountId && x.TenantId == tenant.TenantId.Value, ct);
             if (cheque is null || movement is null) return Results.NotFound("Cheque o movimiento inexistente.");
+            if (ChequeWorkflow.MissingDocument(cheque) is { } missing) return Results.Conflict(missing);
             cheque.BankAccountId = body.AccountId; cheque.BankMovementId = movement.Id;
             if (body.IsCredit) { cheque.Status = ReceivedChequeStatus.Credited; cheque.CreditedAtUtc = movement.OperationDateUtc; }
             else if (cheque.Direction == ChequeDirection.Issued) { cheque.Status = ReceivedChequeStatus.Debited; cheque.CreditedAtUtc = movement.OperationDateUtc; }
@@ -121,6 +136,7 @@ public static class FinanceEcheqs
             if (cheque.Direction != ChequeDirection.Received) return Results.BadRequest("Solo aplica a cheques recibidos.");
             if (cheque.Status is not ReceivedChequeStatus.Available and not ReceivedChequeStatus.Deposited)
                 return Results.Conflict("El cheque no está en cartera para depositar.");
+            if (ChequeWorkflow.MissingDocument(cheque) is { } missing) return Results.Conflict(missing);
 
             var account = await db.Accounts.SingleOrDefaultAsync(x => x.Id == body.BankAccountId && x.TenantId == tenantId && x.IsActive, ct);
             if (account is null) return Results.NotFound("Cuenta bancaria inexistente.");
@@ -202,11 +218,6 @@ public static class FinanceEcheqs
             cheque.Notes = body.Reason.Trim();
             await db.SaveChangesAsync(ct);
             return Results.Ok(cheque);
-        });
-        group.MapPost("/{id:guid}/use-for-payment", async (Guid id, UseChequeForPaymentRequest body, FinanceDbContext db, LealControl.BuildingBlocks.Tenancy.ITenantContext tenant, CancellationToken ct) =>
-        {
-            var cheque = await db.ReceivedCheques.SingleOrDefaultAsync(x => x.Id == id && x.TenantId == tenant.TenantId.Value, ct); if (cheque is null) return Results.NotFound("Cheque inexistente."); if (cheque.Status != ReceivedChequeStatus.Available) return Results.Conflict("Solo se puede usar un cheque disponible.");
-            cheque.Status = ReceivedChequeStatus.UsedForPayment; cheque.Notes = string.IsNullOrWhiteSpace(body.Reference) ? cheque.Notes : $"Pago: {body.Reference}"; await db.SaveChangesAsync(ct); return Results.Ok(cheque);
         });
         group.MapPost("/normalize-imported", async (FinanceDbContext db, LealControl.BuildingBlocks.Tenancy.ITenantContext tenant, CancellationToken ct) =>
         {

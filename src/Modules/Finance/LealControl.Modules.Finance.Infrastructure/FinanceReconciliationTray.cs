@@ -57,11 +57,12 @@ public static partial class FinanceReconciliationTray
             var systemTaxIds = await SystemTaxIdsAsync(db, tenantId, system, ct);
             var labels = await SystemLabelsAsync(db, tenantId, system, ct);
             var cheques = await db.ReceivedCheques.AsNoTracking()
-                .Where(x => x.TenantId == tenantId && x.Direction == ChequeDirection.Issued && x.BankMovementId == null
+                .Where(x => x.TenantId == tenantId && x.Direction == ChequeDirection.Issued && x.BankMovementId == null && x.PaymentOrderId != null
                     && x.Status != ReceivedChequeStatus.Cancelled && x.Status != ReceivedChequeStatus.Rejected)
                 .ToListAsync(ct);
             var portfolio = await db.ReceivedCheques.AsNoTracking()
-                .Where(x => x.TenantId == tenantId && x.Direction == ChequeDirection.Received && x.Status == ReceivedChequeStatus.Available)
+                .Where(x => x.TenantId == tenantId && x.Direction == ChequeDirection.Received && x.Status == ReceivedChequeStatus.Available
+                    && x.CollectionReceiptId != null)
                 .ToListAsync(ct);
             var concepts = await db.FinancialConcepts.AsNoTracking().Where(x => x.TenantId == tenantId).ToDictionaryAsync(x => x.Id, ct);
             var batches = await PaymentBatches.ConsolidatedPendingAsync(db, tenantId, accountId, ct);
@@ -240,6 +241,7 @@ public static partial class FinanceReconciliationTray
                             errors.Add($"No se pudo vincular el cheque del {credit.OperationDateUtc:dd/MM}: ya no está en cartera o no coincide.");
                             continue;
                         }
+                        if (ChequeWorkflow.MissingDocument(received) is { } noReceipt) { errors.Add(noReceipt); continue; }
                         received.BankAccountId = body.AccountId;
                         received.BankMovementId = credit.Id;
                         received.Status = ReceivedChequeStatus.Credited;
@@ -260,6 +262,7 @@ public static partial class FinanceReconciliationTray
                         errors.Add($"No se pudo vincular el eCheq del {imp?.OperationDateUtc:dd/MM}: cambió o no coincide.");
                         continue;
                     }
+                    if (ChequeWorkflow.MissingDocument(cheque) is { } noOrder) { errors.Add(noOrder); continue; }
                     cheque.BankAccountId = body.AccountId;
                     cheque.BankMovementId = imp.Id;
                     cheque.Status = ReceivedChequeStatus.Debited;

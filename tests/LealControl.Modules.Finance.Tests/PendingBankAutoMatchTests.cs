@@ -57,6 +57,11 @@ public sealed class PendingBankAutoMatchTests : IClassFixture<FinanceWebApplicat
         });
         created.EnsureSuccessStatusCode();
         var chequeId = JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetGuid();
+        await _factory.WithDbAsync(async db =>
+        {
+            (await db.ReceivedCheques.SingleAsync(x => x.Id == chequeId)).CollectionReceiptId = Guid.NewGuid();
+            await db.SaveChangesAsync();
+        });
         (await client.PostAsJsonAsync($"/api/v1/finance/echeqs/{chequeId}/deposit", new { bankAccountId = accountId, depositDateUtc = depositDate }))
             .EnsureSuccessStatusCode();
         return chequeId;

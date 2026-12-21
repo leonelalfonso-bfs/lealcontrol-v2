@@ -49,9 +49,9 @@ public sealed class ReconciliationTrayTests : IClassFixture<FinanceWebApplicatio
                 db.PaymentOrders.Add(new PaymentOrder { Id = id, TenantId = tenantId, SupplierName = $"Proveedor {cuit}", SupplierTaxId = cuit, OrderNumber = $"OP-{cuit[..4]}-{id:N}"[..20], Amount = 100000m, Currency = "ARS", PaymentDateUtc = new DateTime(2026, 10, day, 0, 0, 0, DateTimeKind.Utc), Status = "Issued", CreatedAtUtc = DateTime.UtcNow });
                 db.Movements.Add(new FinancialMovement { Id = movementId, TenantId = tenantId, AccountId = accountId, Kind = FinancialMovementKind.Debit, Amount = 100000m, Currency = "ARS", OperationDateUtc = new DateTime(2026, 10, day, 0, 0, 0, DateTimeKind.Utc), Description = "Pago OP", Origin = FinancialMovementOrigin.System, ReconciliationStatus = FinancialReconciliationStatus.PendingBank, LinkedEntityType = "PaymentOrder", LinkedEntityId = id, CreatedAtUtc = DateTime.UtcNow });
             }
-            db.ReceivedCheques.Add(new ReceivedCheque { Id = chequeId, TenantId = tenantId, CheckNumber = "00000345", Amount = 64024.84m, Direction = ChequeDirection.Issued, Status = ReceivedChequeStatus.Issued, ReceivedFrom = "Proveedor eCheq", CreatedAtUtc = DateTime.UtcNow });
+            db.ReceivedCheques.Add(new ReceivedCheque { Id = chequeId, TenantId = tenantId, CheckNumber = "00000345", Amount = 64024.84m, Direction = ChequeDirection.Issued, Status = ReceivedChequeStatus.Issued, ReceivedFrom = "Proveedor eCheq", PaymentOrderId = Guid.NewGuid(), CreatedAtUtc = DateTime.UtcNow });
             // Cheque que el banco no nombra: se ofrece para elegirlo a mano en el débito del mismo importe.
-            db.ReceivedCheques.Add(new ReceivedCheque { Id = manualChequeId, TenantId = tenantId, CheckNumber = "777", Amount = 1000m, Direction = ChequeDirection.Issued, Status = ReceivedChequeStatus.Issued, IssuerName = "Proveedor Cheque Físico", CreatedAtUtc = DateTime.UtcNow });
+            db.ReceivedCheques.Add(new ReceivedCheque { Id = manualChequeId, TenantId = tenantId, CheckNumber = "777", Amount = 1000m, Direction = ChequeDirection.Issued, Status = ReceivedChequeStatus.Issued, IssuerName = "Proveedor Cheque Físico", PaymentOrderId = Guid.NewGuid(), CreatedAtUtc = DateTime.UtcNow });
             await db.SaveChangesAsync();
         });
 
@@ -206,8 +206,16 @@ public sealed class ReconciliationTrayTests : IClassFixture<FinanceWebApplicatio
                 issueDateUtc = new DateTime(2026, 10, 20, 0, 0, 0, DateTimeKind.Utc), dueDateUtc = new DateTime(2026, 11, 3, 0, 0, 0, DateTimeKind.Utc), direction = "Received"
             });
             res.EnsureSuccessStatusCode();
-            return (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+            var id = (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+            if (customer is not null) await InReceiptAsync(id);
+            return id;
         }
+        // Entró por un recibo de cobranza (sin recibo no se deposita ni se endosa).
+        Task InReceiptAsync(Guid id) => _factory.WithDbAsync(async db =>
+        {
+            (await db.ReceivedCheques.FindAsync(id))!.CollectionReceiptId = Guid.NewGuid();
+            await db.SaveChangesAsync();
+        });
         var deposited = await ChequeAsync("7101", 51111.11m, customerId);
         var portfolio = await ChequeAsync("7102", 52222.22m);
         var endorsed = await ChequeAsync("7103", 53333.33m);
@@ -215,6 +223,8 @@ public sealed class ReconciliationTrayTests : IClassFixture<FinanceWebApplicatio
         // Cliente asignado desde la cartera.
         var assigned = await client.PostAsJsonAsync($"/api/v1/finance/echeqs/{portfolio}/customer", new { customerId });
         (await assigned.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("customerId").GetGuid().Should().Be(customerId);
+        await InReceiptAsync(portfolio);
+        await InReceiptAsync(endorsed);
 
         // Uno se deposita desde la cartera; el otro el banco lo acredita sin que se haya marcado el depósito.
         (await client.PostAsJsonAsync($"/api/v1/finance/echeqs/{deposited}/deposit", new { bankAccountId = bankId, depositDateUtc = new DateTime(2026, 11, 3, 12, 0, 0, DateTimeKind.Utc) })).EnsureSuccessStatusCode();

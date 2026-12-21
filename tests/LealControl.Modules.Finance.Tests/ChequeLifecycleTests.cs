@@ -54,6 +54,16 @@ public sealed class ChequeLifecycleTests : IClassFixture<FinanceWebApplicationFa
         using var createDoc = JsonDocument.Parse(await createRes.Content.ReadAsStringAsync());
         var chequeId = createDoc.RootElement.GetProperty("id").GetGuid();
 
+        // El recibo manda: sin recibo de cobranza no se deposita.
+        var loose = await client.PostAsJsonAsync($"/api/v1/finance/echeqs/{chequeId}/deposit", new { bankAccountId, depositDateUtc = DateTime.UtcNow });
+        loose.StatusCode.Should().Be(System.Net.HttpStatusCode.Conflict);
+        (await loose.Content.ReadAsStringAsync()).Should().Contain("recibo de cobranza");
+        await _factory.WithDbAsync(async db =>
+        {
+            (await db.ReceivedCheques.SingleAsync(x => x.Id == chequeId)).CollectionReceiptId = Guid.NewGuid();
+            await db.SaveChangesAsync();
+        });
+
         var depositRes = await client.PostAsJsonAsync($"/api/v1/finance/echeqs/{chequeId}/deposit", new
         {
             bankAccountId,
@@ -142,12 +152,18 @@ public sealed class ChequeLifecycleTests : IClassFixture<FinanceWebApplicationFa
             await db.SaveChangesAsync();
         });
 
-        var linkRes = await client.PostAsJsonAsync($"/api/v1/finance/echeqs/{chequeId}/link-movement", new
+        object Link() => new { accountId = bankAccountId, movementId, isCredit = false };
+        // La orden de pago manda: sin orden, el débito no se concilia con el cheque.
+        var loose = await client.PostAsJsonAsync($"/api/v1/finance/echeqs/{chequeId}/link-movement", Link());
+        loose.StatusCode.Should().Be(System.Net.HttpStatusCode.Conflict);
+        (await loose.Content.ReadAsStringAsync()).Should().Contain("orden de pago");
+        await _factory.WithDbAsync(async db =>
         {
-            accountId = bankAccountId,
-            movementId,
-            isCredit = false
+            (await db.ReceivedCheques.SingleAsync(x => x.Id == chequeId)).PaymentOrderId = Guid.NewGuid();
+            await db.SaveChangesAsync();
         });
+
+        var linkRes = await client.PostAsJsonAsync($"/api/v1/finance/echeqs/{chequeId}/link-movement", Link());
         linkRes.EnsureSuccessStatusCode();
 
         await _factory.WithDbAsync(async db =>
@@ -195,5 +211,39 @@ public sealed class ChequeLifecycleTests : IClassFixture<FinanceWebApplicationFa
         // El mismo cheque no entra en otra orden, y el proveedor ya no se cambia desde la cartera.
         (await client.PostAsJsonAsync("/api/v1/finance/payments", Order())).StatusCode.Should().Be(System.Net.HttpStatusCode.BadRequest);
         (await client.PostAsJsonAsync($"/api/v1/finance/echeqs/{chequeId}/supplier", new { supplierId = Guid.NewGuid() })).StatusCode.Should().Be(System.Net.HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task Third_party_cheque_is_endorsed_only_after_entering_through_a_receipt()
+    {
+        var tenantId = FinanceWebApplicationFactory.DemoTenantId;
+        var client = _factory.CreateAuthenticatedClient(tenantId);
+        var supplierId = Guid.NewGuid();
+        var created = await client.PostAsJsonAsync("/api/v1/finance/echeqs", new
+        {
+            checkNumber = "5521", amount = 42000m, currency = "ARS", issuerName = "Cliente Endoso SA",
+            issueDateUtc = DateTime.UtcNow.Date, dueDateUtc = DateTime.UtcNow.Date.AddDays(15), direction = "Received"
+        });
+        created.EnsureSuccessStatusCode();
+        var chequeId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        object Order() => new
+        {
+            supplierId, supplierName = "Proveedor Endoso SA", paymentDateUtc = DateTime.UtcNow, currency = "ARS", amount = 42000m,
+            lines = new object[] { new { method = "ChequeThirdParty", amount = 42000m, currency = "ARS", chequeId } }
+        };
+        var blocked = await client.PostAsJsonAsync("/api/v1/finance/payments", Order());
+        blocked.StatusCode.Should().Be(System.Net.HttpStatusCode.BadRequest);
+        (await blocked.Content.ReadAsStringAsync()).Should().Contain("recibo de cobranza");
+
+        await _factory.WithDbAsync(async db =>
+        {
+            (await db.ReceivedCheques.SingleAsync(x => x.Id == chequeId)).CollectionReceiptId = Guid.NewGuid();
+            await db.SaveChangesAsync();
+        });
+        var order = await client.PostAsJsonAsync("/api/v1/finance/payments", Order());
+        order.StatusCode.Should().Be(System.Net.HttpStatusCode.Created, await order.Content.ReadAsStringAsync());
+        await _factory.WithDbAsync(async db =>
+            (await db.ReceivedCheques.SingleAsync(x => x.Id == chequeId)).Status.Should().Be(ReceivedChequeStatus.UsedForPayment));
     }
 }
