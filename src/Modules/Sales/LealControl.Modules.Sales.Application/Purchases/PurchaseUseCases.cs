@@ -142,7 +142,11 @@ public sealed record PurchaseArcaVoucherDto(
     Guid? PurchaseInvoiceId,
     string ImportBatch,
     string Status,
-    DateTime CreatedAtUtc);
+    DateTime CreatedAtUtc,
+    IReadOnlyList<ArcaVatLine> VatLines);
+
+/// <summary>Un renglón de la factura a cargar desde ARCA: neto e IVA de una alícuota (0 = exento / no gravado).</summary>
+public sealed record ArcaVatLine(decimal Rate, decimal Net, decimal Vat);
 
 // Write Models
 public sealed record PurchaseOrderItemWrite(
@@ -254,9 +258,11 @@ public sealed record ListPurchaseInvoicesQuery(
 public sealed record GetPurchaseInvoiceQuery(
     Guid Id) : IRequest<Result<PurchaseInvoiceDto>>;
 
+/// <param name="VoidPaymentOrders">Si la factura ya está en una orden de pago: anular también la orden (si no, no se anula).</param>
 public sealed record CancelPurchaseInvoiceCommand(
     Guid Id,
-    string? Reason) : IRequest<Result<PurchaseInvoiceDto>>;
+    string? Reason,
+    bool VoidPaymentOrders = false) : IRequest<Result<PurchaseInvoiceDto>>;
 
 public sealed record LinkPurchaseInvoiceReceptionCommand(
     Guid InvoiceId,

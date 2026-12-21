@@ -110,6 +110,16 @@ export function PurchaseHelpPage() {
           <Step title="Por cada comprobante: “⚡ Registrar Factura” (con un clic), “👥 Registrar Proveedor” si falta, o ignorarlo.">
             Los filtros muestran pendientes de carga, registrados e ignorados, así no se te escapa ninguna factura de compra.
           </Step>
+          <Step title="La factura se arma con un renglón por alícuota, tal como la informa ARCA.">
+            Si la factura tiene 21% y 10,5%, quedan dos renglones (y uno al 0% si tiene importes exentos o no gravados). Los
+            comprobantes que se importaron antes de este cambio toman el desglose al volver a subir el archivo; mientras
+            tanto, el sistema lo deduce de los totales.
+          </Step>
+          <Step title="Si anulás una factura cargada desde ARCA, el comprobante vuelve a “Pendiente” para cargarlo bien.">
+            Una factura que ya está en una orden de pago no se anula sola: al tocar “Anular” el sistema muestra la orden y
+            pregunta si anularla también (si esa orden paga otras facturas, avisa que quedan impagas). Si preferís, anulá
+            primero la orden desde Finanzas.
+          </Step>
         </Steps>
       </ManualPart>
 
@@ -158,6 +168,7 @@ export function PurchaseHelpPage() {
           [<>“El proveedor de la factura no coincide con el de la recepción / la orden”</>, <>Revisá que sea el mismo proveedor, o vinculá la recepción correcta.</>],
           [<>“Esa recepción ya está vinculada a otra factura” / “La factura ya tiene una recepción vinculada”</>, <>Cada recepción va con una sola factura: revisá cuál corresponde.</>],
           [<>“La orden de compra vinculada se encuentra anulada”</>, <>Usá otra orden o cargá la factura sin vincular.</>],
+          [<>“La factura está en la orden de pago …: anulá primero la orden…”</>, <>Anulá la orden de pago desde Finanzas, o confirmá anularla junto con la factura.</>],
           [<>“Indicá el punto de venta y el número de factura…”</>, <>Copiá punto de venta y número tal cual del comprobante del proveedor.</>]
         ]} />
       </ManualPart>

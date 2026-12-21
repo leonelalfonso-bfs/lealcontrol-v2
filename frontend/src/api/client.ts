@@ -1031,10 +1031,12 @@ export const api = {
     request<unknown>(`/api/v1/purchases/invoices/${id}/expense-categories`, { method: "PUT", body: JSON.stringify({ lines }) }),
   createPurchaseInvoice: (body: import("./types").PurchaseInvoiceWrite) =>
     request<import("./types").PurchaseInvoice>("/api/v1/purchases/invoices", { method: "POST", body: JSON.stringify(body) }),
-  cancelPurchaseInvoice: (id: string, reason?: string) =>
+  purchaseInvoicePaymentOrders: (id: string) =>
+    request<import("./types").PurchasePaymentOrderRef[]>(`/api/v1/purchases/invoices/${id}/payment-orders`),
+  cancelPurchaseInvoice: (id: string, reason?: string, voidPaymentOrders = false) =>
     request<import("./types").PurchaseInvoice>(`/api/v1/purchases/invoices/${id}/cancel`, {
       method: "POST",
-      body: JSON.stringify({ reason: reason || null })
+      body: JSON.stringify({ reason: reason || null, voidPaymentOrders })
     }),
   linkPurchaseInvoiceReception: (invoiceId: string, receptionId: string) =>
     request<import("./types").PurchaseInvoice>(`/api/v1/purchases/invoices/${invoiceId}/link-reception`, {

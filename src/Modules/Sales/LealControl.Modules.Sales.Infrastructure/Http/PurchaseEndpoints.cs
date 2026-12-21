@@ -200,9 +200,14 @@ public static class PurchaseEndpoints
 
         purchases.MapPost("/invoices/{id:guid}/cancel", async (Guid id, CancelPurchaseBody? body, ISender sender, CancellationToken ct) =>
         {
-            var result = await sender.Send(new CancelPurchaseInvoiceCommand(id, body?.Reason), ct);
+            var result = await sender.Send(new CancelPurchaseInvoiceCommand(id, body?.Reason, body?.VoidPaymentOrders ?? false), ct);
             return result.ToHttp();
         }).RequireAuthorization("RequirePurchases");
+
+        // Antes de anular: las órdenes de pago que la pagan (hay que anularlas primero, o junto con la factura).
+        purchases.MapGet("/invoices/{id:guid}/payment-orders", async (Guid id, ITenantContext tenant,
+            LealControl.Modules.Sales.Contracts.Purchases.IPurchaseInvoicePayments payments, CancellationToken ct) =>
+            Results.Ok(await payments.ActiveOrdersAsync(tenant.TenantId.Value, id, ct)));
 
         purchases.MapPost("/invoices/{id:guid}/link-reception", async (Guid id, LinkReceptionBody body, ISender sender, CancellationToken ct) =>
         {
@@ -301,7 +306,7 @@ public static class PurchaseEndpoints
     public sealed record ImputationPeriodRequest(DateTime Period);
     public sealed record ImportArcaRequest(string CsvContent);
     public sealed record RejectRequest(string Reason);
-    public sealed record CancelPurchaseBody(string? Reason);
+    public sealed record CancelPurchaseBody(string? Reason, bool VoidPaymentOrders = false);
     public sealed record LinkReceptionBody(Guid ReceptionId);
 
     private static async Task<IResult?> ValidateCategoryAsync(ExpenseCategoryRequest body, Guid? id, SalesDbContext db, ITenantContext tenant, CancellationToken ct)

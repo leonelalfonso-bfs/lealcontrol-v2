@@ -1254,7 +1254,12 @@ export type PurchaseArcaVoucher = {
   importBatch: string;
   status: "Pending" | "Registered" | "Ignored";
   createdAtUtc: string;
+  /** Un renglón por alícuota (0 = exento / no gravado), como lo trae ARCA. */
+  vatLines: { rate: number; net: number; vat: number }[];
 };
+
+/** Orden de pago vigente que paga una factura de compra. */
+export type PurchasePaymentOrderRef = { id: string; number: string; amount: number; otherInvoices: number };
 
 export type ImportArcaCsvResult = {
   batchId: string;

@@ -1,3 +1,4 @@
+using LealControl.Modules.Sales.Contracts.Purchases;
 using LealControl.BuildingBlocks.Persistence;
 using System;
 using System.Collections.Generic;
@@ -166,12 +167,15 @@ public sealed class PurchaseQueryHandlers :
     private readonly SalesDbContext _dbContext;
     private readonly ITenantContext _tenantContext;
     private readonly IAccountingPostingGateway _accounting;
+    private readonly IPurchaseInvoicePayments? _payments;
 
-    public PurchaseQueryHandlers(SalesDbContext dbContext, ITenantContext tenantContext, IAccountingPostingGateway accounting)
+    public PurchaseQueryHandlers(SalesDbContext dbContext, ITenantContext tenantContext, IAccountingPostingGateway accounting,
+        IPurchaseInvoicePayments? payments = null)
     {
         _dbContext = dbContext;
         _tenantContext = tenantContext;
         _accounting = accounting;
+        _payments = payments;
     }
 
     /// <summary>
@@ -852,7 +856,24 @@ public sealed class PurchaseQueryHandlers :
         if (string.Equals(inv.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
             return Result<PurchaseInvoiceDto>.Failure(Error.Validation("Purchases.Invoice.AlreadyCancelled", "La factura ya está anulada."));
 
+        // La orden de pago manda: una factura pagada no se anula sola. Se anula primero la orden, o las dos juntas.
+        var orders = _payments is null ? [] : await _payments.ActiveOrdersAsync(tenantId.Value, inv.Id, cancellationToken);
+        if (orders.Count > 0)
+        {
+            var numbers = string.Join(", ", orders.Select(o => o.Number));
+            if (!request.VoidPaymentOrders)
+                return Result<PurchaseInvoiceDto>.Failure(Error.Conflict("Purchases.Invoice.Conflict.PaymentOrders",
+                    $"La factura está en la orden de pago {numbers}: anulá primero la orden, o confirmá anularla junto con la factura."));
+            var reason = $"Anulación de la factura {inv.FormattedNumber}" + (string.IsNullOrWhiteSpace(request.Reason) ? "" : $": {request.Reason.Trim()}");
+            if (await _payments!.VoidOrdersAsync(tenantId.Value, orders.Select(o => o.Id).ToList(), reason, cancellationToken) is { } failure)
+                return Result<PurchaseInvoiceDto>.Failure(Error.Conflict("Purchases.Invoice.Conflict.PaymentOrders", failure));
+        }
+
         inv.Cancel(request.Reason);
+        // Si vino de Mis Comprobantes ARCA, el comprobante vuelve a quedar pendiente de cargar.
+        foreach (var voucher in await _dbContext.Set<PurchaseArcaVoucher>()
+                     .Where(v => v.TenantId == tenantId && v.PurchaseInvoiceId == inv.Id).ToListAsync(cancellationToken))
+            voucher.ReturnToPending();
         await _dbContext.SaveChangesAsync(cancellationToken);
         return Result<PurchaseInvoiceDto>.Success(await InvoiceDtoAsync(inv, cancellationToken));
     }
@@ -1009,6 +1030,7 @@ public sealed class PurchaseQueryHandlers :
             decimal other = ParseDecimal(GetCol(cols, idxOther));
             decimal total = ParseDecimal(GetCol(cols, idxTotal));
             if (total == 0 && (net > 0 || vat > 0)) total = net + exempt + vat + other;
+            var vatBreakdown = ArcaVatLines.FromCsv(headers, idx => ParseDecimal(GetCol(cols, idx)), exempt);
 
             string curr = GetCol(cols, idxCurr);
             if (string.IsNullOrWhiteSpace(curr) || curr.Contains("PES") || curr.Contains("$")) curr = "ARS";
@@ -1035,7 +1057,7 @@ public sealed class PurchaseQueryHandlers :
             // La factura de compra de este comprobante (mismo CUIT, punto de venta y número), se haya cargado como se haya
             // cargado: a mano, desde una planilla o desde ARCA. El CUIT puede estar guardado con guiones.
             var matchedInv = await _dbContext.Set<PurchaseInvoice>()
-                .FirstOrDefaultAsync(inv => inv.TenantId == tenantId && inv.PointOfSale == ptoVta && inv.InvoiceNumber == num
+                .FirstOrDefaultAsync(inv => inv.TenantId == tenantId && inv.PointOfSale == ptoVta && inv.InvoiceNumber == num && inv.Status != "Cancelled"
                     && inv.SupplierDocument.Replace("-", "").Replace(" ", "").Replace(".", "") == cuit, cancellationToken);
 
             // Un CAE válido de ARCA repara el dañado ("8,64854E+13") o vacío del comprobante y de su factura.
@@ -1050,15 +1072,20 @@ public sealed class PurchaseQueryHandlers :
             if (existing != null)
             {
                 // Si el comprobante existente tenía la razón social dañada o importes en 0, actualizarlo
+                var changed = false;
                 if (existing.IssuerName == "80" || string.IsNullOrWhiteSpace(existing.IssuerName) || (existing.NetAmount == 0 && net > 0))
                 {
                     existing.UpdateImportedData(name, typeDisplayName, typeCode, letter, curr, rate, net, exempt, vat, other, total);
-                    updated++;
+                    changed = true;
                 }
-                else
+                // Los importados antes de guardar el IVA por alícuota lo toman al volver a subir el archivo.
+                if (existing.VatBreakdown is null && vatBreakdown is not null)
                 {
-                    skipped++;
+                    existing.SetVatBreakdown(vatBreakdown);
+                    changed = true;
                 }
+                if (changed) updated++;
+                else skipped++;
                 continue;
             }
 
@@ -1083,6 +1110,7 @@ public sealed class PurchaseQueryHandlers :
                 total,
                 null,
                 batchId);
+            voucher.SetVatBreakdown(vatBreakdown);
 
             if (matchedInv != null)
             {
@@ -1610,5 +1638,6 @@ public sealed class PurchaseQueryHandlers :
             v.PurchaseInvoiceId,
             v.ImportBatch,
             v.Status,
-            v.CreatedAtUtc);
+            v.CreatedAtUtc,
+            ArcaVatLines.For(v));
 }

@@ -1230,6 +1230,9 @@ namespace LealControl.Modules.Sales.Infrastructure.Persistence.Migrations
                     b.Property<decimal>("VatAmount")
                         .HasColumnType("numeric");
 
+                    b.Property<string>("VatBreakdown")
+                        .HasColumnType("text");
+
                     b.Property<long>("VoucherNumber")
                         .HasColumnType("bigint");
 
