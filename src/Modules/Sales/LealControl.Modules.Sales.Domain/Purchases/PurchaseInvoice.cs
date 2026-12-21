@@ -420,6 +420,11 @@ public sealed class PurchaseArcaVoucher : Entity<Guid>
     public Guid? PurchaseInvoiceId { get; private set; }
     public string ImportBatch { get; private set; } = string.Empty;
     public string Status { get; private set; } = "Pending"; // Pending, Registered, Ignored
+    /// <summary>
+    /// Neto e IVA por alícuota, como los trae ARCA (JSON: [{"rate":21,"net":..,"vat":..}]). La alícuota 0 junta lo exento,
+    /// lo no gravado y lo gravado al 0%. Vacío en los comprobantes importados antes de guardarlo.
+    /// </summary>
+    public string? VatBreakdown { get; private set; }
     public DateTime CreatedAtUtc { get; private set; }
 
     public static PurchaseArcaVoucher Create(
@@ -496,6 +501,15 @@ public sealed class PurchaseArcaVoucher : Entity<Guid>
     public void Ignore()
     {
         Status = "Ignored";
+    }
+
+    public void SetVatBreakdown(string? json) => VatBreakdown = json;
+
+    /// <summary>Su factura se anuló: el comprobante sigue sin cargar.</summary>
+    public void ReturnToPending()
+    {
+        PurchaseInvoiceId = null;
+        Status = "Pending";
     }
 
     public void UpdateImportedData(

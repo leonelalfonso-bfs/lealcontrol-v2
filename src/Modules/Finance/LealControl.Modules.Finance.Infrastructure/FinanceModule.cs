@@ -90,6 +90,7 @@ public static class DependencyInjection
     {
         services.AddSingleton<LealControl.BuildingBlocks.Notices.INoticeProvider, ChequesToDepositNotices>();
         services.AddSingleton<LealControl.BuildingBlocks.Notices.INoticeProvider, OwnChequesDueNotices>();
+        services.AddScoped<LealControl.Modules.Sales.Contracts.Purchases.IPurchaseInvoicePayments, FinancePurchaseInvoicePayments>();
         services.AddFinanceApplication();
         services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(FinanceDbContext).Assembly));
         services.AddTenantDbContext<FinanceDbContext>(FinanceDbContext.Schema);

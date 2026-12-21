@@ -5,6 +5,7 @@
     <ProjectReference Include="..\..\..\BuildingBlocks\LealControl.BuildingBlocks\LealControl.BuildingBlocks.csproj" />
     <ProjectReference Include="..\LealControl.Modules.Finance.Application\LealControl.Modules.Finance.Application.csproj" />
     <ProjectReference Include="..\..\Accounting\LealControl.Modules.Accounting.Contracts\LealControl.Modules.Accounting.Contracts.csproj" />
+    <ProjectReference Include="..\..\Sales\LealControl.Modules.Sales.Contracts\LealControl.Modules.Sales.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="LealControl.Modules.Finance.Tests" />

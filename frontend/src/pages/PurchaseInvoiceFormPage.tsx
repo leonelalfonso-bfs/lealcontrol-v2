@@ -140,19 +140,18 @@ export function PurchaseInvoiceFormPage() {
                 setSupplierTaxCondition(matchedSup.taxCondition || "ResponsableInscripto");
               }
 
-              // Set default line matching net and VAT
-              const net = v.netAmount > 0 ? v.netAmount : v.totalAmount - (v.vatAmount || 0);
-              const calculatedVatRate = net > 0 && v.vatAmount > 0 ? Math.round((v.vatAmount / net) * 100 * 10) / 10 : 21;
-
-              setItems([
-                {
-                  code: "ARCA",
-                  description: `Comprobante ${v.voucherType} ${v.formattedNumber} - ${v.issuerName}`,
-                  quantity: 1,
-                  unitPrice: net,
-                  vatRate: calculatedVatRate >= 10 ? calculatedVatRate : 21
-                }
-              ]);
+              // Un renglón por alícuota, como lo trae ARCA (21% y 10,5% en la misma factura, exento, etc.).
+              const base = `Comprobante ${v.voucherType} ${v.formattedNumber} - ${v.issuerName}`;
+              const vatLines = v.vatLines?.length ? v.vatLines : [{ rate: 21, net: v.netAmount, vat: v.vatAmount }];
+              setItems(vatLines.map((l) => ({
+                code: "ARCA",
+                description: vatLines.length > 1
+                  ? `${base} (${l.rate === 0 ? "exento / no gravado" : `IVA ${String(l.rate).replace(".", ",")}%`})`
+                  : base,
+                quantity: 1,
+                unitPrice: l.net,
+                vatRate: l.rate
+              })));
             }
           } catch {
             // ignore

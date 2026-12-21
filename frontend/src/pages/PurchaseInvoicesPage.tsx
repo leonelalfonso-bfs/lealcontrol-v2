@@ -546,7 +546,14 @@ export function PurchaseInvoicesPage() {
                                 if (reason === undefined) return;
                                 void (async () => {
                                   try {
-                                    await api.cancelPurchaseInvoice(inv.id, reason || undefined);
+                                    // La orden de pago manda: si la factura ya está pagada, se ofrece anular también la orden.
+                                    const orders = await api.purchaseInvoicePaymentOrders(inv.id);
+                                    if (orders.length > 0) {
+                                      const detail = orders.map((o) => `• ${o.number} (${money(o.amount)})${o.otherInvoices > 0
+                                        ? ` — también paga ${o.otherInvoices} factura${o.otherInvoices > 1 ? "s" : ""} más, que quedan impagas` : ""}`).join("\n");
+                                      if (!window.confirm(`La factura ${inv.formattedNumber} está en una orden de pago:\n${detail}\n\n¿Anular también la orden de pago? (Si no, primero anulala desde Finanzas.)`)) return;
+                                    }
+                                    await api.cancelPurchaseInvoice(inv.id, reason || undefined, orders.length > 0);
                                     await loadData();
                                   } catch (err: any) {
                                     setError(err.message || "No se pudo anular la factura.");
