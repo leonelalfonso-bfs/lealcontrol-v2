@@ -91,6 +91,13 @@ export function PurchaseHelpPage() {
             “Otros comp. RG 1415, con IVA” es para resúmenes de banco, pólizas y servicios que discriminan IVA (suma crédito fiscal); “sin IVA”
             para los que no. No tienen CAE, así que no se constatan en ARCA.
           </Step>
+          <Step title="Liquidación A / B (código 063 / 064): el comprobante mensual que emiten bancos, tarjetas y seguros.">
+            Desde julio de 2026 (RG 5824/2026) las entidades financieras, de tarjetas y de seguros facturan en un único
+            comprobante electrónico por mes, con CAE, y aparece en Mis Comprobantes. La Liquidación A discrimina IVA: va al
+            Libro IVA Compras como 063 y suma crédito fiscal. Al registrarla desde Comprobantes ARCA, el tipo se elige solo
+            (también las notas de crédito y débito). Si el banco ya no manda resumen con IVA, usá la liquidación y no cargues
+            “Otros comp. RG 1415” por lo mismo.
+          </Step>
           <Step title="Período de imputación: a qué mes va la compra en el Libro IVA Compras y en el asiento.">
             Por defecto, el mes de la factura. Si Contabilidad ya cerró ese mes, se imputa sola al primer mes abierto (la factura conserva su fecha).
             Se puede elegir otro mes abierto, nunca anterior al de la factura. Ya cargada, “📅 Período” en el listado la cambia mientras no tenga asiento.

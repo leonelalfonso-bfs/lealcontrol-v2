@@ -40,6 +40,10 @@ public static class FiscalVoucherCodes
         "NC_FCE_C" => 213,
         // Recibidos sin CAE: tique factura de controlador fiscal y los exceptuados de la RG 1415
         // (bancos, seguros, servicios públicos). OC_A discrimina IVA; OC_B no.
+        // Liquidación A/B: comprobante electrónico con CAE que emiten bancos, tarjetas y seguros (en particular el
+        // comprobante de liquidación electrónica mensual de la RG 5824/2026). La A discrimina IVA.
+        "LIQ_A" => 63,
+        "LIQ_B" => 64,
         "TF_A" => 81,
         "TF_B" => 82,
         "OC_A" or "OC_B" => 99,
