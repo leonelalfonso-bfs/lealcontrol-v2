@@ -67,6 +67,11 @@ internal sealed class CreatePaymentOrderCommandHandler
         var chequeIds = (body.Lines ?? []).Where(l => l.ChequeId.HasValue).Select(l => l.ChequeId!.Value).ToList();
         if (chequeIds.Count > 0 && await _db.ReceivedCheques.AnyAsync(x => x.TenantId == tenantId && chequeIds.Contains(x.Id) && x.PaymentOrderId != null, ct))
             return Result.Failure<CreatedPaymentOrderDto>(Error.Validation("PaymentOrder.Cheque", "Uno de los cheques ya está en otra orden de pago."));
+        // Endosar: el cheque de terceros tiene que haber entrado por un recibo de cobranza.
+        var loose = chequeIds.Count == 0 ? null : await _db.ReceivedCheques.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.TenantId == tenantId && chequeIds.Contains(x.Id) && x.Direction == ChequeDirection.Received && x.CollectionReceiptId == null, ct);
+        if (loose is not null)
+            return Result.Failure<CreatedPaymentOrderDto>(Error.Validation("PaymentOrder.Cheque", ChequeWorkflow.MissingDocument(loose)!));
 
         var number = await FinanceDocumentSequences.NextNumberAsync(_db, tenantId, "OP", "OP-0001", ct);
         string? certificate = null;

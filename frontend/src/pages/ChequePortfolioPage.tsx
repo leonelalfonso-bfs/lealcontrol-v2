@@ -403,8 +403,13 @@ export function ChequePortfolioPage() {
                     {tab === "Issued" && x.supplierId && !x.paymentOrderId && x.status === "Issued" && (
                       <button className="btn btn-sm" disabled={busy} onClick={() => navigate(`/finanzas/ordenes-pago/nueva?supplierId=${x.supplierId}&chequeId=${x.id}`)}>Orden de pago</button>
                     )}
-                    {tab === "Received" && x.status === "Available" && <button className="btn btn-sm" disabled={busy} onClick={() => deposit(x)}>Depositar</button>}
-                    {tab === "Received" && x.status === "Available" && (
+                    {/* El recibo manda: sin recibo de cobranza el cheque no se deposita ni se endosa. */}
+                    {tab === "Received" && x.status === "Available" && !x.collectionReceiptId && (
+                      <button className="btn btn-sm" disabled={busy} title="Primero va en un recibo de cobranza; después se puede depositar o endosar."
+                        onClick={() => navigate(`/finanzas/cobranzas?chequeId=${x.id}${x.customerId ? `&customerId=${x.customerId}` : ""}`)}>Hacer recibo</button>
+                    )}
+                    {tab === "Received" && x.status === "Available" && x.collectionReceiptId && <button className="btn btn-sm" disabled={busy} onClick={() => deposit(x)}>Depositar</button>}
+                    {tab === "Received" && x.status === "Available" && x.collectionReceiptId && (
                       <button className="btn btn-sm btn-outline" disabled={busy} onClick={() => navigate(`/finanzas/ordenes-pago/nueva?chequeId=${x.id}`)}>Endosar</button>
                     )}
                     {tab === "Received" && ["Available", "Deposited", "Presented"].includes(x.status) && <button className="btn btn-sm btn-outline" disabled={busy} onClick={() => void reject(x)}>Rechazar</button>}

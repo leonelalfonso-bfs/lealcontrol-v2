@@ -79,6 +79,7 @@ export function CollectionReceiptsWorkspacePage() {
   const initialMovementId = searchParams.get("movementId");
   const initialAccountId = searchParams.get("accountId");
   const initialAmount = searchParams.get("amount");
+  const initialChequeId = searchParams.get("chequeId");
 
   const [customers, setCustomers] = useState<CustomerSummary[]>([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>(initialCustomerId || "");
@@ -159,11 +160,22 @@ export function CollectionReceiptsWorkspacePage() {
       setConcepts(activeConcepts);
       const cobro = activeConcepts.find((c: any) => c.code === "COBRO_CLIENTE")
         || activeConcepts.find((c: any) => c.direction === "Income");
-      setAvailableCheques((chqRes || []).filter(
-        (c: any) => (c.status === 0 || c.status === "Available" || c.status === "En cartera") && !c.collectionReceiptId));
+      const portfolio = (chqRes || []).filter(
+        (c: any) => (c.status === 0 || c.status === "Available" || c.status === "En cartera") && !c.collectionReceiptId);
+      setAvailableCheques(portfolio);
+      // Viniendo de la cartera ("Hacer recibo"): el cobro arranca con ese cheque.
+      const fromPortfolio = initialChequeId ? portfolio.find((c: any) => c.id === initialChequeId) : undefined;
 
       // Viniendo de un movimiento del banco, el cobro arranca con esa transferencia vinculada.
-      if (initialMovementId) {
+      if (fromPortfolio) {
+        setLines([{
+          id: newId(), method: "Cheque", amount: Number(fromPortfolio.amount), currency: fromPortfolio.currency || "ARS", chequeId: fromPortfolio.id,
+          conceptId: cobro?.id,
+          notes: `Cheque N° ${fromPortfolio.checkNumber} (${fromPortfolio.bankName || "Banco"} - Librador: ${fromPortfolio.issuerName || "s/d"})`
+        }]);
+        setOpenDetails({});
+        void loadAvailableMovements();
+      } else if (initialMovementId) {
         setLines([{
           id: newId(), method: "BankTransfer", amount: initialAmount ? parseFloat(initialAmount) || 0 : 0,
           currency: "ARS", accountId: initialAccountId || undefined, movementId: initialMovementId,

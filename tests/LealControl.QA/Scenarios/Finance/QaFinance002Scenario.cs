@@ -59,6 +59,10 @@ public sealed class QaFinance002Scenario : ITestScenario
 
             using var createDoc = JsonDocument.Parse(await createRes.Content.ReadAsStringAsync());
             var chequeId = createDoc.RootElement.GetProperty("id").GetGuid();
+            // El recibo manda: el cheque entra por un recibo de cobranza antes de depositarse.
+            var receiptDb = context.GetService<FinanceDbContext>();
+            (await receiptDb.ReceivedCheques.SingleAsync(c => c.Id == chequeId)).CollectionReceiptId = Guid.NewGuid();
+            await receiptDb.SaveChangesAsync();
 
             var depositRes = await context.HttpClient.PostAsJsonAsync($"/api/v1/finance/echeqs/{chequeId}/deposit", new
             {

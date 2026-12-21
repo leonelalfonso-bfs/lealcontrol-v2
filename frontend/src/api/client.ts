@@ -347,7 +347,6 @@ export const api = {
   importReceivedCheques: (csvContent: string) => request<{ imported: number; duplicates: number }>("/api/v1/finance/echeqs/import", { method: "POST", body: JSON.stringify({ csvContent }) }),
   importIssuedCheques: (csvContent: string) => request<{ imported: number; duplicates: number }>("/api/v1/finance/echeqs/import-issued", { method: "POST", body: JSON.stringify({ csvContent }) }),
   createReceivedCheque: (body: object) => request<import("./types/finance").ReceivedCheque>("/api/v1/finance/echeqs", { method: "POST", body: JSON.stringify(body) }),
-  useChequeForPayment: (id: string, reference: string) => request(`/api/v1/finance/echeqs/${id}/use-for-payment`, { method: "POST", body: JSON.stringify({ reference }) }),
   listCollectionReceipts: () => request<{ id: string; customerId?: string; accountId?: string; invoiceId?: string; receiptNumber: string; amount: number; currency: string; receiptDateUtc: string; description: string; status: string; voidReason?: string | null; voidedAtUtc?: string | null; linesCount?: number; invoicesCount?: number; invoicesSummary?: string; imputations?: Array<{ id: string; invoiceId: string; amount: number; amountUsd?: number | null; invoiceExchangeRate?: number | null; paymentExchangeRate?: number | null; exchangeDifferenceArs?: number | null }> }[]>("/api/v1/finance/collections"),
   getCollectionReceipt: (id: string) => request<CollectionReceiptDetail>(`/api/v1/finance/collections/${id}`),
   createCollectionReceipt: (body: {

@@ -93,7 +93,6 @@ export function PaymentOrderFormPage() {
   const [concepts, setConcepts] = useState<any[]>([]);
   const [purchaseInvoices, setPurchaseInvoices] = useState<PendingInvoice[]>([]);
   const [createChequeLineId, setCreateChequeLineId] = useState<string | null>(null);
-  const [createChequeDirection, setCreateChequeDirection] = useState<"Received" | "Issued">("Received");
   const [lineEditorOpen, setLineEditorOpen] = useState(false);
   const [editingLineId, setEditingLineId] = useState<string | null>(null);
   const [draftLine, setDraftLine] = useState<PaymentLine | null>(null);
@@ -168,7 +167,9 @@ export function PaymentOrderFormPage() {
           allCheques.filter(
             (c) =>
               (c.status === 0 || c.status === "Available" || c.status === "En cartera") &&
-              (c.direction == null || c.direction === "Received")
+              (c.direction == null || c.direction === "Received") &&
+              // Solo se endosa lo que ya entró por un recibo de cobranza.
+              !!c.collectionReceiptId
           )
         );
         setOwnCheques(
@@ -1121,17 +1122,9 @@ export function PaymentOrderFormPage() {
                       ))}
                     </select>
                   </label>
-                  <button
-                    type="button"
-                    className="btn btn-outline compact"
-                    style={{ alignSelf: "flex-end" }}
-                    onClick={() => {
-                      setCreateChequeDirection("Received");
-                      setCreateChequeLineId(draftLine.id);
-                    }}
-                  >
-                    + Nuevo cheque
-                  </button>
+                  <span className="muted" style={{ alignSelf: "flex-end", fontSize: 12 }}>
+                    ¿No aparece? Primero cargalo en el recibo de cobranza del cliente: solo se endosa lo que entró por un recibo.
+                  </span>
                 </div>
               </div>
             )}
@@ -1170,7 +1163,6 @@ export function PaymentOrderFormPage() {
                     className="btn btn-outline compact"
                     style={{ alignSelf: "flex-end" }}
                     onClick={() => {
-                      setCreateChequeDirection("Issued");
                       setCreateChequeLineId(draftLine.id);
                     }}
                   >
@@ -1219,7 +1211,7 @@ export function PaymentOrderFormPage() {
 
       <QuickCreateChequeModal
         open={!!createChequeLineId}
-        direction={createChequeDirection}
+        direction="Issued"
         defaultAmount={
           createChequeLineId && draftLine && draftLine.id === createChequeLineId
             ? draftLine.amount
@@ -1230,18 +1222,11 @@ export function PaymentOrderFormPage() {
         defaultCurrency="ARS"
         onClose={() => setCreateChequeLineId(null)}
         onCreated={(ch) => {
-          if (createChequeDirection === "Issued") {
-            setOwnCheques((prev) => (prev.some((c) => c.id === ch.id) ? prev : [ch, ...prev]));
-          } else {
-            setAvailableCheques((prev) => (prev.some((c) => c.id === ch.id) ? prev : [ch, ...prev]));
-          }
+          setOwnCheques((prev) => (prev.some((c) => c.id === ch.id) ? prev : [ch, ...prev]));
           const chequePatch = {
             chequeId: ch.id,
             amount: Number(ch.amount),
-            notes:
-              createChequeDirection === "Issued"
-                ? `Cheque propio N° ${ch.checkNumber} - ${ch.bankName || "Banco"} - Vto: ${ch.dueDateUtc ? businessDate(ch.dueDateUtc) : "s/d"}`
-                : `Cheque N° ${ch.checkNumber} - ${ch.bankName || "Banco"} - Vto: ${ch.dueDateUtc ? businessDate(ch.dueDateUtc) : "s/d"}`
+            notes: `Cheque propio N° ${ch.checkNumber} - ${ch.bankName || "Banco"} - Vto: ${ch.dueDateUtc ? businessDate(ch.dueDateUtc) : "s/d"}`
           };
           if (draftLine && createChequeLineId === draftLine.id) {
             patchDraft(chequePatch);
