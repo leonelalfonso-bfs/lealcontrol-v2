@@ -68,6 +68,10 @@ export function wrapIncomingEmailHtml(rawHtml: string): string {
     html = holder.value;
   }
 
+  // Imágenes "cid:" que no vinieron en este mail (por ejemplo, las de un mensaje citado): el navegador no las puede abrir y
+  // quedarían como imagen rota y como error en la consola. Las que sí vinieron ya llegan convertidas por el servidor.
+  html = html.replace(/(<img\b[^>]*?)\ssrc\s*=\s*(["'])cid:[^"']*\2/gi, '$1 data-cid-missing="1"');
+
   const baseStyle = `<style>
 html, body {
   margin: 0;
@@ -82,6 +86,7 @@ html, body {
 }
 body { padding: 14px 16px; box-sizing: border-box; }
 img { max-width: 100% !important; height: auto !important; }
+img[data-cid-missing] { display: none !important; }
 table { max-width: 100% !important; }
 pre { white-space: pre-wrap; max-width: 100%; }
 a { color: #2563eb; }

@@ -123,6 +123,8 @@ export function CrmHelpPage() {
             queda (siempre el que tiene CUIT), ves cuántos presupuestos, facturas, cobros, contactos, oportunidades y mails se
             pasan, y al confirmar todo queda en ese cliente y el repetido se da de baja (las facturas conservan el nombre y CUIT
             con que se emitieron). Si tienen CUIT distintos no se pueden unir: son empresas distintas (“No son el mismo”).</li>
+          <li>Si una propuesta quedó vieja (la oportunidad ya se ganó, se perdió o se cerró a mano después de que la revisión
+            la propuso), al aprobarla simplemente desaparece de la lista: no hay nada que cambiar.</li>
           <li>Aprobar, descartar, deshacer y “Revisar ahora” piden nivel Administrar en Ventas. Funciona con la IA
             configurada (Configuración → Comunicaciones → Correo); la parte de IA respeta el tope mensual.</li>
         </ul>

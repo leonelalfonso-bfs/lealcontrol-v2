@@ -344,7 +344,9 @@ public sealed partial class CrmReview(IAiClient ai, AiKeyProtector keys, ILogger
     {
         await using var aiDb = await AiEndpoints.OpenAsync(connectionString, ct);
         var item = await aiDb.ReviewItems.FirstOrDefaultAsync(i => i.TenantId == tenantId && i.Id == itemId, ct);
-        if (item is not { Status: "Proposed" }) return "La propuesta ya no está pendiente.";
+        // Ya resuelta (por ejemplo, un doble clic o alguien que la aprobó antes): no hay nada que hacer.
+        if (item is null) return "La propuesta no existe.";
+        if (item.Status != "Proposed") return null;
         var (crm, sales, comms) = Open(connectionString);
         await using var _1 = crm; await using var _2 = sales; await using var _3 = comms;
         var c = new Ctx(crm, sales, comms, tenantId, new TenantId(tenantId), nowUtc);
@@ -355,7 +357,7 @@ public sealed partial class CrmReview(IAiClient ai, AiKeyProtector keys, ILogger
             case "opportunity-dead":
             {
                 var close = await OpenOpportunityAsync(crm, c.Tenant, payload.RootElement.GetProperty("closeId").GetGuid(), ct);
-                if (close is null) return "La oportunidad ya no está abierta.";
+                if (close is null) return await OutdatedAsync(aiDb, item, userId, nowUtc, ct);
                 changes = [new("opp-closed", close.Id.Value, close.Stage.ToString())];
                 close.MoveTo(OpportunityStage.Lost, $"Sin movimiento en {DeadAfterDays} días (revisión del CRM)", nowUtc);
                 break;
@@ -364,7 +366,7 @@ public sealed partial class CrmReview(IAiClient ai, AiKeyProtector keys, ILogger
             {
                 var close = await OpenOpportunityAsync(crm, c.Tenant, payload.RootElement.GetProperty("closeId").GetGuid(), ct);
                 var keep = await OpenOpportunityAsync(crm, c.Tenant, payload.RootElement.GetProperty("keepId").GetGuid(), ct);
-                if (close is null || keep is null) return "Alguna de las dos oportunidades ya no está abierta.";
+                if (close is null || keep is null) return await OutdatedAsync(aiDb, item, userId, nowUtc, ct);
                 changes = await MergeOpportunityAsync(c, close, keep, ct);
                 break;
             }
@@ -376,6 +378,17 @@ public sealed partial class CrmReview(IAiClient ai, AiKeyProtector keys, ILogger
         await sales.SaveChangesAsync(ct);
         await comms.SaveChangesAsync(ct);
         item.Resolve("Approved", changes, userId, nowUtc);
+        await aiDb.SaveChangesAsync(ct);
+        return null;
+    }
+
+    /// <summary>
+    /// La propuesta quedó vieja: la oportunidad ya se cerró (ganada, perdida o a mano) desde que la revisión la propuso. No hay
+    /// nada que cambiar; se descarta para que deje de aparecer.
+    /// </summary>
+    private static async Task<string?> OutdatedAsync(AiDbContext aiDb, CrmReviewItem item, Guid? userId, DateTime nowUtc, CancellationToken ct)
+    {
+        item.Resolve("Dismissed", [], userId, nowUtc);
         await aiDb.SaveChangesAsync(ct);
         return null;
     }
