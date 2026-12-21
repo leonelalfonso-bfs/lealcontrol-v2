@@ -90,7 +90,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
       if (typeof parsed === "string") {
         message = parsed;
       } else {
-        message = parsed.detail || parsed.description || parsed.title || parsed.message || message;
+        message = parsed.error || parsed.detail || parsed.description || parsed.title || parsed.message || message;
       }
     } catch {
       message = errorText || message;

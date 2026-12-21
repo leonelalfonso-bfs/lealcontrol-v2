@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using LealControl.Api.Ai;
@@ -135,6 +136,26 @@ public sealed class CrmReviewTests : IAsyncLifetime
         Assert.Equal("Lost", (await Opp(oppParts)).GetProperty("stage").GetString());
         await Json(await admin.PostAsync($"/api/v1/crm/review/{deadProposal.GetProperty("id").GetGuid()}/approve", null));
         Assert.Equal("Lost", (await Opp(oppDead)).GetProperty("stage").GetString());
+
+        // Aprobar dos veces (doble clic) no es un error.
+        var again = await admin.PostAsync($"/api/v1/crm/review/{deadProposal.GetProperty("id").GetGuid()}/approve", null);
+        Assert.Equal(HttpStatusCode.NoContent, again.StatusCode);
+
+        // Una propuesta que quedó vieja (la oportunidad ya se cerró) se descarta sola en vez de dar error.
+        Guid stale;
+        await using (var aiDb = await AiEndpoints.OpenAsync(cs, default))
+        {
+            var item = CrmReviewItem.Create(tenantId, "opportunity-dead", $"opportunity-dead:{oppDead}:vieja", "Proposed", "Vieja", "", null,
+                new { closeId = oppDead }, now);
+            aiDb.ReviewItems.Add(item);
+            await aiDb.SaveChangesAsync();
+            stale = item.Id;
+        }
+        var outdated = await admin.PostAsync($"/api/v1/crm/review/{stale}/approve", null);
+        Assert.Equal(HttpStatusCode.NoContent, outdated.StatusCode);
+        var staleItem = (await Json(await admin.GetAsync("/api/v1/crm/review"))).GetProperty("items").EnumerateArray()
+            .FirstOrDefault(i => i.GetProperty("id").GetGuid() == stale);
+        Assert.True(staleItem.ValueKind == JsonValueKind.Undefined || staleItem.GetProperty("status").GetString() == "Dismissed");
 
         // Deshacer: vuelve todo como estaba.
         var dupItem = One("opportunity-duplicate", "Applied");
