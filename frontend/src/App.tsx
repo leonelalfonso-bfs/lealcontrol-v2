@@ -42,6 +42,7 @@ import {
   DocumentTemplatesPage,
   EmployeeFormPage,
   EmployeesListPage,
+  PeoplePage,
   ExecutiveDashboardPage,
   FinanceAccountsPage,
   FinanceConceptsPage,
@@ -511,6 +512,7 @@ export function App() {
               <Route path="/rrhh/manuales/nuevo" element={<ProcedureManualFormPage />} />
               <Route path="/rrhh/manuales/:id" element={<ProcedureManualFormPage />} />
               <Route path="/rrhh/empleados" element={<EmployeesListPage />} />
+              <Route path="/rrhh/personas" element={<PeoplePage />} />
               <Route path="/rrhh/empleados/nuevo" element={<EmployeeFormPage />} />
               <Route path="/rrhh/empleados/:id" element={<EmployeeFormPage />} />
               <Route path="/rrhh/liquidaciones" element={<PayrollListPage />} />
@@ -650,6 +652,7 @@ export function App() {
               <Route path="/configuracion/documentos" element={<DocumentTemplatesPage />} />
               <Route path="/configuracion/comunicaciones" element={<CommunicationsSettingsPage messagingEnabled={communicationsEnabled && hasCommunications} />} />
               <Route path="/configuracion/usuarios" element={<SettingsPage section="users" />} />
+              <Route path="/configuracion/personas" element={<PeoplePage />} />
               <Route path="/configuracion/respaldo" element={<SettingsPage section="backup" />} />
               {/* Direcciones viejas: el retorno de OAuth del correo puede traer ?oauth=… */}
               <Route path="/configuracion/plantillas" element={<RedirectKeepingQuery to="/configuracion/documentos" />} />

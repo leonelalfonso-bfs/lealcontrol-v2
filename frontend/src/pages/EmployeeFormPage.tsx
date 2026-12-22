@@ -1,8 +1,8 @@
 import { useEffect, useState, FormEvent, ChangeEvent } from "react";
-import { usePermissions } from "../context/PermissionsContext";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useCan, usePermissions } from "../context/PermissionsContext";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
-import { provinces, type AgreementDetail, type AgreementSummary, type Employee, type EmployeeSocialSecurity, type EppDelivery, type EmployeeDocument } from "../api/types";
+import { provinces, type AgreementDetail, type AgreementSummary, type Employee, type EmployeeSocialSecurity, type EppDelivery, type EmployeeDocument, type Person } from "../api/types";
 import { digitsOnly } from "../lib/arContact";
 import { todayAr } from "../lib/dates";
 
@@ -41,6 +41,11 @@ export function EmployeeFormPage() {
   const { id } = useParams<{ id: string }>();
   const isEditing = Boolean(id);
   const navigate = useNavigate();
+  // "Cargar legajo" desde Personas: el legajo nuevo es de esa persona.
+  const [searchParams] = useSearchParams();
+  const personIdParam = isEditing ? null : searchParams.get("personId");
+  const [person, setPerson] = useState<Person | null>(null);
+  const canGiveAccess = useCan("administration", "Admin");
 
   const [activeTab, setActiveTab] = useState<"general" | "labor" | "banking" | "documents" | "epp">("general");
   const [loading, setLoading] = useState(false);
@@ -122,8 +127,19 @@ export function EmployeeFormPage() {
       loadEmployee(id);
     } else {
       setFileNumber(`LEG-${Math.floor(100 + Math.random() * 900)}`);
+      if (personIdParam) {
+        api.getPerson(personIdParam).then((p) => {
+          setPerson(p);
+          setFirstName(p.firstName);
+          setLastName(p.lastName);
+          setDocumentNumber(p.documentNumber);
+          setCuil(p.cuil);
+          setEmail(p.email);
+          setPhone(p.phone);
+        }).catch(() => setPerson(null));
+      }
     }
-  }, [id, isEditing]);
+  }, [id, isEditing, personIdParam]);
 
   const loadEmployee = async (empId: string) => {
     try {
@@ -168,6 +184,7 @@ export function EmployeeFormPage() {
       setBaseSalary(emp.baseSalary ?? 0);
       setHourlyRate(emp.hourlyRate ?? 0);
       setStatus(emp.status);
+      if (emp.personId) api.getPerson(emp.personId).then(setPerson).catch(() => setPerson(null));
       setPhotoPath(emp.photoPath || null);
       setNotes(emp.notes || "");
 
@@ -253,7 +270,7 @@ export function EmployeeFormPage() {
         await api.updateEmployee(id, payload);
         navigate("/rrhh/empleados");
       } else {
-        const created = await api.createEmployee(payload);
+        const created = await api.createEmployee(payload, personIdParam ?? undefined);
         navigate(`/rrhh/empleados/${created.id}`);
       }
     } catch (err: unknown) {
@@ -438,6 +455,27 @@ export function EmployeeFormPage() {
       </div>
 
       {error && <div className="alert">{error}</div>}
+
+      {/* Acceso al sistema: la misma persona puede tener usuario. */}
+      {person && (
+        <div className="card pad row" style={{ gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+          <strong>🔑 Acceso al sistema</strong>
+          {person.user ? (
+            <span className="t-small">
+              {person.user.email} · <span className={`badge ${person.user.isActive ? "ok" : "off"}`}>{person.user.isActive ? "Activo" : "Inactivo"}</span>
+              {person.user.lastLoginUtc && <> · último ingreso {new Date(person.user.lastLoginUtc).toLocaleString("es-AR")}</>}
+            </span>
+          ) : (
+            <span className="muted t-small">No entra al sistema.</span>
+          )}
+          {canGiveAccess && (
+            <Link className="btn btn-outline compact" to={person.user ? `/configuracion/usuarios?usuario=${person.user.id}` : `/configuracion/usuarios?persona=${person.id}`}>
+              {person.user ? "Ver permisos" : "Darle acceso"}
+            </Link>
+          )}
+          {!isEditing && <span className="muted t-small">Legajo nuevo para {person.displayName}.</span>}
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="tab-row">

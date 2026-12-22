@@ -786,7 +786,13 @@ export const api = {
       summary: string;
     }>("/api/v1/company/settings/arca-diagnostics"),
   listTenantUsers: () => request<import("./types").TenantUser[]>("/api/v1/company/users"),
-  createTenantUser: (body: { fullName: string; email: string; role: string; password?: string; allowedModulesJson?: string; profileId?: string; overrides?: import("./types").PermissionOverrides | null }) =>
+  listPeople: (search?: string) =>
+    request<import("./types").Person[]>(`/api/v1/people${search ? `?search=${encodeURIComponent(search)}` : ""}`),
+  getPerson: (id: string) => request<import("./types").Person>(`/api/v1/people/${id}`),
+  peopleSuggestions: () => request<import("./types").PeopleSuggestion[]>("/api/v1/people/suggestions"),
+  mergePeople: (keepId: string, removeId: string) =>
+    request<import("./types").Person>("/api/v1/people/merge", { method: "POST", body: JSON.stringify({ keepId, removeId }) }),
+  createTenantUser: (body: { fullName: string; email: string; role: string; password?: string; allowedModulesJson?: string; profileId?: string; overrides?: import("./types").PermissionOverrides | null; personId?: string }) =>
     request<import("./types").TenantUser>("/api/v1/company/users", { method: "POST", body: JSON.stringify(body) }),
   updateTenantUser: (id: string, body: { fullName: string; role: string; isActive: boolean; password?: string; allowedModulesJson?: string; profileId?: string; overrides?: import("./types").PermissionOverrides | null }) =>
     request<import("./types").TenantUser>(`/api/v1/company/users/${id}`, { method: "PUT", body: JSON.stringify({ id, ...body }) }),
@@ -1090,8 +1096,8 @@ export const api = {
     return request<import("./types").Employee[]>(`/api/v1/hr/employees${q}`);
   },
   getEmployee: (id: string) => request<import("./types").Employee>(`/api/v1/hr/employees/${id}`),
-  createEmployee: (body: Partial<import("./types").Employee>) =>
-    request<import("./types").Employee>("/api/v1/hr/employees", { method: "POST", body: JSON.stringify(body) }),
+  createEmployee: (body: Partial<import("./types").Employee>, personId?: string) =>
+    request<import("./types").Employee>(`/api/v1/hr/employees${personId ? `?personId=${encodeURIComponent(personId)}` : ""}`, { method: "POST", body: JSON.stringify(body) }),
   updateEmployee: (id: string, body: Partial<import("./types").Employee>) =>
     request<import("./types").Employee>(`/api/v1/hr/employees/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   deleteEmployee: (id: string) =>

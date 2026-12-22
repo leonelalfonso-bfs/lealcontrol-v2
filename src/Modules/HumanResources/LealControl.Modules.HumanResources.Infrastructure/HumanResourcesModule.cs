@@ -928,7 +928,7 @@ public static class HumanResourcesModule
             return emp is not null ? Results.Ok(emp) : Results.NotFound("Empleado no encontrado");
         });
 
-        group.MapPost("/employees", async (Employee body, HttpContext http, HumanResourcesDbContext db, ITenantContext tenant, CancellationToken ct) =>
+        group.MapPost("/employees", async (Employee body, Guid? personId, HttpContext http, HumanResourcesDbContext db, ITenantContext tenant, CancellationToken ct) =>
         {
             var tenantId = tenant.TenantId.Value;
             // Quien no ve sueldos no los define: quedan en cero para que los cargue quien sí puede.
@@ -946,10 +946,15 @@ public static class HumanResourcesModule
             if (await Payroll.EmployeeRules.ValidateAgreementAsync(db, tenantId, body, ct) is { } badAgreement)
                 return Results.BadRequest(new { message = badAgreement });
 
-            // La persona la busca o la crea el sistema: el pedido no puede elegirla.
+            // La persona la busca o la crea el sistema. Solo se puede indicar una (?personId=, "Cargar legajo" desde la
+            // persona) si no tiene un legajo vigente; la del cuerpo del pedido se ignora.
             body.PersonId = null;
             if (http.RequestServices.GetService<IPeople>() is { } people)
-                body.PersonId = await people.SaveFromEmployeeAsync(body.Id, null, PersonDataOf(body), ct);
+            {
+                if (personId is { } chosen && !await people.CanBecomeEmployeeAsync(chosen, ct))
+                    return Results.BadRequest(new { message = "Esa persona no existe o ya tiene un legajo vigente." });
+                body.PersonId = await people.SaveFromEmployeeAsync(body.Id, personId, PersonDataOf(body), ct);
+            }
             db.Employees.Add(body);
             await db.SaveChangesAsync(ct);
             return Results.Created($"/api/v1/hr/employees/{body.Id}", body);

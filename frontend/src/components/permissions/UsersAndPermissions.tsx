@@ -1,7 +1,8 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../../api/client";
 import type {
-  PermissionLevel, PermissionModule, PermissionOverrides, PermissionProfile, SensitivePermissions, TenantUser
+  PermissionLevel, PermissionModule, PermissionOverrides, PermissionProfile, Person, SensitivePermissions, TenantUser
 } from "../../api/types";
 import { useAuth } from "../../context/AuthContext";
 
@@ -62,7 +63,13 @@ type UserForm = {
   role: string;
   profileId: string;
   overrides: PermissionOverrides;
+  /** Persona a la que se le da acceso ("Darle acceso" desde Personas). */
+  personId: string | null;
+  /** La persona tiene legajo: el nombre se corrige en RRHH. */
+  nameFromFile: boolean;
 };
+
+const hasFile = (p: Person | undefined) => Boolean(p && (p.employee || p.pastEmployments.length > 0));
 
 export function UsersAndPermissions() {
   const { user: currentUser, tenant } = useAuth();
@@ -70,6 +77,8 @@ export function UsersAndPermissions() {
   const [modules, setModules] = useState<PermissionModule[]>([]);
   const [profiles, setProfiles] = useState<PermissionProfile[]>([]);
   const [users, setUsers] = useState<TenantUser[]>([]);
+  const [people, setPeople] = useState<Person[]>([]);
+  const [params, setParams] = useSearchParams();
   const [userForm, setUserForm] = useState<UserForm | null>(null);
   const [profileForm, setProfileForm] = useState<(PermissionProfile & { copyFromId?: string }) | null>(null);
   const [showExceptions, setShowExceptions] = useState(false);
@@ -84,6 +93,7 @@ export function UsersAndPermissions() {
     setModules(catalog.modules);
     setProfiles(profileList);
     setUsers(userList);
+    setPeople(await api.listPeople().catch(() => []));
   };
 
   useEffect(() => {
@@ -109,11 +119,13 @@ export function UsersAndPermissions() {
   const defaultProfile = profiles.find((p) => p.systemKey === "sales") ?? profiles[0];
 
   // ---------- Usuarios ----------
-  const newUser = () => {
+  const personById = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
+
+  const newUser = (person?: Person) => {
     setShowExceptions(false);
     setUserForm({
-      id: null, fullName: "", email: "", password: "Leal" + Math.floor(1000 + Math.random() * 9000), isActive: true,
-      role: "Comercial", profileId: defaultProfile?.id ?? "", overrides: {}
+      id: null, fullName: person?.displayName ?? "", email: person?.email ?? "", password: "Leal" + Math.floor(1000 + Math.random() * 9000), isActive: true,
+      role: "Comercial", profileId: defaultProfile?.id ?? "", overrides: {}, personId: person?.id ?? null, nameFromFile: hasFile(person)
     });
   };
 
@@ -123,9 +135,21 @@ export function UsersAndPermissions() {
       || overrides.costs != null || overrides.salaries != null);
     setUserForm({
       id: u.id, fullName: u.fullName, email: u.email, password: "", isActive: u.isActive, role: u.role,
-      profileId: u.profileId ?? defaultProfile?.id ?? "", overrides
+      profileId: u.profileId ?? defaultProfile?.id ?? "", overrides, personId: u.personId ?? null,
+      nameFromFile: hasFile(u.personId ? personById.get(u.personId) : undefined)
     });
   };
+
+  // Desde Personas: "Darle acceso" (?persona=) o "Ver permisos" (?usuario=).
+  useEffect(() => {
+    const personaId = params.get("persona");
+    const usuarioId = params.get("usuario");
+    if (!profiles.length || (!personaId && !usuarioId)) return;
+    if (personaId && personById.has(personaId)) newUser(personById.get(personaId));
+    const user = usuarioId ? users.find((u) => u.id === usuarioId) : undefined;
+    if (user) editUser(user);
+    if ((personaId && personById.has(personaId)) || user) setParams({}, { replace: true });
+  }, [params, profiles, personById, users]);
 
   const saveUser = (event: FormEvent) => {
     event.preventDefault();
@@ -141,7 +165,7 @@ export function UsersAndPermissions() {
     };
     void run(async () => {
       if (userForm.id) await api.updateTenantUser(userForm.id, { ...body, isActive: userForm.isActive });
-      else await api.createTenantUser({ ...body, email: userForm.email.trim() });
+      else await api.createTenantUser({ ...body, email: userForm.email.trim(), personId: userForm.personId ?? undefined });
       setUserForm(null);
     }, userForm.id ? "Usuario actualizado. Los cambios aplican enseguida (su pantalla se actualiza al volver a la pestaña)." : "Usuario creado.");
   };
@@ -214,7 +238,7 @@ export function UsersAndPermissions() {
               Cada usuario tiene un <strong>perfil</strong> (qué módulos ve y qué puede hacer) y, si hace falta, excepciones propias.
               Los usuarios son de esta empresa{tenant?.legalName ? ` (${tenant.legalName})` : ""}.
             </p>
-            <button type="button" className="btn" onClick={newUser} disabled={!profiles.length}>+ Nuevo usuario</button>
+            <button type="button" className="btn" onClick={() => newUser()} disabled={!profiles.length}>+ Nuevo usuario</button>
           </div>
           <div className="table-wrap">
             <table>
@@ -225,7 +249,16 @@ export function UsersAndPermissions() {
                   const visible = modules.filter((m) => (u.effectiveModules?.[m.key] ?? "None") !== "None");
                   return (
                     <tr key={u.id}>
-                      <td><strong>{u.fullName}</strong><div className="muted t-small">{u.email}</div></td>
+                      <td>
+                        <strong>{u.fullName}</strong><div className="muted t-small">{u.email}</div>
+                        {(() => {
+                          const person = u.personId ? personById.get(u.personId) : undefined;
+                          if (!person) return null;
+                          return person.employee
+                            ? <div className="t-small"><Link to={`/rrhh/empleados/${person.employee.id}`}>Colaborador · legajo {person.employee.fileNumber}</Link></div>
+                            : <div className="muted t-small">{hasFile(person) ? "Ex colaborador" : "Sin legajo (externo)"}</div>;
+                        })()}
+                      </td>
                       <td>
                         {u.profileName ?? <span className="muted">Sin perfil</span>}
                         {hasOverrides && <span className="badge warn" style={{ marginLeft: 6 }}>con excepciones</span>}
@@ -301,7 +334,10 @@ export function UsersAndPermissions() {
             <h3 style={{ margin: 0 }}>{userForm.id ? `Editar: ${userForm.fullName}` : "Nuevo usuario"}</h3>
             <div className="grid-2">
               <label>Nombre *
-                <input required value={userForm.fullName} onChange={(e) => setUserForm({ ...userForm, fullName: e.target.value })} />
+                <input required value={userForm.fullName} disabled={userForm.nameFromFile}
+                  title={userForm.nameFromFile ? "El nombre sale del legajo: se corrige en RRHH." : undefined}
+                  onChange={(e) => setUserForm({ ...userForm, fullName: e.target.value })} />
+                {userForm.nameFromFile && <span className="muted t-small">Sale del legajo: se corrige en RRHH.</span>}
               </label>
               <label>Correo (para entrar) *
                 <input required type="email" disabled={!!userForm.id} value={userForm.email} onChange={(e) => setUserForm({ ...userForm, email: e.target.value })} />

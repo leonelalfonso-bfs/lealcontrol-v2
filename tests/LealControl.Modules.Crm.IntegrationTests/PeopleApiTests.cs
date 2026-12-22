@@ -199,4 +199,92 @@ public sealed class PeopleApiTests : IAsyncLifetime
         Assert.Contains((await Json(await admin.GetAsync("/api/v1/people?search=chofer"))).EnumerateArray(),
             p => p.GetProperty("id").GetGuid() == PersonOf(user));
     }
+
+    [Fact]
+    public async Task Ordering_suggests_repeated_people_and_merging_keeps_one_with_its_user_and_file()
+    {
+        using var admin = _factory.CreateAuthenticatedClient();
+        // Un usuario cargado antes que su legajo, con otro mail: quedan dos personas.
+        var user = await UserAsync(admin, "Pérez Martín", "mperez@example.com");
+        var employee = await EmployeeAsync(admin, "Martín", "Perez", "20301112328", "martin.personal@example.com");
+        Assert.NotEqual(PersonOf(user), PersonOf(employee));
+
+        var suggestions = await Json(await admin.GetAsync("/api/v1/people/suggestions"));
+        var pair = Assert.Single(suggestions.EnumerateArray(), s => s.GetProperty("b").GetProperty("id").GetGuid() == PersonOf(user));
+        Assert.Equal(PersonOf(employee), pair.GetProperty("a").GetProperty("id").GetGuid()); // primero el del legajo
+        Assert.Equal("Mismo nombre y apellido", pair.GetProperty("reason").GetString());
+
+        // Unir lo hace solo quien administra usuarios.
+        var hrProfile = await Json(await admin.PostAsJsonAsync("/api/v1/company/permission-profiles", new
+        {
+            name = "Solo RRHH", matrix = new Dictionary<string, string> { ["hr"] = "Admin" }, seeAmounts = false, seeCosts = false, seeSalaries = false
+        }));
+        var hrUser = await Json(await admin.PostAsJsonAsync("/api/v1/company/users", new
+        {
+            fullName = "RRHH", email = "rrhh@example.com", role = "Comercial", password = "Clave-1234", profileId = hrProfile.GetProperty("id").GetGuid()
+        }));
+        using (var hr = _factory.CreateClientForUser(hrUser.GetProperty("id").GetGuid(), "rrhh@example.com"))
+        {
+            await Json(await hr.GetAsync("/api/v1/people/suggestions"));
+            using var denied = await hr.PostAsJsonAsync("/api/v1/people/merge", new { keepId = PersonOf(employee), removeId = PersonOf(user) });
+            Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        }
+
+        var merged = await Json(await admin.PostAsJsonAsync("/api/v1/people/merge", new { keepId = PersonOf(employee), removeId = PersonOf(user) }));
+        Assert.Equal("Martín Perez", merged.GetProperty("displayName").GetString());
+        Assert.Equal(user.GetProperty("id").GetGuid(), merged.GetProperty("user").GetProperty("id").GetGuid());
+        Assert.Equal(employee.GetProperty("id").GetGuid(), merged.GetProperty("employee").GetProperty("id").GetGuid());
+        using (var gone = await admin.GetAsync($"/api/v1/people/{PersonOf(user)}"))
+            Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
+        var users = await Json(await admin.GetAsync("/api/v1/company/users"));
+        Assert.Contains(users.EnumerateArray(), u => u.GetProperty("id").GetGuid() == user.GetProperty("id").GetGuid()
+            && u.GetProperty("fullName").GetString() == "Martín Perez" && u.GetProperty("personId").GetGuid() == PersonOf(employee));
+        Assert.DoesNotContain((await Json(await admin.GetAsync("/api/v1/people/suggestions"))).EnumerateArray(),
+            s => s.GetProperty("a").GetProperty("id").GetGuid() == PersonOf(employee) || s.GetProperty("b").GetProperty("id").GetGuid() == PersonOf(employee));
+
+        await using var db = new NpgsqlConnection(_factory.DatabaseConnectionString);
+        await db.OpenAsync();
+        await using var audit = new NpgsqlCommand($"""SELECT count(*) FROM public.people_merges WHERE "KeptPersonId" = '{PersonOf(employee)}'""", db);
+        Assert.Equal(1L, (long)(await audit.ExecuteScalarAsync())!);
+    }
+
+    [Fact]
+    public async Task Two_users_or_two_current_files_are_never_merged()
+    {
+        using var admin = _factory.CreateAuthenticatedClient();
+        var a = await UserAsync(admin, "Sofía Ramos", "sofia1@example.com");
+        var b = await UserAsync(admin, "Sofia Ramos", "sofia2@example.com");
+        using (var twoUsers = await admin.PostAsJsonAsync("/api/v1/people/merge", new { keepId = PersonOf(a), removeId = PersonOf(b) }))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, twoUsers.StatusCode);
+            Assert.Contains("un solo usuario", await twoUsers.Content.ReadAsStringAsync());
+        }
+
+        var e1 = await EmployeeAsync(admin, "Pablo", "Díaz", "20301112336");
+        var e2 = await EmployeeAsync(admin, "Pablo", "Díaz", "20301112336");
+        using var twoFiles = await admin.PostAsJsonAsync("/api/v1/people/merge", new { keepId = PersonOf(e1), removeId = PersonOf(e2) });
+        Assert.Equal(HttpStatusCode.Conflict, twoFiles.StatusCode);
+        Assert.Contains("legajo vigente", await twoFiles.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task A_file_can_be_created_for_an_existing_person_without_a_current_one()
+    {
+        using var admin = _factory.CreateAuthenticatedClient();
+        var user = await UserAsync(admin, "Nueva Técnica", "tecnica@example.com");
+        var created = await Json(await admin.PostAsJsonAsync($"/api/v1/hr/employees?personId={PersonOf(user)}", new
+        {
+            firstName = "Lucía", lastName = "Fernández", documentNumber = "30111233", cuil = "20301112336", hireDate = "2026-01-05T00:00:00Z"
+        }));
+        Assert.Equal(PersonOf(user), PersonOf(created));
+        var view = await Json(await admin.GetAsync($"/api/v1/people/{PersonOf(user)}"));
+        Assert.Equal("Lucía Fernández", view.GetProperty("displayName").GetString()); // ahora manda el legajo
+
+        using var again = await admin.PostAsJsonAsync($"/api/v1/hr/employees?personId={PersonOf(user)}", new
+        {
+            firstName = "Lucía", lastName = "Fernández", cuil = "20301112336", hireDate = "2026-01-05T00:00:00Z"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, again.StatusCode);
+        Assert.Contains("legajo vigente", await again.Content.ReadAsStringAsync());
+    }
 }

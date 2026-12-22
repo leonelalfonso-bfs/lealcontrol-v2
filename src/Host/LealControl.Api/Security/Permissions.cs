@@ -51,6 +51,7 @@ public static class PermissionRules
         ("/api/v1/purchases", "purchases"),
         ("/api/v1/hr", "hr"),
         // Personas (usuarios y empleados): las ve RRHH y también quien administra usuarios.
+        ("/api/v1/people/merge", "administration"),
         ("/api/v1/people", "hr"),
         ("/api/v1/fleet", "fleet"),
         ("/api/v1/metrology", "metrology"),
