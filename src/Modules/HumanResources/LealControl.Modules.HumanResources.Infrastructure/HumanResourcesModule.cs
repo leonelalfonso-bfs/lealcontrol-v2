@@ -775,6 +775,9 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
                     UPDATE hr.""DocumentTypes"" SET ""MonthlyDueDay"" = 20, ""WarnDays"" = 10, ""ValidityMonths"" = NULL WHERE ""Code"" = 'AportesAutonomo';
                 END IF;
             END $$;
+            -- La LiNTI se eliminó (Decreto 196/2025): alcanza la licencia nacional profesional. Las cargadas quedan como historial.
+            -- Al cambiarle el nombre corre una sola vez: si la empresa vuelve a activar el tipo, no se le pisa.
+            UPDATE hr.""DocumentTypes"" SET ""IsActive"" = false, ""Name"" = 'LINTI (eliminada en 2025)' WHERE ""Code"" = 'Linti' AND ""Name"" = 'LINTI';
             CREATE TABLE IF NOT EXISTS hr.""PositionRequirements"" (
                 ""Id"" uuid PRIMARY KEY,
                 ""TenantId"" uuid NOT NULL,

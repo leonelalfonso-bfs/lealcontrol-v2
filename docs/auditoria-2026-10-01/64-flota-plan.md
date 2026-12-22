@@ -70,7 +70,7 @@ Proceso nocturno por empresa. Manda el resumen de lo vencido y por vencer a los 
 - **Flota → Personas** (`FleetPeople.cs`): empleados de RRHH sumados a la flota. Se leen de `hr."Employees"`, sin duplicarlos. Tabla `fleet."Members"`, con los roles chofer, chofer de cargas, autoelevadorista y técnico.
 - **Credenciales** (`fleet."PersonCredentials"`): licencia (con categoría), LINTI, carnet de autoelevadorista, apto médico y otra.
   - Renovar y borrar funcionan igual que con los documentos de las unidades.
-  - **Obligatorias por rol:** chofer → licencia; chofer de cargas → licencia y LINTI; autoelevadorista → carnet.
+  - **Obligatorias por rol:** chofer → licencia; chofer de cargas → licencia (la LiNTI se eliminó con el Decreto 196/2025 y ya no se pide); autoelevadorista → carnet.
 - Los empleados no activos en RRHH no se controlan.
 - **Aviso nuevo:** `fleet.people-credentials` (`FleetPeopleNotices`).
 - **Pruebas:** `FleetPeopleApiTests`.

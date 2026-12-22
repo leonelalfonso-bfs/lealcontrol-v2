@@ -72,10 +72,11 @@ export function FleetHelpPage() {
           <Step title="En RRHH → Choferes, técnicos y licencias tocá “+ Agregar persona”, elegí el empleado y marcá sus roles.">
             Chofer, chofer de cargas, autoelevadorista y/o técnico.
           </Step>
-          <Step title="En su ficha está su legajo: tocá “📤 Subir” en lo que pide su rol (licencia con categoría, LINTI, carnet) y cargá el vencimiento." />
+          <Step title="En su ficha está su legajo: tocá “📤 Subir” en lo que pide su rol (licencia con categoría, carnet) y cargá el vencimiento." />
         </Steps>
         <Tip>
-          Según el rol se pide: chofer → licencia; chofer de cargas → licencia y LINTI; autoelevadorista → carnet.
+          Según el rol se pide: chofer → licencia; chofer de cargas → licencia nacional profesional (cargala como licencia, con su categoría); autoelevadorista → carnet.
+          La LINTI ya no se pide: se eliminó en 2025 y las que estén cargadas quedan en el legajo como historial.
           Sin ellas, o vencidas, la persona <strong>no se puede asignar</strong>.
         </Tip>
 
@@ -146,7 +147,7 @@ export function FleetHelpPage() {
 
       <ManualPart id="legajo" title="8 bis. Documentos escaneados">
         <Steps>
-          <Step title="En cada vencimiento de la unidad (VTV, seguro, cédula…) : “📎 Subir” el PDF o la foto. Los de las personas (licencia, LINTI, apto…) van en su legajo de RRHH.">
+          <Step title="En cada vencimiento de la unidad (VTV, seguro, cédula…) : “📎 Subir” el PDF o la foto. Los de las personas (licencia, apto…) van en su legajo de RRHH.">
             Se aceptan PDF, JPG o PNG de hasta 15 MB. “📎 Ver” lo abre; “Cambiar” lo reemplaza. Al renovar, el nuevo vencimiento lleva su propio archivo
             y el anterior queda en el historial.
           </Step>
@@ -157,7 +158,7 @@ export function FleetHelpPage() {
       <ManualPart id="problemas" title="9. Cuando el sistema no te deja">
         <Troubleshooting rows={[
           [<>“No se puede asignar: … <strong>vence el</strong> …” o “… vencida”</>, <>Renová el vencimiento de la unidad en su ficha, o la licencia en el legajo de la persona, o elegí otra. Una que vence antes del <strong>fin</strong> del trabajo también bloquea.</>],
-          [<>“… sin VTV / RTO cargada” (o seguro, RUTA, habilitación, licencia, LINTI, carnet)</>, <>Cargá ese vencimiento en la ficha de la unidad o la licencia en el legajo de la persona, con su fecha de vencimiento (sin fecha no cuenta).</>],
+          [<>“… sin VTV / RTO cargada” (o seguro, RUTA, habilitación, licencia, carnet)</>, <>Cargá ese vencimiento en la ficha de la unidad o la licencia en el legajo de la persona, con su fecha de vencimiento (sin fecha no cuenta).</>],
           [<>“… en taller” o “taller programado el …”</>, <>Terminá el trabajo de taller (si ya salió) o elegí otra unidad.</>],
           [<>“no está en RRHH → Choferes, técnicos y licencias” o la persona no aparece</>, <>Agregala en RRHH → Choferes, técnicos y licencias. Tiene que estar activa en RRHH.</>],
           [<>“Los kilómetros no pueden bajar”</>, <>Si fue un error de carga, marcá “Corrección de un error” y explicá el motivo.</>],

@@ -107,7 +107,6 @@ export function requiredDocuments(type: VehicleType): FleetDocType[] {
 
 const CREDENTIAL_TYPES: { value: CredentialType; label: string }[] = [
   { value: "DrivingLicense", label: "Licencia de conducir" },
-  { value: "Linti", label: "LINTI" },
   { value: "ForkliftOperator", label: "Carnet de autoelevadorista" },
   { value: "MedicalFitness", label: "Apto médico" },
   { value: "Other", label: "Otra" }

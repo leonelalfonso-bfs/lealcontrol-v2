@@ -67,6 +67,7 @@ public static class PlantAccessPacket
         foreach (var g in hrDocs.GroupBy(d => (d.EmployeeId, d.DocumentType, Single: d.DocumentType == "Otro" ? d.Id : Guid.Empty)))
         {
             var type = hrTypes.GetValueOrDefault(g.Key.DocumentType);
+            if (type is { IsActive: false }) continue; // La empresa dejó de pedirlo.
             var (current, _, exp) = HrDossier.Current(g, type, today);
             if (current is not { } d || (type?.Category ?? DocumentCategories.Normalize(d.Category)) == DocumentCategories.Leaving) continue;
             var hasFile = d.FileStorageKey is not null || !string.IsNullOrEmpty(d.FileUrl);

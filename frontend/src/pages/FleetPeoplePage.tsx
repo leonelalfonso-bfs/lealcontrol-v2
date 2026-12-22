@@ -58,7 +58,7 @@ export function FleetPeoplePage() {
         <div>
           <span className="eyebrow">RECURSOS HUMANOS</span>
           <h1>Choferes, técnicos y licencias</h1>
-          <p className="muted">Choferes, autoelevadoristas y técnicos de la empresa. Sus licencias, LINTI, carnets y aptos se cargan en el legajo de cada uno.</p>
+          <p className="muted">Choferes, autoelevadoristas y técnicos de la empresa. Sus licencias, carnets y aptos se cargan en el legajo de cada uno.</p>
         </div>
         <div className="toolbar">
           <button type="button" className="btn" onClick={() => void openAdd()}>+ Agregar persona</button>
@@ -84,7 +84,7 @@ export function FleetPeoplePage() {
               <div className="row" style={{ gap: 16, flexWrap: "wrap" }}>
                 {([
                   ["isDriver", "Chofer"],
-                  ["isCargoDriver", "Chofer de cargas (LINTI)"],
+                  ["isCargoDriver", "Chofer de cargas (licencia profesional)"],
                   ["isForkliftOperator", "Autoelevadorista"],
                   ["isTechnician", "Técnico"]
                 ] as const).map(([key, label]) => (

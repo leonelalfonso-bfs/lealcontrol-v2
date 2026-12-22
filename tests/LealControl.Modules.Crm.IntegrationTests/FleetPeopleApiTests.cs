@@ -31,7 +31,7 @@ public sealed class FleetPeopleApiTests : IAsyncLifetime
         }))).GetProperty("id").GetGuid();
 
     [Fact]
-    public async Task Cargo_driver_needs_license_and_linti_and_renewals_work_like_vehicle_documents()
+    public async Task Cargo_driver_needs_only_the_license_and_renewals_work_like_vehicle_documents()
     {
         using var client = _factory.CreateAuthenticatedClient();
         var juan = await EmployeeAsync(client, "Juan", "Gómez");
@@ -44,7 +44,7 @@ public sealed class FleetPeopleApiTests : IAsyncLifetime
             Assert.Equal(HttpStatusCode.BadRequest, noRole.StatusCode);
         var member = await Json(await client.PostAsJsonAsync("/api/v1/fleet/people", new { employeeId = juan, isCargoDriver = true }));
         Assert.True(member.GetProperty("isDriver").GetBoolean()); // chofer de cargas también es chofer
-        Assert.Equal(2, member.GetProperty("missingCount").GetInt32()); // licencia y LINTI
+        Assert.Equal(1, member.GetProperty("missingCount").GetInt32()); // la licencia; la LiNTI ya no existe
         using (var duplicate = await client.PostAsJsonAsync("/api/v1/fleet/people", new { employeeId = juan, isDriver = true }))
             Assert.Equal(HttpStatusCode.BadRequest, duplicate.StatusCode);
         Assert.Equal(1, (await Json(await client.GetAsync("/api/v1/fleet/people/available"))).GetArrayLength());
@@ -53,9 +53,9 @@ public sealed class FleetPeopleApiTests : IAsyncLifetime
         // Se cargan en el legajo; Flota las lee de ahí.
         var documents = $"/api/v1/hr/employees/{juan}/documents";
         await Json(await client.PostAsJsonAsync(documents, new { documentType = "LicenciaConducir", detail = "e1", number = "123", expiryDate = "2026-10-10" }));
-        await Json(await client.PostAsJsonAsync(documents, new { documentType = "Linti", expiryDate = "2026-09-30" }));
+        await Json(await client.PostAsJsonAsync(documents, new { documentType = "AptoMedico", expiryDate = "2026-09-30" }));
         // Uno sin fecha no tapa al vencido.
-        await Json(await client.PostAsJsonAsync(documents, new { documentType = "Linti" }));
+        await Json(await client.PostAsJsonAsync(documents, new { documentType = "AptoMedico" }));
         var license = (await Json(await client.GetAsync(documents))).EnumerateArray().Single(d => d.GetProperty("documentType").GetString() == "LicenciaConducir");
         Assert.Equal("E1", license.GetProperty("detail").GetString());
         Assert.Equal("PorVencer", license.GetProperty("state").GetString());
@@ -79,14 +79,13 @@ public sealed class FleetPeopleApiTests : IAsyncLifetime
         var groups = (await Json(await client.GetAsync("/api/v1/notices/mine"))).GetProperty("groups").EnumerateArray().ToList();
         var people = groups.Single(g => g.GetProperty("code").GetString() == "hr.documents-expiring");
         Assert.Contains(people.GetProperty("items").EnumerateArray(), i => i.GetProperty("title").GetString() == "Ruiz, Ana — Carnet de autoelevadorista");
-        Assert.Contains(people.GetProperty("items").EnumerateArray(), i => i.GetProperty("title").GetString() == "Gómez, Juan — LINTI");
+        Assert.Contains(people.GetProperty("items").EnumerateArray(), i => i.GetProperty("title").GetString() == "Gómez, Juan — Apto médico");
 
         // Lo que pide el rol no se exime: se quita el rol y deja de pedirse.
-        using (var exempt = await client.PostAsJsonAsync($"/api/v1/hr/employees/{juan}/requirement-overrides", new { code = "Linti", mode = "Eximir", reason = "No hace cargas" }))
+        using (var exempt = await client.PostAsJsonAsync($"/api/v1/hr/employees/{juan}/requirement-overrides", new { code = "LicenciaConducir", mode = "Eximir", reason = "No hace cargas" }))
             Assert.Equal(HttpStatusCode.BadRequest, exempt.StatusCode);
         using (var role = await client.PutAsJsonAsync($"/api/v1/fleet/people/{id}", new { employeeId = juan, isDriver = true }))
             Assert.Equal(HttpStatusCode.NoContent, role.StatusCode);
-        Assert.Null(await StateAsync(client, juan, "Linti"));
         Assert.Equal("PorVencer", await StateAsync(client, juan, "LicenciaConducir"));
     }
 
@@ -154,6 +153,50 @@ public sealed class FleetPeopleApiTests : IAsyncLifetime
         Assert.Equal(2, (await Json(await client.GetAsync(documents))).GetArrayLength());
         await using var count = new NpgsqlCommand("""SELECT count(*) FROM fleet."PersonCredentials" WHERE "MovedToHrAtUtc" IS NOT NULL""", db);
         Assert.Equal(4L, await count.ExecuteScalarAsync());
+    }
+
+    [Fact]
+    public async Task An_old_linti_no_longer_blocks_or_warns_and_stays_as_history()
+    {
+        using var client = _factory.CreateAuthenticatedClient();
+        var juan = await EmployeeAsync(client, "Juan", "Gómez");
+        await Json(await client.PostAsJsonAsync("/api/v1/fleet/people", new { employeeId = juan, isCargoDriver = true }));
+        await using var db = new NpgsqlConnection(_factory.DatabaseConnectionString);
+        await db.OpenAsync();
+        async Task StartUpAsync()
+        {
+            SchemaInitializationGate.ForgetDatabase(db.Database);
+            using var scope = _factory.Services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<HumanResourcesDbContext>().EnsureHumanResourcesTablesAsync();
+        }
+        async Task Run(string sql)
+        {
+            await using var cmd = new NpgsqlCommand(sql, db);
+            await cmd.ExecuteNonQueryAsync();
+        }
+        // El catálogo de una empresa que ya lo pedía, con una LiNTI vencida cargada.
+        await Json(await client.GetAsync($"/api/v1/hr/employees/{juan}/dossier"));
+        await Run($"""
+            INSERT INTO hr."DocumentTypes" ("Id", "TenantId", "Code", "Name", "Category", "Expires", "WarnDays", "RequiresFile", "RequiredForAll", "AppliesTo", "IsActive", "SortOrder")
+            VALUES (gen_random_uuid(), '{CrmWebApplicationFactory.DemoTenantId}', 'Linti', 'LINTI', 'Periodico', true, 30, true, false, 'Todos', true, 150);
+            """);
+        var documents = $"/api/v1/hr/employees/{juan}/documents";
+        await Json(await client.PostAsJsonAsync(documents, new { documentType = "Linti", expiryDate = "2026-09-30" }));
+        await Json(await client.PostAsJsonAsync(documents, new { documentType = "LicenciaConducir", detail = "E1", expiryDate = "2031-10-10" }));
+        await StartUpAsync();
+
+        Assert.Null(await StateAsync(client, juan, "Linti"));
+        var panel = await Json(await client.GetAsync("/api/v1/fleet/people/expirations"));
+        Assert.Equal(0, panel.GetProperty("expired").GetInt32());
+        Assert.Equal(0, panel.GetProperty("missing").GetInt32());
+        Assert.DoesNotContain("LINTI", await (await client.GetAsync("/api/v1/notices/mine")).Content.ReadAsStringAsync());
+        Assert.Contains((await Json(await client.GetAsync(documents))).EnumerateArray(), d => d.GetProperty("documentType").GetString() == "Linti");
+
+        // Si la empresa vuelve a activar el tipo, el próximo arranque no se lo apaga.
+        await Run("""UPDATE hr."DocumentTypes" SET "IsActive" = true WHERE "Code" = 'Linti';""");
+        await StartUpAsync();
+        await using var active = new NpgsqlCommand("""SELECT "IsActive" FROM hr."DocumentTypes" WHERE "Code" = 'Linti'""", db);
+        Assert.Equal(true, await active.ExecuteScalarAsync());
     }
 }
 

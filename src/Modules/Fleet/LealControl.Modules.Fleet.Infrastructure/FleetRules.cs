@@ -35,7 +35,6 @@ public static partial class FleetRules
     {
         var list = new List<CredentialType>();
         if (member.IsDriver || member.IsCargoDriver) list.Add(CredentialType.DrivingLicense);
-        if (member.IsCargoDriver) list.Add(CredentialType.Linti);
         if (member.IsForkliftOperator) list.Add(CredentialType.ForkliftOperator);
         return list;
     }
@@ -43,7 +42,6 @@ public static partial class FleetRules
     public static string CredentialLabel(CredentialType type) => type switch
     {
         CredentialType.DrivingLicense => "Licencia de conducir",
-        CredentialType.Linti => "LINTI",
         CredentialType.ForkliftOperator => "Carnet de autoelevadorista",
         CredentialType.MedicalFitness => "Apto médico",
         _ => "Otra"
