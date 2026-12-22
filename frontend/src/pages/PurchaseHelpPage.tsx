@@ -127,6 +127,12 @@ export function PurchaseHelpPage() {
             pregunta si anularla también (si esa orden paga otras facturas, avisa que quedan impagas). Si preferís, anulá
             primero la orden desde Finanzas.
           </Step>
+          <Step title="Una factura anulada no se borra: desaparece de todos lados y queda en “Ver anuladas”.">
+            Al anular hay que escribir el motivo. La factura deja de figurar en el listado, los pendientes de pago, la cuenta
+            corriente, el flujo de fondos y el Libro IVA. En <strong>Facturas de Compra → Ver anuladas</strong> se consulta
+            cuándo se anuló, quién y por qué; no se puede modificar ni pagar. Si estaba mal cargada, cargala de nuevo con el
+            mismo número.
+          </Step>
         </Steps>
       </ManualPart>
 
@@ -176,6 +182,7 @@ export function PurchaseHelpPage() {
           [<>“Esa recepción ya está vinculada a otra factura” / “La factura ya tiene una recepción vinculada”</>, <>Cada recepción va con una sola factura: revisá cuál corresponde.</>],
           [<>“La orden de compra vinculada se encuentra anulada”</>, <>Usá otra orden o cargá la factura sin vincular.</>],
           [<>“La factura está en la orden de pago …: anulá primero la orden…”</>, <>Anulá la orden de pago desde Finanzas, o confirmá anularla junto con la factura.</>],
+          [<>“La factura … está anulada: no se puede pagar”</>, <>Alguien la anuló: mirá el motivo en Facturas de Compra → Ver anuladas.</>],
           [<>“Indicá el punto de venta y el número de factura…”</>, <>Copiá punto de venta y número tal cual del comprobante del proveedor.</>]
         ]} />
       </ManualPart>

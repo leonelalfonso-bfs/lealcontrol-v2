@@ -7,6 +7,7 @@ import { SearchField } from "../components/ui/SearchField";
 import { ProductsToReviewNotice } from "../components/purchases/ProductsToReviewNotice";
 import { matchesSearch, parseSearch } from "../lib/search";
 import { ordersOf, paidOf } from "../lib/purchasePayments";
+import { CancelledPurchaseInvoices } from "../components/purchases/CancelledPurchaseInvoices";
 import { InvoiceCategoriesModal } from "../components/purchases/InvoiceCategoriesModal";
 
 const money = (n: number, c = "ARS") =>
@@ -23,7 +24,7 @@ export function PurchaseInvoicesPage() {
   // Filters
   const [searchTerm, setSearchTerm] = useState<string>("");
   const [selectedType, setSelectedType] = useState<string>("All");
-  const [selectedStatus, setSelectedStatus] = useState<string>("All");
+  const [showCancelled, setShowCancelled] = useState(false);
   const [paymentFilter, setPaymentFilter] = useState<string>("All");
   const [arcaChecks, setArcaChecks] = useState<Record<string, PurchaseArcaCheck>>({});
   const [arcaBusy, setArcaBusy] = useState<string | null>(null);
@@ -128,24 +129,21 @@ export function PurchaseInvoicesPage() {
       const matchSearch = matchesSearch(tokens, inv.formattedNumber, inv.supplierName, inv.supplierDocument);
 
       const matchType = selectedType === "All" || inv.invoiceType === selectedType;
-      const matchStatus = selectedStatus === "All" || inv.status === selectedStatus;
       const matchPayment = paymentFilter === "All" || inv.paymentState === paymentFilter;
 
-      return matchSearch && matchType && matchStatus && matchPayment;
+      return matchSearch && matchType && matchPayment;
     });
-  }, [enrichedInvoices, searchTerm, selectedType, selectedStatus, paymentFilter]);
+  }, [enrichedInvoices, searchTerm, selectedType, paymentFilter]);
 
-  // Totals calculations — excluir anuladas del volumen
-  const activeInvoices = invoices.filter((i) => i.status !== "Cancelled");
-  const totalArs = activeInvoices.filter((i) => i.currency === "ARS").reduce((acc, curr) => acc + curr.total, 0);
-  const totalUsd = activeInvoices.filter((i) => i.currency === "USD").reduce((acc, curr) => acc + curr.total, 0);
+  const totalArs = invoices.filter((i) => i.currency === "ARS").reduce((acc, curr) => acc + curr.total, 0);
+  const totalUsd = invoices.filter((i) => i.currency === "USD").reduce((acc, curr) => acc + curr.total, 0);
   
   const pendingArs = enrichedInvoices
-    .filter((i) => i.currency === "ARS" && !i.isPaid && i.status !== "Cancelled")
+    .filter((i) => i.currency === "ARS" && !i.isPaid)
     .reduce((s, i) => s + i.saldoPendiente, 0);
 
   const pendingUsd = enrichedInvoices
-    .filter((i) => i.currency === "USD" && !i.isPaid && i.status !== "Cancelled")
+    .filter((i) => i.currency === "USD" && !i.isPaid)
     .reduce((s, i) => s + i.saldoPendiente, 0);
 
   return (
@@ -163,6 +161,10 @@ export function PurchaseInvoicesPage() {
           <button type="button" className="btn btn-outline" disabled={arcaBusy !== null} onClick={() => void checkPending()}
             title="Confirma en ARCA que cada factura del mes pasado y de este mes existe con ese CAE, número, fecha y total">
             {arcaBusy === "all" ? "Constatando…" : "🔎 Constatar en ARCA"}
+          </button>
+          <button type="button" className="btn btn-outline" onClick={() => setShowCancelled(true)}
+            title="Facturas anuladas: quién, cuándo y por qué">
+            🗂 Ver anuladas
           </button>
           <Link to="/compras/facturas/nueva" className="btn btn-primary">
             ＋ Cargar Factura Manual
@@ -295,7 +297,7 @@ export function PurchaseInvoicesPage() {
                   const isReceived = !!inv.purchaseReceptionId;
                   const linkedRecIds = new Set(
                     invoices
-                      .filter((i) => i.status !== "Cancelled" && i.purchaseReceptionId)
+                      .filter((i) => i.purchaseReceptionId)
                       .map((i) => i.purchaseReceptionId as string)
                   );
                   const openRecsForSupplier = receptions.filter(
@@ -352,7 +354,7 @@ export function PurchaseInvoicesPage() {
                         ) : (
                           <span className="muted">—</span>
                         )}
-                        {inv.status !== "Cancelled" && (() => {
+                        {(() => {
                           const check = arcaChecks[inv.id];
                           const label = check?.outcome === "Approved" ? { text: "✓ Constatada en ARCA", color: "var(--lc-ok)" }
                             : check?.outcome === "Rejected" ? { text: "✗ ARCA no la reconoce", color: "var(--lc-danger)" }
@@ -424,9 +426,7 @@ export function PurchaseInvoicesPage() {
 
                       {/* Stock Status */}
                       <td className="t-center">
-                        {inv.status === "Cancelled" ? (
-                          <span className="muted t-small">—</span>
-                        ) : isReceived ? (
+                        {isReceived ? (
                           <span
                             className="badge ok t-small t-ok t-strong"
                             title="La mercadería ya fue ingresada a stock mediante remito"
@@ -489,7 +489,7 @@ export function PurchaseInvoicesPage() {
                       {/* Actions */}
                       <td className="t-center">
                         <div style={{ display: "flex", gap: 6, justifyContent: "center", flexWrap: "wrap" }}>
-                          {inv.status !== "Cancelled" && !inv.isPaid && (
+                          {!inv.isPaid && (
                             <Link
                               to={`/finanzas/pagos/nueva?supplierId=${inv.supplierId}`}
                               className="btn compact"
@@ -505,30 +505,28 @@ export function PurchaseInvoicesPage() {
                           >
                             👁️ Ver
                           </Link>
-                          {inv.status !== "Cancelled" && (
-                            <button
-                              type="button"
-                              className="btn btn-outline compact"
-                              title="Libro IVA Compras y asiento: a qué mes se imputa"
-                              onClick={() => {
-                                const current = (inv.imputationPeriod ?? inv.issueDate).slice(0, 7);
-                                const value = window.prompt("Período de imputación (AAAA-MM):", current);
-                                if (!value || value === current) return;
-                                if (!/^\d{4}-\d{2}$/.test(value.trim())) return setError("Escribí el período como AAAA-MM, por ejemplo 2026-11.");
-                                void (async () => {
-                                  try {
-                                    await api.setPurchaseImputationPeriod(inv.id, `${value.trim()}-01T00:00:00Z`);
-                                    await loadData();
-                                  } catch (err: any) {
-                                    setError(err.message || "No se pudo cambiar el período.");
-                                  }
-                                })();
-                              }}
-                            >
-                              📅 Período
-                            </button>
-                          )}
-                          {inv.status !== "Cancelled" && inv.invoiceType !== "X" && (
+                          <button
+                            type="button"
+                            className="btn btn-outline compact"
+                            title="Libro IVA Compras y asiento: a qué mes se imputa"
+                            onClick={() => {
+                              const current = (inv.imputationPeriod ?? inv.issueDate).slice(0, 7);
+                              const value = window.prompt("Período de imputación (AAAA-MM):", current);
+                              if (!value || value === current) return;
+                              if (!/^\d{4}-\d{2}$/.test(value.trim())) return setError("Escribí el período como AAAA-MM, por ejemplo 2026-11.");
+                              void (async () => {
+                                try {
+                                  await api.setPurchaseImputationPeriod(inv.id, `${value.trim()}-01T00:00:00Z`);
+                                  await loadData();
+                                } catch (err: any) {
+                                  setError(err.message || "No se pudo cambiar el período.");
+                                }
+                              })();
+                            }}
+                          >
+                            📅 Período
+                          </button>
+                          {inv.invoiceType !== "X" && (
                             <button
                               type="button"
                               className="btn btn-outline compact"
@@ -538,39 +536,33 @@ export function PurchaseInvoicesPage() {
                               🏷 Rubro{inv.items.length > 0 && inv.items.every((i) => i.expenseCategoryId) ? " ✓" : ""}
                             </button>
                           )}
-                          {inv.status !== "Cancelled" && (
-                            <button
-                              type="button"
-                              className="btn btn-outline compact danger"
-                              title="Anular factura (deja de impactar cuenta corriente)"
-                              onClick={() => {
-                                const reason = window.prompt(`¿Anular factura ${inv.formattedNumber}? Motivo (opcional):`, "") ?? undefined;
-                                if (reason === undefined) return;
-                                void (async () => {
-                                  try {
-                                    // La orden de pago manda: si la factura ya está pagada, se ofrece anular también la orden.
-                                    const orders = await api.purchaseInvoicePaymentOrders(inv.id);
-                                    if (orders.length > 0) {
-                                      const detail = orders.map((o) => `• ${o.number} (${money(o.amount)})${o.otherInvoices > 0
-                                        ? ` — también paga ${o.otherInvoices} factura${o.otherInvoices > 1 ? "s" : ""} más, que quedan impagas` : ""}`).join("\n");
-                                      if (!window.confirm(`La factura ${inv.formattedNumber} está en una orden de pago:\n${detail}\n\n¿Anular también la orden de pago? (Si no, primero anulala desde Finanzas.)`)) return;
-                                    }
-                                    await api.cancelPurchaseInvoice(inv.id, reason || undefined, orders.length > 0);
-                                    await loadData();
-                                  } catch (err: any) {
-                                    setError(err.message || "No se pudo anular la factura.");
+                          <button
+                            type="button"
+                            className="btn btn-outline compact danger"
+                            title="Anular factura: sale de todos lados y queda en “Ver anuladas” con el motivo"
+                            onClick={() => {
+                              const reason = window.prompt(`¿Anular factura ${inv.formattedNumber}? Escribí el motivo (queda registrado con tu nombre):`, "")?.trim();
+                              if (reason === undefined) return;
+                              if (!reason) return setError("Para anular la factura hay que escribir el motivo.");
+                              void (async () => {
+                                try {
+                                  // La orden de pago manda: si la factura ya está pagada, se ofrece anular también la orden.
+                                  const orders = await api.purchaseInvoicePaymentOrders(inv.id);
+                                  if (orders.length > 0) {
+                                    const detail = orders.map((o) => `• ${o.number} (${money(o.amount)})${o.otherInvoices > 0
+                                      ? ` — también paga ${o.otherInvoices} factura${o.otherInvoices > 1 ? "s" : ""} más, que quedan impagas` : ""}`).join("\n");
+                                    if (!window.confirm(`La factura ${inv.formattedNumber} está en una orden de pago:\n${detail}\n\n¿Anular también la orden de pago? (Si no, primero anulala desde Finanzas.)`)) return;
                                   }
-                                })();
-                              }}
-                            >
-                              Anular
-                            </button>
-                          )}
-                          {inv.status === "Cancelled" && (
-                            <span className="badge off t-small t-danger">
-                              Anulada
-                            </span>
-                          )}
+                                  await api.cancelPurchaseInvoice(inv.id, reason, orders.length > 0);
+                                  await loadData();
+                                } catch (err: any) {
+                                  setError(err.message || "No se pudo anular la factura.");
+                                }
+                              })();
+                            }}
+                          >
+                            Anular
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -582,6 +574,7 @@ export function PurchaseInvoicesPage() {
         )}
       </div>
 
+      <CancelledPurchaseInvoices open={showCancelled} onClose={() => setShowCancelled(false)} />
       <InvoiceCategoriesModal invoice={categorizing} onClose={() => setCategorizing(null)} onSaved={() => void loadData()} />
     </div>
   );

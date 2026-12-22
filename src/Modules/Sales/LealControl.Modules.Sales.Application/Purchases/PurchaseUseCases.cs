@@ -116,7 +116,10 @@ public sealed record PurchaseInvoiceDto(
     decimal GananciasPerception = 0,
     decimal MunicipalTaxes = 0,
     /// <summary>Tiene al menos un renglón con un producto que lleva stock: espera una recepción (remito).</summary>
-    bool RequiresReception = false);
+    bool RequiresReception = false,
+    DateTime? CancelledAtUtc = null,
+    string? CancelledBy = null,
+    string? CancellationReason = null);
 
 public sealed record PurchaseArcaVoucherDto(
     Guid Id,
@@ -251,6 +254,7 @@ public sealed record CreatePurchaseInvoiceCommand(
     decimal GananciasPerception = 0,
     decimal MunicipalTaxes = 0) : IRequest<Result<PurchaseInvoiceDto>>;
 
+/// <param name="Status">Vacío: las vigentes. Las anuladas solo salen pidiendo "Cancelled".</param>
 public sealed record ListPurchaseInvoicesQuery(
     string? Search = null,
     string? Status = null) : IRequest<Result<IReadOnlyList<PurchaseInvoiceDto>>>;
@@ -262,6 +266,7 @@ public sealed record GetPurchaseInvoiceQuery(
 public sealed record CancelPurchaseInvoiceCommand(
     Guid Id,
     string? Reason,
+    string CancelledBy,
     bool VoidPaymentOrders = false) : IRequest<Result<PurchaseInvoiceDto>>;
 
 public sealed record LinkPurchaseInvoiceReceptionCommand(

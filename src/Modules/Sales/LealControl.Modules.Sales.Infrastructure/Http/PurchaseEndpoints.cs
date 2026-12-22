@@ -139,6 +139,7 @@ public static class PurchaseEndpoints
         {
             var invoice = await db.Set<PurchaseInvoice>().Include(x => x.Items).FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenant.TenantId, ct);
             if (invoice is null) return Results.NotFound(new { detail = "Factura de compra no encontrada." });
+            if (invoice.Status == "Cancelled") return Results.BadRequest(new { detail = "La factura está anulada." });
             var requested = body.Lines.Where(l => l.ExpenseCategoryId is not null).Select(l => l.ExpenseCategoryId!.Value).Distinct().ToList();
             var known = await db.Set<ExpenseCategory>().CountAsync(c => c.TenantId == tenant.TenantId && requested.Contains(c.Id), ct);
             if (known != requested.Count) return Results.BadRequest(new { detail = "Alguno de los rubros no existe." });
@@ -198,9 +199,10 @@ public static class PurchaseEndpoints
                 : result.ToHttp();
         });
 
-        purchases.MapPost("/invoices/{id:guid}/cancel", async (Guid id, CancelPurchaseBody? body, ISender sender, CancellationToken ct) =>
+        purchases.MapPost("/invoices/{id:guid}/cancel", async (Guid id, CancelPurchaseBody? body, HttpContext http, ISender sender, CancellationToken ct) =>
         {
-            var result = await sender.Send(new CancelPurchaseInvoiceCommand(id, body?.Reason, body?.VoidPaymentOrders ?? false), ct);
+            var user = http.User.FindFirst("name")?.Value ?? http.User.FindFirst("email")?.Value ?? "Usuario";
+            var result = await sender.Send(new CancelPurchaseInvoiceCommand(id, body?.Reason, user, body?.VoidPaymentOrders ?? false), ct);
             return result.ToHttp();
         }).RequireAuthorization("RequirePurchases");
 

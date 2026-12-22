@@ -137,7 +137,7 @@ export function PurchaseInvoicePrintPage() {
         </button>
 
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-          {hasStockItems && !isReceived && (
+          {hasStockItems && !isReceived && invoice.status !== "Cancelled" && (
             <Link
               to={`/compras/recepciones/nueva?invoice_id=${invoice.id}`}
               style={{
@@ -233,6 +233,13 @@ export function PurchaseInvoicePrintPage() {
           boxSizing: "border-box"
         }}
       >
+        {invoice.status === "Cancelled" && (
+          <div style={{ border: "2px solid #dc2626", color: "#dc2626", borderRadius: "6px", padding: "8px 12px", marginBottom: "12px" }}>
+            <strong style={{ fontSize: "14px" }}>ANULADA</strong>
+            {invoice.cancelledAtUtc && ` el ${new Date(invoice.cancelledAtUtc).toLocaleString("es-AR")} por ${invoice.cancelledBy}`}
+            {invoice.cancellationReason && ` · Motivo: ${invoice.cancellationReason}`}
+          </div>
+        )}
         {/* Header Voucher Box */}
         <div style={{ border: "2px solid #0f172a", borderRadius: "6px", position: "relative", marginBottom: "12px" }}>
           {/* Central Letter Box */}

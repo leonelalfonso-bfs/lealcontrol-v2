@@ -262,17 +262,20 @@ public sealed class PurchaseInvoice : Entity<Guid>
         if (IsValidCae(cae) && !IsValidCae(Cae)) Cae = cae;
     }
 
-    public void Cancel(string? reason = null)
+    /// <summary>Rastro de la anulación: la factura no se borra. Vacíos en las anuladas antes de que se registrara.</summary>
+    public DateTime? CancelledAtUtc { get; private set; }
+    public string? CancelledBy { get; private set; }
+    public string? CancellationReason { get; private set; }
+
+    public void Cancel(string reason, string cancelledBy)
     {
         if (string.Equals(Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
             return;
 
         Status = "Cancelled";
-        if (!string.IsNullOrWhiteSpace(reason))
-        {
-            var tag = $"Anulada: {reason.Trim()}";
-            Notes = string.IsNullOrWhiteSpace(Notes) ? tag : $"{Notes}\n{tag}";
-        }
+        CancelledAtUtc = DateTime.UtcNow;
+        CancelledBy = cancelledBy;
+        CancellationReason = reason.Trim();
     }
 
     public void RecalculateTotals()

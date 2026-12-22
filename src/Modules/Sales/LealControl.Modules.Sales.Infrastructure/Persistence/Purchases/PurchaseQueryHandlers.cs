@@ -652,6 +652,11 @@ public sealed class PurchaseQueryHandlers :
         {
             query = query.Where(i => i.Status == request.Status);
         }
+        else
+        {
+            // Una anulada no se debe, no se paga ni se recibe: ninguna pantalla la ve salvo que la pida.
+            query = query.Where(i => i.Status != "Cancelled");
+        }
 
         var list = await query.OrderByDescending(i => i.CreatedAtUtc).ToListAsync(cancellationToken);
 
@@ -855,6 +860,8 @@ public sealed class PurchaseQueryHandlers :
             return Result<PurchaseInvoiceDto>.Failure(Error.NotFound("Purchases.Invoice.NotFound", $"Factura {request.Id} no encontrada."));
         if (string.Equals(inv.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
             return Result<PurchaseInvoiceDto>.Failure(Error.Validation("Purchases.Invoice.AlreadyCancelled", "La factura ya está anulada."));
+        if (string.IsNullOrWhiteSpace(request.Reason))
+            return Result<PurchaseInvoiceDto>.Failure(Error.Validation("Purchases.Invoice.CancellationReason", "Escribí el motivo de la anulación: queda registrado junto con quién la anuló."));
 
         // La orden de pago manda: una factura pagada no se anula sola. Se anula primero la orden, o las dos juntas.
         var orders = _payments is null ? [] : await _payments.ActiveOrdersAsync(tenantId.Value, inv.Id, cancellationToken);
@@ -864,12 +871,12 @@ public sealed class PurchaseQueryHandlers :
             if (!request.VoidPaymentOrders)
                 return Result<PurchaseInvoiceDto>.Failure(Error.Conflict("Purchases.Invoice.Conflict.PaymentOrders",
                     $"La factura está en la orden de pago {numbers}: anulá primero la orden, o confirmá anularla junto con la factura."));
-            var reason = $"Anulación de la factura {inv.FormattedNumber}" + (string.IsNullOrWhiteSpace(request.Reason) ? "" : $": {request.Reason.Trim()}");
+            var reason = $"Anulación de la factura {inv.FormattedNumber}: {request.Reason.Trim()}";
             if (await _payments!.VoidOrdersAsync(tenantId.Value, orders.Select(o => o.Id).ToList(), reason, cancellationToken) is { } failure)
                 return Result<PurchaseInvoiceDto>.Failure(Error.Conflict("Purchases.Invoice.Conflict.PaymentOrders", failure));
         }
 
-        inv.Cancel(request.Reason);
+        inv.Cancel(request.Reason, request.CancelledBy);
         // Si vino de Mis Comprobantes ARCA, el comprobante vuelve a quedar pendiente de cargar.
         foreach (var voucher in await _dbContext.Set<PurchaseArcaVoucher>()
                      .Where(v => v.TenantId == tenantId && v.PurchaseInvoiceId == inv.Id).ToListAsync(cancellationToken))
@@ -1380,7 +1387,10 @@ public sealed class PurchaseQueryHandlers :
             i.InternalTaxes,
             i.GananciasPerception,
             i.MunicipalTaxes,
-            i.Items.Any(it => it.ProductId is { } p && stockProducts.Contains(p)));
+            i.Items.Any(it => it.ProductId is { } p && stockProducts.Contains(p)),
+            i.CancelledAtUtc,
+            i.CancelledBy,
+            i.CancellationReason);
 
     // Purchase Requests Handlers
     public async Task<Result<IReadOnlyList<PurchaseRequestDto>>> Handle(ListPurchaseRequestsQuery request, CancellationToken cancellationToken)

@@ -1207,6 +1207,10 @@ export type PurchaseInvoice = {
   internalTaxes?: number;
   gananciasPerception?: number;
   municipalTaxes?: number;
+  /** Rastro de la anulación (vacíos en las anuladas antes de registrarlo). */
+  cancelledAtUtc?: string | null;
+  cancelledBy?: string | null;
+  cancellationReason?: string | null;
   createdAtUtc: string;
   items: PurchaseInvoiceItem[];
 };
