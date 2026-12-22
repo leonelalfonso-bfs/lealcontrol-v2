@@ -43,4 +43,40 @@ public sealed class PurchaseInvoiceReentryApiTests : IAsyncLifetime
         using var again = await client.PostAsJsonAsync("/api/v1/purchases/invoices", Invoice(supplier, "2026-10-01"));
         Assert.True(again.StatusCode == HttpStatusCode.Created, await again.Content.ReadAsStringAsync());
     }
+
+    [Fact]
+    public async Task Cancelled_invoice_leaves_every_list_but_keeps_its_trail_and_cannot_be_paid()
+    {
+        using var client = _factory.CreateAuthenticatedClient();
+        using var created = await client.PostAsJsonAsync("/api/v1/purchases/invoices", Invoice(Guid.NewGuid(), "2026-09-01"));
+        var invoice = await created.Content.ReadFromJsonAsync<JsonElement>();
+        var id = invoice.GetProperty("id").GetGuid();
+        var total = invoice.GetProperty("total").GetDecimal();
+
+        // Sin motivo no se anula.
+        using (var noReason = await client.PostAsJsonAsync($"/api/v1/purchases/invoices/{id}/cancel", new { reason = " " }))
+            Assert.Equal(HttpStatusCode.BadRequest, noReason.StatusCode);
+        using (var cancel = await client.PostAsJsonAsync($"/api/v1/purchases/invoices/{id}/cancel", new { reason = "Duplicada" }))
+            Assert.True(cancel.IsSuccessStatusCode, await cancel.Content.ReadAsStringAsync());
+
+        Assert.Empty((await client.GetFromJsonAsync<JsonElement>("/api/v1/purchases/invoices")).EnumerateArray());
+        var trail = Assert.Single((await client.GetFromJsonAsync<JsonElement>("/api/v1/purchases/invoices?status=Cancelled")).EnumerateArray());
+        Assert.Equal(id, trail.GetProperty("id").GetGuid());
+        Assert.Equal("Duplicada", trail.GetProperty("cancellationReason").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(trail.GetProperty("cancelledBy").GetString()));
+        Assert.NotEqual(JsonValueKind.Null, trail.GetProperty("cancelledAtUtc").ValueKind);
+
+        var cash = (await (await client.PostAsJsonAsync("/api/v1/finance/accounts", new
+        {
+            name = "Caja", currency = "ARS", type = "Cash", openingBalance = 10000000m, bookingMode = "Manual"
+        })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        using var payment = await client.PostAsJsonAsync("/api/v1/finance/payments", new
+        {
+            supplierName = "Proveedor", supplierTaxId = "30111222333", paymentDateUtc = DateTime.UtcNow, currency = "ARS", amount = total,
+            lines = new[] { new { method = "Cash", amount = total, currency = "ARS", accountId = cash } },
+            imputations = new[] { new { purchaseInvoiceId = id, invoiceNumber = "0005-00001234", invoiceTotal = total, amountImputed = total } }
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, payment.StatusCode);
+        Assert.Contains("anulada", await payment.Content.ReadAsStringAsync());
+    }
 }

@@ -48,6 +48,20 @@ internal sealed class CreatePaymentOrderCommandHandler
         var advanceAmount = snapshot.AdvanceAmount;
         var supplierName = snapshot.SupplierName;
 
+        // Una factura anulada no se paga (por ejemplo, desde una pantalla que quedó abierta antes de anularla).
+        var invoiceIds = imputations.Select(i => i.PurchaseInvoiceId).Distinct().ToArray();
+        if (invoiceIds.Length > 0 && _db.Database.IsRelational()
+            && await _db.Database.SqlQuery<bool>($"""SELECT to_regclass('purchases.purchase_invoices') IS NOT NULL AS "Value" """).SingleAsync(ct))
+        {
+            var cancelled = await _db.Database.SqlQuery<string>($"""
+                SELECT "FormattedNumber" AS "Value" FROM purchases.purchase_invoices
+                WHERE "TenantId" = {tenantId} AND "Id" = ANY({invoiceIds}) AND "Status" = 'Cancelled'
+                """).ToListAsync(ct);
+            if (cancelled.Count > 0)
+                return Result.Failure<CreatedPaymentOrderDto>(Error.Validation("PaymentOrder.CancelledInvoice",
+                    $"La factura {string.Join(", ", cancelled)} está anulada: no se puede pagar."));
+        }
+
         var orderId = Guid.NewGuid();
 
         // Retención de Ganancias (RG 830): el servidor la vuelve a calcular y el renglón de retención tiene que coincidir.

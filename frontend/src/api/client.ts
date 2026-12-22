@@ -1027,6 +1027,7 @@ export const api = {
     }),
 
   // Purchase Invoices Methods
+  /** Las vigentes; las anuladas solo con status "Cancelled". */
   listPurchaseInvoices: (search = "", status = "") => {
     const params = new URLSearchParams();
     if (search) params.append("search", search);
@@ -1055,10 +1056,10 @@ export const api = {
     request<import("./types").PurchaseInvoice>("/api/v1/purchases/invoices", { method: "POST", body: JSON.stringify(body) }),
   purchaseInvoicePaymentOrders: (id: string) =>
     request<import("./types").PurchasePaymentOrderRef[]>(`/api/v1/purchases/invoices/${id}/payment-orders`),
-  cancelPurchaseInvoice: (id: string, reason?: string, voidPaymentOrders = false) =>
+  cancelPurchaseInvoice: (id: string, reason: string, voidPaymentOrders = false) =>
     request<import("./types").PurchaseInvoice>(`/api/v1/purchases/invoices/${id}/cancel`, {
       method: "POST",
-      body: JSON.stringify({ reason: reason || null, voidPaymentOrders })
+      body: JSON.stringify({ reason, voidPaymentOrders })
     }),
   linkPurchaseInvoiceReception: (invoiceId: string, receptionId: string) =>
     request<import("./types").PurchaseInvoice>(`/api/v1/purchases/invoices/${invoiceId}/link-reception`, {
