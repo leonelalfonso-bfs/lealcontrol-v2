@@ -251,7 +251,7 @@ export function FleetServiceOrderPage() {
 
         <div className="row" style={{ gap: 14, flexWrap: "wrap", alignItems: "stretch" }}>
           {resourceList("Técnicos y choferes", availability?.people ?? (extra("employeeIds").length ? extra("employeeIds").map((r) => ({ ...r, blockers: [], warnings: [] })) : undefined), "employeeIds",
-            <>No hay personas en la flota. Sumalas en <Link to="/flota/personas">Flota → Personas</Link>.</>)}
+            <>No hay personas en la flota. Sumalas en <Link to="/rrhh/choferes-tecnicos">RRHH → Choferes, técnicos y licencias</Link>.</>)}
           {resourceList("Unidades", availability?.vehicles ?? (extra("vehicleIds").length ? extra("vehicleIds").map((r) => ({ ...r, blockers: [], warnings: [] })) : undefined), "vehicleIds",
             <>No hay unidades cargadas.</>)}
         </div>

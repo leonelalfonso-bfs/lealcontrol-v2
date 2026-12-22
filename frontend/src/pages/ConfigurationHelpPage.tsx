@@ -130,6 +130,12 @@ export function ConfigurationHelpPage() {
           <li><strong>Cada usuario es una persona.</strong> Si ya es colaborador en RRHH con el mismo mail, el usuario queda unido a su legajo
             y toma el nombre de ahí (el nombre se corrige en RRHH, no acá). Si no es colaborador (por ejemplo, el contador), el nombre se
             maneja desde acá.</li>
+          <li><strong>Configuración → Personas</strong> muestra a todos: quién tiene usuario, quién tiene legajo y quién las dos cosas.
+            Desde una persona sin usuario, “Darle acceso” abre el alta del usuario ya unido a ella.</li>
+          <li><strong>Ordenar personas:</strong> si alguien quedó cargado dos veces (por ejemplo, un usuario con un mail y su legajo con otro),
+            aparece arriba en Personas con el motivo (mismo nombre, mail, DNI o CUIL). “Son la misma persona” las une: queda una sola ficha
+            con su usuario y su legajo, y los datos del legajo. No se unen dos usuarios ni dos legajos vigentes: primero eliminá o desactivá
+            el usuario que sobra, o dá de baja el legajo repetido. Unir lo hace solo quien administra usuarios y queda registrado.</li>
         </ul>
         <Tip>Los cambios de permisos se aplican en menos de un minuto, sin que la persona tenga que volver a entrar.</Tip>
       </ManualPart>

@@ -147,7 +147,7 @@ public static class FleetServiceOrders
         {
             var name = Employees.TryGetValue(employeeId, out var e) ? e.FullName : "?";
             if (!Members.TryGetValue(employeeId, out var member))
-                return new ResourceStatus(employeeId, name, null, ["no está en Flota → Personas"], []);
+                return new ResourceStatus(employeeId, name, null, ["no está en RRHH → Choferes, técnicos y licencias"], []);
             var endDay = FleetRules.TodayInArgentina(end);
             var blockers = new List<string>();
             if (e is null || !e.IsActive) blockers.Add("no está activo en RRHH");
@@ -324,7 +324,7 @@ public static class FleetServiceOrders
         {
             // Sin fecha no se puede controlar, pero sí que existan.
             var members = await db.Members.AsNoTracking().Where(m => m.TenantId == tenantId && people.Contains(m.EmployeeId)).CountAsync(ct);
-            if (members != people.Length) return Problem("Hay personas que no están en Flota → Personas.");
+            if (members != people.Length) return Problem("Hay personas que no están en RRHH → Choferes, técnicos y licencias.");
             var units = await db.Vehicles.AsNoTracking().Where(v => v.TenantId == tenantId && vehicles.Contains(v.Id)).CountAsync(ct);
             if (units != vehicles.Length) return Problem("Hay unidades que no existen.");
         }
@@ -558,7 +558,7 @@ public static class FleetServiceOrders
                     var day = FleetRules.FromStoredDate(c.ExpirationDateUtc);
                     if (day >= start && day <= end)
                         events.Add(new AgendaEvent(day.ToString("yyyy-MM-dd"), "expiration",
-                            $"{(snapshot.Employees.TryGetValue(employeeId, out var e) ? e.FullName : "?")} — vence {FleetRules.CredentialLabel(c.Type)}", null, $"/flota/personas/{member.Id}"));
+                            $"{(snapshot.Employees.TryGetValue(employeeId, out var e) ? e.FullName : "?")} — vence {FleetRules.CredentialLabel(c.Type)}", null, $"/rrhh/choferes-tecnicos/{member.Id}"));
                 }
             foreach (var m in snapshot.OpenShopJobs)
             {

@@ -307,6 +307,8 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
     items: [
       { path: "/rrhh", label: "Tablero RRHH", icon: "📊", end: true },
       { path: "/rrhh/empleados", label: "Colaboradores & Legajos", icon: "👤" },
+      { path: "/rrhh/personas", label: "Personas", icon: "🧑‍🤝‍🧑" },
+      { path: "/rrhh/choferes-tecnicos", label: "Choferes, técnicos y licencias", icon: "🪪" },
       { path: "/rrhh/organigrama", label: "Organigrama & Puestos", icon: "🏢" },
       { path: "/rrhh/manuales", label: "Manuales de Procedimientos", icon: "📖" },
       { path: "/rrhh/documentacion-empresa", label: "Documentación de la empresa", icon: "🗂️" },
@@ -337,7 +339,6 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
       { path: "/flota/agenda", label: "Agenda", icon: "📅" },
       { path: "/flota/ordenes", label: "Órdenes de servicio", icon: "🧾" },
       { path: "/flota", label: "Unidades y vencimientos", icon: "🚗", end: true },
-      { path: "/flota/personas", label: "Personas y licencias", icon: "🪪" },
       { path: "/flota/mantenimiento", label: "Mantenimiento", icon: "🔧" },
       { path: "/flota/combustible", label: "Combustible", icon: "⛽" },
       { path: "/flota/costos", label: "Costos por unidad", icon: "💲" },
@@ -466,6 +467,7 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
       { path: "/configuracion/documentos", label: "Documentos", icon: "📄" },
       { path: "/configuracion/comunicaciones", label: "Comunicaciones", icon: "✉️" },
       { path: "/configuracion/usuarios", label: "Usuarios y permisos", icon: "👥" },
+      { path: "/configuracion/personas", label: "Personas", icon: "🧑‍🤝‍🧑" },
       { path: "/configuracion/respaldo", label: "Respaldo", icon: "💾" },
       { path: "/configuracion/ayuda", label: "Ayuda Configuración", icon: "💡" }
     ]

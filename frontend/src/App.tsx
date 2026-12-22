@@ -42,6 +42,7 @@ import {
   DocumentTemplatesPage,
   EmployeeFormPage,
   EmployeesListPage,
+  PeoplePage,
   ExecutiveDashboardPage,
   FinanceAccountsPage,
   FinanceConceptsPage,
@@ -223,6 +224,12 @@ function PageFallback() {
       Cargando…
     </div>
   );
+}
+
+/** Choferes y técnicos pasaron de Flota a RRHH: la dirección vieja con id lleva a la nueva. */
+function FleetPersonRedirect() {
+  const { id } = useParams();
+  return <Navigate to={`/rrhh/choferes-tecnicos/${id ?? ""}`} replace />;
 }
 
 function QuoteSavedRedirect() {
@@ -511,6 +518,9 @@ export function App() {
               <Route path="/rrhh/manuales/nuevo" element={<ProcedureManualFormPage />} />
               <Route path="/rrhh/manuales/:id" element={<ProcedureManualFormPage />} />
               <Route path="/rrhh/empleados" element={<EmployeesListPage />} />
+              <Route path="/rrhh/personas" element={<PeoplePage />} />
+              <Route path="/rrhh/choferes-tecnicos" element={<FleetPeoplePage />} />
+              <Route path="/rrhh/choferes-tecnicos/:id" element={<FleetPersonPage />} />
               <Route path="/rrhh/empleados/nuevo" element={<EmployeeFormPage />} />
               <Route path="/rrhh/empleados/:id" element={<EmployeeFormPage />} />
               <Route path="/rrhh/liquidaciones" element={<PayrollListPage />} />
@@ -528,8 +538,9 @@ export function App() {
               <Route path="/flota" element={<FleetVehiclesListPage />} />
               <Route path="/flota/vehiculos/nuevo" element={<FleetVehicleFormPage />} />
               <Route path="/flota/vehiculos/:id" element={<FleetVehicleFormPage />} />
-              <Route path="/flota/personas" element={<FleetPeoplePage />} />
-              <Route path="/flota/personas/:id" element={<FleetPersonPage />} />
+              {/* Choferes y técnicos son personas: viven en RRHH. Direcciones viejas de Flota. */}
+              <Route path="/flota/personas" element={<Navigate to="/rrhh/choferes-tecnicos" replace />} />
+              <Route path="/flota/personas/:id" element={<FleetPersonRedirect />} />
               <Route path="/flota/mantenimiento" element={<FleetMaintenancePage />} />
               <Route path="/flota/combustible" element={<FleetFuelLogsPage />} />
               <Route path="/flota/costos" element={<FleetCostsPage />} />
@@ -650,6 +661,7 @@ export function App() {
               <Route path="/configuracion/documentos" element={<DocumentTemplatesPage />} />
               <Route path="/configuracion/comunicaciones" element={<CommunicationsSettingsPage messagingEnabled={communicationsEnabled && hasCommunications} />} />
               <Route path="/configuracion/usuarios" element={<SettingsPage section="users" />} />
+              <Route path="/configuracion/personas" element={<PeoplePage />} />
               <Route path="/configuracion/respaldo" element={<SettingsPage section="backup" />} />
               {/* Direcciones viejas: el retorno de OAuth del correo puede traer ?oauth=… */}
               <Route path="/configuracion/plantillas" element={<RedirectKeepingQuery to="/configuracion/documentos" />} />

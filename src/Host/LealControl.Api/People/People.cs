@@ -69,6 +69,17 @@ public sealed class PeopleDbContext(DbContextOptions<PeopleDbContext> options) :
                 "UpdatedAtUtc" timestamp with time zone NOT NULL DEFAULT now()
             );
             CREATE INDEX IF NOT EXISTS "IX_people_TenantId" ON public.people ("TenantId");
+            -- Uniones de personas repetidas ("Son la misma persona"): quién, cuándo y qué se unió.
+            CREATE TABLE IF NOT EXISTS public.people_merges (
+                "Id" uuid NOT NULL PRIMARY KEY,
+                "TenantId" uuid NOT NULL,
+                "KeptPersonId" uuid NOT NULL,
+                "RemovedPersonId" uuid NOT NULL,
+                "KeptName" character varying(400) NOT NULL,
+                "RemovedName" character varying(400) NOT NULL,
+                "UserId" uuid,
+                "CreatedAtUtc" timestamp with time zone NOT NULL DEFAULT now()
+            );
             """, ct);
         await Database.ExecuteSqlRawAsync(PeopleBackfill.Sql, ct);
     }
@@ -254,6 +265,13 @@ public sealed class PeopleService(PeopleDbContext people, HumanResourcesDbContex
         return free.Count == 1 ? free[0] : null;
     }
 
+    public async Task<bool> CanBecomeEmployeeAsync(Guid personId, CancellationToken ct)
+    {
+        await people.EnsurePeopleTablesAsync(ct);
+        return await people.People.AnyAsync(p => p.Id == personId && p.TenantId == TenantId, ct)
+            && !await hr.Employees.AnyAsync(e => e.PersonId == personId && e.Status != EmployeeStatus.Terminated, ct);
+    }
+
     public async Task<Guid?> EmployeeOfUserAsync(Guid userId, CancellationToken ct)
     {
         var personId = await crm.TenantUsers.AsNoTracking().Where(u => u.Id == userId).Select(u => u.PersonId).FirstOrDefaultAsync(ct);
@@ -294,6 +312,8 @@ public static class PeopleEndpoints
 {
     public static void MapPeople(IEndpointRouteBuilder app)
     {
+        // Antes que "/{id}": rutas fijas de "Ordenar personas".
+        PeopleOrdering.Map(app);
         var group = app.MapGroup("/api/v1/people").WithTags("People").RequireAuthorization();
 
         // Personas: quien ve RRHH o administra usuarios (la regla está en PermissionRules).
@@ -327,7 +347,7 @@ public static class PeopleEndpoints
         });
     }
 
-    private static async Task<List<PersonView>> ViewsAsync(List<Person> list, HumanResourcesDbContext hr, CrmDbContext crm, ITenantContext tenant, CancellationToken ct)
+    internal static async Task<List<PersonView>> ViewsAsync(List<Person> list, HumanResourcesDbContext hr, CrmDbContext crm, ITenantContext tenant, CancellationToken ct)
     {
         await hr.EnsureHrTablesAsync(ct);
         var ids = list.Select(p => p.Id).ToList();
@@ -348,5 +368,119 @@ public static class PeopleEndpoints
                 users.FirstOrDefault(u => u.PersonId == p.Id)?.View, current,
                 jobs.Where(j => j.View != current).Select(j => j.View).ToList());
         }).ToList();
+    }
+}
+
+public sealed record PeopleMergeRequest(Guid KeepId, Guid RemoveId);
+public sealed record PeopleSuggestion(PersonView A, PersonView B, string Reason);
+
+/// <summary>
+/// "Ordenar personas": pares que parecen la misma persona (un usuario sin legajo y un legajo sin usuario con el mismo
+/// nombre o mail, o dos legajos con el mismo CUIL o DNI que no estén los dos vigentes) y la unión de dos personas.
+/// </summary>
+public static class PeopleOrdering
+{
+    public static string NormalizeName(string? value)
+    {
+        var decomposed = (value ?? "").Trim().ToLowerInvariant().Normalize(System.Text.NormalizationForm.FormD);
+        var letters = new string(decomposed.Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c)
+            != System.Globalization.UnicodeCategory.NonSpacingMark).ToArray());
+        return string.Join(' ', letters.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    private static string Key(string first, string last) =>
+        string.Join(' ', NormalizeName($"{first} {last}").Split(' ').OrderBy(w => w, StringComparer.Ordinal));
+
+    private static string Digits(string? value) => new((value ?? "").Where(char.IsDigit).ToArray());
+
+    public static List<PeopleSuggestion> Suggest(IReadOnlyList<PersonView> all)
+    {
+        var result = new List<PeopleSuggestion>();
+        for (var i = 0; i < all.Count; i++)
+        for (var j = i + 1; j < all.Count; j++)
+        {
+            var a = all[i];
+            var b = all[j];
+            if (a.User is not null && b.User is not null) continue; // una persona, un usuario
+            if (a.Employee is not null && b.Employee is not null) continue; // dos legajos vigentes son dos personas
+            string? reason = null;
+            var cuil = Digits(a.Cuil);
+            var dni = Digits(a.DocumentNumber);
+            if (cuil.Length == 11 && cuil == Digits(b.Cuil)) reason = "Mismo CUIL";
+            else if (dni.Length >= 7 && dni == Digits(b.DocumentNumber)) reason = "Mismo DNI";
+            else if (a.Email.Length > 0 && a.Email.Equals(b.Email, StringComparison.OrdinalIgnoreCase)) reason = "Mismo mail";
+            else if (Key(a.FirstName, a.LastName) is { Length: > 0 } key && key == Key(b.FirstName, b.LastName)) reason = "Mismo nombre y apellido";
+            if (reason is null) continue;
+            // Primero el que tiene legajo: sus datos son los que quedan.
+            var aHasFile = a.Employee is not null || a.PastEmployments.Count > 0;
+            result.Add(aHasFile ? new PeopleSuggestion(a, b, reason) : new PeopleSuggestion(b, a, reason));
+        }
+        return result;
+    }
+
+    public static void Map(IEndpointRouteBuilder app)
+    {
+        app.MapGet("/api/v1/people/suggestions", async (PeopleDbContext people, HumanResourcesDbContext hr, CrmDbContext crm, ITenantContext tenant, CancellationToken ct) =>
+        {
+            await people.EnsurePeopleTablesAsync(ct);
+            var list = await people.People.AsNoTracking().Where(p => p.TenantId == tenant.TenantId.Value).ToListAsync(ct);
+            return Results.Ok(Suggest(await PeopleEndpoints.ViewsAsync(list, hr, crm, tenant, ct)));
+        }).RequireAuthorization();
+
+        // Unir no tiene vuelta atrás fácil: solo quien administra usuarios.
+        app.MapPost("/api/v1/people/merge", async (PeopleMergeRequest req, HttpContext http, PeopleDbContext people, HumanResourcesDbContext hr,
+            CrmDbContext crm, ITenantContext tenant, TimeProvider clock, CancellationToken ct) =>
+        {
+            await people.EnsurePeopleTablesAsync(ct);
+            var tenantId = tenant.TenantId.Value;
+            if (req.KeepId == req.RemoveId) return Results.BadRequest(new { message = "Elegí dos personas distintas." });
+            var pair = await people.People.AsNoTracking().Where(p => p.TenantId == tenantId && (p.Id == req.KeepId || p.Id == req.RemoveId)).ToListAsync(ct);
+            if (pair.Count != 2) return Results.NotFound(new { message = "Alguna de las dos personas ya no existe." });
+            var views = await PeopleEndpoints.ViewsAsync(pair, hr, crm, tenant, ct);
+            var keep = views.Single(v => v.Id == req.KeepId);
+            var remove = views.Single(v => v.Id == req.RemoveId);
+            if (keep.User is not null && remove.User is not null)
+                return Results.Conflict(new { message = $"Las dos personas tienen usuario ({keep.User.Email} y {remove.User.Email}). Una persona entra con un solo usuario: eliminá o desactivá uno antes de unirlas." });
+            if (keep.Employee is not null && remove.Employee is not null)
+                return Results.Conflict(new { message = $"Las dos personas tienen un legajo vigente (N° {keep.Employee.FileNumber} y N° {remove.Employee.FileNumber}). Dá de baja el que sobra antes de unirlas." });
+
+            // Los datos personales salen del legajo: si solo la que se va tiene legajo, sus datos pasan a la que queda.
+            var keepHasFile = keep.Employee is not null || keep.PastEmployments.Count > 0;
+            var removeHasFile = remove.Employee is not null || remove.PastEmployments.Count > 0;
+            var source = !keepHasFile && removeHasFile ? pair.Single(p => p.Id == remove.Id) : pair.Single(p => p.Id == keep.Id);
+            var userId = Guid.TryParse(http.User.FindFirst("sub")?.Value ?? http.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var u) ? u : (Guid?)null;
+            var now = clock.GetUtcNow().UtcDateTime;
+
+            await using var tx = await people.Database.BeginTransactionAsync(ct);
+            await people.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE hr."Employees" SET "PersonId" = {keep.Id} WHERE "PersonId" = {remove.Id} AND "TenantId" = {tenantId};
+                """, ct);
+            await people.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE public.tenant_users SET "PersonId" = {keep.Id} WHERE "PersonId" = {remove.Id} AND "TenantId" = {tenantId};
+                """, ct);
+            await people.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE public.people SET "FirstName" = {source.FirstName}, "LastName" = {source.LastName},
+                       "DocumentNumber" = {source.DocumentNumber}, "Cuil" = {source.Cuil},
+                       "Email" = CASE WHEN {source.Email} <> '' THEN {source.Email} ELSE "Email" END,
+                       "Phone" = CASE WHEN {source.Phone} <> '' THEN {source.Phone} ELSE "Phone" END, "UpdatedAtUtc" = {now}
+                 WHERE "Id" = {keep.Id};
+                """, ct);
+            await people.Database.ExecuteSqlInterpolatedAsync($"""
+                DELETE FROM public.people WHERE "Id" = {remove.Id} AND "TenantId" = {tenantId};
+                """, ct);
+            var name = source.DisplayName.Length <= 128 ? source.DisplayName : source.DisplayName[..128];
+            if (keepHasFile || removeHasFile)
+                await people.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE public.tenant_users SET "FullName" = {name} WHERE "PersonId" = {keep.Id} AND {name} <> '';
+                    """, ct);
+            await people.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO public.people_merges ("Id", "TenantId", "KeptPersonId", "RemovedPersonId", "KeptName", "RemovedName", "UserId", "CreatedAtUtc")
+                VALUES ({Guid.NewGuid()}, {tenantId}, {keep.Id}, {remove.Id}, {keep.DisplayName}, {remove.DisplayName}, {userId}, {now});
+                """, ct);
+            await tx.CommitAsync(ct);
+
+            var merged = await people.People.AsNoTracking().FirstAsync(p => p.Id == keep.Id, ct);
+            return Results.Ok((await PeopleEndpoints.ViewsAsync([merged], hr, crm, tenant, ct))[0]);
+        }).RequireAuthorization("RequireAdmin");
     }
 }

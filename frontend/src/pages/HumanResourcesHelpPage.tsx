@@ -52,6 +52,16 @@ export function HumanResourcesHelpPage() {
           acá y se corrige allá. Si vuelve a trabajar después de una baja, cargá el legajo nuevo con el mismo CUIL: el sistema lo reconoce
           como la misma persona.
         </p>
+        <p style={{ margin: 0 }}>
+          En <strong>RRHH → Personas</strong> ves a todos, con su acceso al sistema y su legajo. A alguien que ya está como persona (por
+          ejemplo, tiene usuario pero no legajo) se le carga el legajo con “Cargar legajo”: el formulario viene con sus datos. En la ficha
+          del colaborador, “🔑 Acceso al sistema” muestra si entra al sistema y desde cuándo.
+        </p>
+        <p style={{ margin: 0 }}>
+          <strong>RRHH → Choferes, técnicos y licencias</strong> (antes estaba en Flota): marcá quién es chofer, chofer de cargas,
+          autoelevadorista o técnico, y cargale licencia, LINTI, carnet de autoelevador y apto médico con su vencimiento. Flota los usa
+          para asignar trabajos y cargas de combustible, pero no los modifica. Los vencimientos llegan a “Mis avisos” de quien tiene RRHH.
+        </p>
       </ManualPart>
 
       <ManualPart id="documentos" title="3. Legajo digital: documentos de ingreso y egreso">

@@ -28,6 +28,9 @@ public interface IPeople
     /// </summary>
     Task<PersonName?> SaveFromUserAsync(Guid userId, Guid? personId, string fullName, string email, CancellationToken ct);
 
+    /// <summary>La persona existe y no tiene un legajo vigente: se le puede cargar uno.</summary>
+    Task<bool> CanBecomeEmployeeAsync(Guid personId, CancellationToken ct);
+
     /// <summary>Empleado vigente (no dado de baja) de la persona de este usuario.</summary>
     Task<Guid?> EmployeeOfUserAsync(Guid userId, CancellationToken ct);
 

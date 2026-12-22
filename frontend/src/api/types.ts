@@ -685,6 +685,24 @@ export type PermissionOverrides = {
 
 export type SensitivePermissions = { amounts: boolean; costs: boolean; salaries: boolean };
 
+/** Persona de la empresa: la misma en todos los módulos. Puede tener usuario, legajo, las dos cosas o ninguna. */
+export type PersonUser = { id: string; email: string; isActive: boolean; lastLoginUtc: string | null };
+export type PersonEmployee = { id: string; fileNumber: string; jobTitle: string; status: string; hireDate: string; terminationDate: string | null };
+export type Person = {
+  id: string;
+  displayName: string;
+  firstName: string;
+  lastName: string;
+  documentNumber: string;
+  cuil: string;
+  email: string;
+  phone: string;
+  user: PersonUser | null;
+  employee: PersonEmployee | null;
+  pastEmployments: PersonEmployee[];
+};
+export type PeopleSuggestion = { a: Person; b: Person; reason: string };
+
 export type TenantUser = {
   id: string;
   /** Persona a la que pertenece el acceso (la misma en todos los módulos). */
@@ -1444,6 +1462,8 @@ export type EmailAttachmentMeta = {
 // ==========================================
 export type Employee = {
   id: string;
+  /** Persona (la misma en todos los módulos). La asigna el sistema. */
+  personId?: string | null;
   fileNumber: string;
   firstName: string;
   lastName: string;

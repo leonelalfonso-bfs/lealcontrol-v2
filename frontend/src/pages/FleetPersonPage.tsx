@@ -81,7 +81,7 @@ export function FleetPersonPage() {
           <p className="muted">{[person.jobTitle, person.fileNumber && `legajo ${person.fileNumber}`, person.documentNumber && `DNI ${person.documentNumber}`, rolesText(person)].filter(Boolean).join(" · ")}</p>
         </div>
         <div className="toolbar">
-          <Link to="/flota/personas" className="btn btn-outline">← Personas</Link>
+          <Link to="/rrhh/choferes-tecnicos" className="btn btn-outline">← Choferes y técnicos</Link>
         </div>
       </div>
 
@@ -106,7 +106,7 @@ export function FleetPersonPage() {
         <div className="row" style={{ justifyContent: "flex-end", marginTop: 12 }}>
           <button type="button" className="btn btn-outline compact" disabled={busy} onClick={() => {
             if (!window.confirm(`¿Sacar a ${person.fullName} de la flota? Sus credenciales quedan guardadas por si vuelve.`)) return;
-            void api.removeFleetPerson(person.id).then(() => navigate("/flota/personas")).catch((e: Error) => setError(e.message));
+            void api.removeFleetPerson(person.id).then(() => navigate("/rrhh/choferes-tecnicos")).catch((e: Error) => setError(e.message));
           }}>Sacar de la flota</button>
         </div>
       </section>

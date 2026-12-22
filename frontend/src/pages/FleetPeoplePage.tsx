@@ -6,7 +6,7 @@ import { civilDate, credentialLabel, daysText, rolesText, stateBadge, stateLabel
 
 type Available = { id: string; fullName: string; fileNumber: string; documentNumber: string; jobTitle: string };
 
-/** Flota → Personas: choferes, autoelevadoristas y técnicos (empleados de RRHH) con sus credenciales. */
+/** RRHH → Choferes, técnicos y licencias: quién maneja, opera autoelevador o es técnico, con sus credenciales. Flota solo los lee. */
 export function FleetPeoplePage() {
   const navigate = useNavigate();
   const [people, setPeople] = useState<FleetMember[]>([]);
@@ -44,7 +44,7 @@ export function FleetPeoplePage() {
     try {
       const created = await api.addFleetPerson(form);
       setAvailable(null);
-      navigate(`/flota/personas/${created.id}`);
+      navigate(`/rrhh/choferes-tecnicos/${created.id}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo agregar.");
     } finally {
@@ -57,7 +57,7 @@ export function FleetPeoplePage() {
       <div className="page-head">
         <div>
           <span className="eyebrow">FLOTA</span>
-          <h1>Personas</h1>
+          <h1>Choferes, técnicos y licencias</h1>
           <p className="muted">Choferes, autoelevadoristas y técnicos (empleados de RRHH) con sus licencias, LINTI, carnets y aptos.</p>
         </div>
         <div className="toolbar">
@@ -110,7 +110,7 @@ export function FleetPeoplePage() {
               <thead><tr><th>Persona</th><th>Credencial</th><th>Fecha</th><th>Estado</th></tr></thead>
               <tbody>
                 {problems.map((p) => (
-                  <tr key={`${p.memberId}-${p.type}-${p.credentialId ?? "falta"}`} style={{ cursor: "pointer" }} onClick={() => navigate(`/flota/personas/${p.memberId}`)}>
+                  <tr key={`${p.memberId}-${p.type}-${p.credentialId ?? "falta"}`} style={{ cursor: "pointer" }} onClick={() => navigate(`/rrhh/choferes-tecnicos/${p.memberId}`)}>
                     <td><strong>{p.fullName}</strong></td>
                     <td>{credentialLabel(p.type)}</td>
                     <td>{p.expirationDate ? <>{civilDate(p.expirationDate)} <span className="muted">({daysText(p.daysRemaining)})</span></> : "—"}</td>
@@ -134,7 +134,7 @@ export function FleetPeoplePage() {
                 {people.map((p) => {
                   const pending = p.expiredCount + p.missingCount;
                   return (
-                    <tr key={p.id} style={{ cursor: "pointer", opacity: p.employeeActive ? 1 : 0.55 }} onClick={() => navigate(`/flota/personas/${p.id}`)}>
+                    <tr key={p.id} style={{ cursor: "pointer", opacity: p.employeeActive ? 1 : 0.55 }} onClick={() => navigate(`/rrhh/choferes-tecnicos/${p.id}`)}>
                       <td>
                         <strong>{p.fullName}</strong>
                         <div className="muted t-small">
