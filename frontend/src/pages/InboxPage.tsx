@@ -114,6 +114,7 @@ export function InboxPage() {
   const [savingNote, setSavingNote] = useState(false);
   const [accounts, setAccounts] = useState<MailAccount[]>([]);
   const [folder, setFolder] = useState<"Mine" | "Incoming" | "Outgoing" | "All" | "NeedsResponse" | "Unassigned" | "Unlinked">("All");
+  const [mailbox, setMailbox] = useState("");
   const [inboxView, setInboxView] = useState<"active" | "unread" | "closed">("active");
   const [search, setSearch] = useState("");
   const [searchDebounced, setSearchDebounced] = useState("");
@@ -165,13 +166,15 @@ export function InboxPage() {
     try {
       const folderParam = folder === "All" ? undefined : folder;
       const searchParam = searchDebounced || undefined;
+      const mailAccountId = mailbox || undefined;
       const [c, allChannels, a] = await Promise.all([
         api.listConversations({
           channel: channel === "all" ? undefined : channel,
           folder: folderParam,
-          search: searchParam
+          search: searchParam,
+          mailAccountId
         }),
-        channel === "all" ? Promise.resolve(null) : api.listConversations({ folder: folderParam, search: searchParam }),
+        channel === "all" ? Promise.resolve(null) : api.listConversations({ folder: folderParam, search: searchParam, mailAccountId }),
         api.listMailAccounts()
       ]);
       const countsSource = allChannels ?? c;
@@ -279,7 +282,7 @@ export function InboxPage() {
       if (activeId) void loadActiveMessages(activeId);
     }, 15000);
     return () => clearInterval(refreshInterval);
-  }, [channel, folder, searchDebounced]);
+  }, [channel, folder, searchDebounced, mailbox]);
 
   useEffect(() => {
     void syncChannelsRef.current();
@@ -854,6 +857,12 @@ export function InboxPage() {
               placeholder="Buscar conversaciones"
               style={{ width: "100%" }}
             />
+            {accounts.length > 1 && (
+              <select aria-label="Casilla" value={mailbox} onChange={(e) => setMailbox(e.target.value)} style={{ width: "100%", marginTop: 8 }}>
+                <option value="">Todas las casillas</option>
+                {accounts.map((a) => <option key={a.id} value={a.id}>{a.emailAddress}</option>)}
+              </select>
+            )}
           </div>
           <div style={{ overflowY: "auto", flex: 1 }}>
           {visibleConversations.map((c) => {
@@ -924,6 +933,9 @@ export function InboxPage() {
                     )}
                   </div>
 
+                  {accounts.length > 1 && !mailbox && c.mailAccountId && (
+                    <div className="t-small muted">{accounts.find((a) => a.id === c.mailAccountId)?.emailAddress}</div>
+                  )}
                   {c.aiCategory && AI_CATEGORIES[c.aiCategory] && (
                     <div style={{ marginTop: 2 }}>
                       <span className={`badge ${c.aiUrgency === 3 ? "danger" : AI_CATEGORIES[c.aiCategory].tone}`} title="Lectura de la IA">
@@ -1230,6 +1242,7 @@ export function InboxPage() {
                     entityType: activeMessages[activeMessages.length - 1].relatedEntityType || "Email",
                     entityId: activeMessages[activeMessages.length - 1].relatedEntityId || emptyLead,
                     conversationId: activeConversation.id,
+                    mailAccountId: activeConversation.mailAccountId,
                     to: activeConversation.participantEmail || activeConversation.participantId,
                     subject: activeMessages[activeMessages.length - 1].subject.startsWith("Re:") ? activeMessages[activeMessages.length - 1].subject : `Re: ${activeMessages[activeMessages.length - 1].subject}`,
                     body: `\n\n--- Mensaje original ---\n${activeMessages[activeMessages.length - 1].bodyPreview}`,

@@ -15,7 +15,7 @@ namespace LealControl.Modules.Communications.Infrastructure.Services;
 /// A qué conversación va un mail y con qué fecha. Un mail se suma a la conversación del mensaje que cita
 /// (In-Reply-To / References), aunque el programa que respondió no haya mandado la cadena completa; si no cita nada
 /// pero su asunto es una respuesta ("RE:", "RV:", "Fwd:"…), se suma a la conversación con el mismo asunto y el mismo
-/// contacto de los últimos 60 días.
+/// contacto de los últimos 60 días. Solo se miran las casillas del mismo uso.
 /// </summary>
 public static partial class MailThreading
 {
@@ -34,18 +34,18 @@ public static partial class MailThreading
         return serverDate?.UtcDateTime ?? nowUtc;
     }
 
-    public static async Task<string> ResolveThreadKeyAsync(CommunicationsDbContext db, Guid tenantId, MimeMessage mime, string contactAddress, DateTime occurredAtUtc, CancellationToken ct)
+    public static async Task<string> ResolveThreadKeyAsync(CommunicationsDbContext db, Guid tenantId, MailUse use, IReadOnlyCollection<Guid> sameUseAccounts, MimeMessage mime, string contactAddress, DateTime occurredAtUtc, CancellationToken ct)
     {
         var cited = mime.References.Concat(mime.InReplyTo is null ? [] : [mime.InReplyTo]).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (cited.Count > 0)
         {
-            var local = db.EmailMessages.Local.FirstOrDefault(x => x.TenantId == tenantId && cited.Contains(x.InternetMessageId))?.ThreadKey;
+            var local = db.EmailMessages.Local.FirstOrDefault(x => x.TenantId == tenantId && sameUseAccounts.Contains(x.MailAccountId) && cited.Contains(x.InternetMessageId))?.ThreadKey;
             if (local is not null) return local;
             var known = await db.EmailMessages.AsNoTracking()
-                .Where(x => x.TenantId == tenantId && cited.Contains(x.InternetMessageId))
+                .Where(x => x.TenantId == tenantId && sameUseAccounts.Contains(x.MailAccountId) && cited.Contains(x.InternetMessageId))
                 .OrderBy(x => x.OccurredAtUtc).Select(x => x.ThreadKey).FirstOrDefaultAsync(ct);
             if (known is not null) return known;
-            return MailTransportService.ThreadKey(mime);
+            return MailUses.ThreadKey(use, MailTransportService.ThreadKey(mime));
         }
 
         var subject = mime.Subject ?? "";
@@ -55,11 +55,11 @@ public static partial class MailThreading
             var from = occurredAtUtc - SubjectWindow;
             var address = contactAddress.ToLowerInvariant();
             var candidates = db.EmailMessages.Local
-                .Where(x => x.TenantId == tenantId && x.OccurredAtUtc >= from && x.OccurredAtUtc <= occurredAtUtc)
+                .Where(x => x.TenantId == tenantId && sameUseAccounts.Contains(x.MailAccountId) && x.OccurredAtUtc >= from && x.OccurredAtUtc <= occurredAtUtc)
                 .Select(x => new { x.Subject, x.FromAddress, x.ToAddresses, x.ThreadKey, x.OccurredAtUtc })
                 .ToList();
             candidates.AddRange(await db.EmailMessages.AsNoTracking()
-                .Where(x => x.TenantId == tenantId && x.ChannelType == CommunicationChannelHelper.Email && x.OccurredAtUtc >= from && x.OccurredAtUtc <= occurredAtUtc
+                .Where(x => x.TenantId == tenantId && sameUseAccounts.Contains(x.MailAccountId) && x.ChannelType == CommunicationChannelHelper.Email && x.OccurredAtUtc >= from && x.OccurredAtUtc <= occurredAtUtc
                     && (x.FromAddress.ToLower() == address || x.ToAddresses.ToLower().Contains(address)))
                 .OrderByDescending(x => x.OccurredAtUtc).Take(200)
                 .Select(x => new { x.Subject, x.FromAddress, x.ToAddresses, x.ThreadKey, x.OccurredAtUtc })
@@ -71,7 +71,7 @@ public static partial class MailThreading
             if (match is not null) return match.ThreadKey;
         }
 
-        return MailTransportService.ThreadKey(mime);
+        return MailUses.ThreadKey(use, MailTransportService.ThreadKey(mime));
     }
 
     /// <summary>El asunto sin "RE:", "RV:", "Fwd:"… repetidos ni espacios de más, en minúsculas.</summary>

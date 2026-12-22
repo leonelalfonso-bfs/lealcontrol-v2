@@ -3,6 +3,7 @@ using LealControl.BuildingBlocks.Persistence;
 using System.Threading;
 using System.Threading.Tasks;
 using LealControl.Modules.Communications.Infrastructure.Domain;
+using LealControl.Modules.Communications.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace LealControl.Modules.Communications.Infrastructure.Persistence;
@@ -37,6 +38,10 @@ public sealed class CommunicationsDbContext(DbContextOptions<CommunicationsDbCon
     }
 
     public const string Schema = "communications";
+
+    /// <summary>Casillas que no ve el usuario del pedido (MailboxVisibilityFilter). Vacío en los procesos automáticos.</summary>
+    public Guid[] HiddenMailAccountIds { get; set; } = [];
+
     public DbSet<MailAccount> MailAccounts => Set<MailAccount>();
     public DbSet<EmailMessage> EmailMessages => Set<EmailMessage>();
     public DbSet<EmailAttachment> EmailAttachments => Set<EmailAttachment>();
@@ -66,6 +71,7 @@ public sealed class CommunicationsDbContext(DbContextOptions<CommunicationsDbCon
         });
         modelBuilder.Entity<MailAccount>(b => {
             b.ToTable("mail_accounts"); b.HasKey(x => x.Id);
+            b.Property(x => x.Use).HasConversion<string>().HasMaxLength(30);
             b.Property(x => x.Provider).HasConversion<string>(); b.Property(x => x.AuthMode).HasConversion<string>();
             b.Property(x => x.DisplayName).HasMaxLength(160); b.Property(x => x.EmailAddress).HasMaxLength(320);
             b.Property(x => x.ProtectedSecret).HasColumnType("text");
@@ -87,13 +93,17 @@ public sealed class CommunicationsDbContext(DbContextOptions<CommunicationsDbCon
             b.Property(x => x.BodyHtml).HasColumnType("text");
             b.Property(x => x.ChannelType).HasMaxLength(50).HasDefaultValue("email");
             b.Property(x => x.Redacted).HasDefaultValue(false);
-            b.HasIndex(x => new { x.TenantId, x.InternetMessageId }).IsUnique();
+            // El mismo mail puede llegar a casillas de distinto uso: cada una guarda el suyo.
+            b.HasIndex(x => new { x.TenantId, x.MailAccountId, x.InternetMessageId }).IsUnique();
+            b.HasIndex(x => new { x.TenantId, x.InternetMessageId }).HasDatabaseName("IX_email_messages_TenantId_MessageId");
+            b.HasQueryFilter(x => x.ChannelType != CommunicationChannelHelper.Email || !HiddenMailAccountIds.Contains(x.MailAccountId));
             b.HasIndex(x => new { x.TenantId, x.ThreadKey });
             b.HasIndex(x => new { x.TenantId, x.ConversationId });
             b.HasMany(x => x.Attachments).WithOne().HasForeignKey(x => x.EmailMessageId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<Conversation>(b => {
             b.ToTable("conversations"); b.HasKey(x => x.Id);
+            b.HasQueryFilter(x => x.MailAccountId == null || !HiddenMailAccountIds.Contains(x.MailAccountId.Value));
             b.Property(x => x.ChannelType).HasMaxLength(50).IsRequired();
             b.Property(x => x.ThreadKey).HasMaxLength(120).IsRequired();
             b.Property(x => x.ParticipantId).HasMaxLength(320).IsRequired();
@@ -396,6 +406,38 @@ public sealed class CommunicationsDbContext(DbContextOptions<CommunicationsDbCon
                 GROUP BY ""ConversationId""
             ) sub
             WHERE c.""Id"" = sub.""ConversationId"" AND c.""LastOutgoingAtUtc"" IS NULL;
+
+            -- Uso de cada casilla (plan 70, 2.1). Las que ya estaban toman el suyo por la dirección; después se cambia en la configuración.
+            ALTER TABLE communications.mail_accounts ADD COLUMN IF NOT EXISTS ""Use"" character varying(30);
+            UPDATE communications.mail_accounts SET ""Use"" = CASE split_part(lower(""EmailAddress""), '@', 1)
+                WHEN 'servicios' THEN 'Service' WHEN 'servicio' THEN 'Service'
+                WHEN 'admin' THEN 'Administration' WHEN 'administracion' THEN 'Administration'
+                WHEN 'metrologia' THEN 'Metrology' WHEN 'rrhh' THEN 'HumanResources' WHEN 'gerencia' THEN 'Management'
+                ELSE 'Commercial' END
+            WHERE ""Use"" IS NULL;
+            ALTER TABLE communications.mail_accounts ALTER COLUMN ""Use"" SET NOT NULL;
+
+            -- La casilla de cada conversación. Si ya mezclaba varias, queda en la que no es comercial (la más reservada).
+            ALTER TABLE communications.conversations ADD COLUMN IF NOT EXISTS ""MailAccountId"" uuid;
+            UPDATE communications.conversations c SET ""MailAccountId"" = m.""MailAccountId""
+            FROM (
+                SELECT DISTINCT ON (e.""ConversationId"") e.""ConversationId"", e.""MailAccountId""
+                FROM communications.email_messages e
+                JOIN communications.mail_accounts a ON a.""Id"" = e.""MailAccountId""
+                JOIN communications.conversations p ON p.""Id"" = e.""ConversationId"" AND p.""MailAccountId"" IS NULL AND p.""ChannelType"" = 'email'
+                ORDER BY e.""ConversationId"", (a.""Use"" = 'Commercial'), e.""OccurredAtUtc"" DESC
+            ) m
+            WHERE c.""Id"" = m.""ConversationId"" AND c.""MailAccountId"" IS NULL;
+
+            -- El mismo mail en dos casillas de distinto uso se guarda en las dos.
+            DROP INDEX IF EXISTS communications.""IX_email_messages_TenantId_InternetMessageId"";
+            CREATE INDEX IF NOT EXISTS ""IX_email_messages_TenantId_MessageId"" ON communications.email_messages (""TenantId"", ""InternetMessageId"");
+            DO $$ BEGIN
+                IF NOT EXISTS (SELECT 1 FROM communications.email_messages GROUP BY ""TenantId"", ""MailAccountId"", ""InternetMessageId"" HAVING count(*) > 1) THEN
+                    CREATE UNIQUE INDEX IF NOT EXISTS ""IX_email_messages_TenantId_MailAccountId_InternetMessageId""
+                        ON communications.email_messages (""TenantId"", ""MailAccountId"", ""InternetMessageId"");
+                END IF;
+            END $$;
         ";
 
         await Database.ExecuteSqlRawAsync(sql, cancellationToken);

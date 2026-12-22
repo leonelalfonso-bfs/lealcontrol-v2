@@ -39,7 +39,7 @@ internal sealed class OutgoingMail(CommunicationsDbContext db, MailTransportServ
         try
         {
             var note = mail.Files.Count == 0 ? "" : $"<p><em>Adjuntos enviados: {WebUtility.HtmlEncode(string.Join(", ", mail.Files.Select(f => f.FileName)))}. No se guardan en la bandeja.</em></p>";
-            var stored = EmailMessage.Create(mail.TenantId, account.Id, mime.MessageId ?? $"sent-{Guid.NewGuid():N}", mime.InReplyTo, MailTransportService.ThreadKey(mime),
+            var stored = EmailMessage.Create(mail.TenantId, account.Id, mime.MessageId ?? $"sent-{Guid.NewGuid():N}", mime.InReplyTo, MailUses.ThreadKey(account.Use, MailTransportService.ThreadKey(mime)),
                 EmailDirection.Outgoing, mail.Subject, account.EmailAddress, string.Join(",", mail.To), mail.Text.Length > 500 ? mail.Text[..500] : mail.Text,
                 DateTime.UtcNow, mail.RelatedEntityType, mail.RelatedEntityId, html + note, CommunicationChannelHelper.Email);
             await CommunicationsEndpointHelpers.AttachMessageToConversationAsync(db, conversations, stored, ct: CancellationToken.None);

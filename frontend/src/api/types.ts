@@ -1380,7 +1380,10 @@ export type PurchaseRequestWrite = {
 };
 
 
+export type MailUse = "Commercial" | "Service" | "Administration" | "Metrology" | "HumanResources" | "Management";
+
 export type MailAccount = {
+  use: MailUse;
   id: string; displayName: string; emailAddress: string; provider: string; authMode: string;
   imapHost: string; imapPort: number; imapUseSsl: boolean; smtpHost: string; smtpPort: number; smtpUseSsl: boolean;
   username: string; isActive: boolean; autoSyncEnabled: boolean; globalAutoSyncEnabled: boolean; isDefaultSender: boolean;
@@ -1409,6 +1412,8 @@ export type ConversationActivity = {
 
 export type Conversation = {
   id: string;
+  /** Casilla de la conversación; vacío en Instagram y Facebook. */
+  mailAccountId?: string | null;
   channelType: string;
   threadKey: string;
   participantId: string;

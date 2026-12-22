@@ -88,7 +88,7 @@ export function HrPlantAccessPage() {
       <HrTabs />
       {error && <div className="alert">{error}</div>}
       {config && !config.sender && (
-        <div className="alert">Falta la casilla rrhh@: los avisos salen desde ahí. Agregala en Comunicaciones → Configuración de correo, o elegí otra más abajo.</div>
+        <div className="alert">Falta la casilla rrhh@: los avisos salen desde ahí. Agregala en Configuración → Comunicaciones, o elegí otra más abajo.</div>
       )}
 
       <section className="card pad stack" style={{ gap: 10 }}>

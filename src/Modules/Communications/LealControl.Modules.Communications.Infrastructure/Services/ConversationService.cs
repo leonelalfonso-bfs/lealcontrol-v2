@@ -22,6 +22,7 @@ public sealed class ConversationService
         EmailDirection direction,
         string messagePreview,
         DateTime occurredAtUtc,
+        Guid? mailAccountId = null,
         CancellationToken ct = default)
     {
         var normalizedPreview = messagePreview.Length > 400 ? messagePreview[..400] : messagePreview;
@@ -29,7 +30,7 @@ public sealed class ConversationService
 
         var conversation = db.Conversations.Local
             .FirstOrDefault(x => x.TenantId == tenantId && x.ThreadKey == threadKey)
-            ?? await db.Conversations
+            ?? await db.Conversations.IgnoreQueryFilters()
                 .FirstOrDefaultAsync(x => x.TenantId == tenantId && x.ThreadKey == threadKey, ct);
 
         if (conversation is null)
@@ -52,17 +53,18 @@ public sealed class ConversationService
             conversation.RecordMessage(direction, normalizedPreview, occurredAtUtc, displayName);
             conversation.UpdateParticipantContact(participantEmail, participantPhone);
         }
+        if (conversation.MailAccountId is null && mailAccountId is { } mailbox) conversation.SetMailAccount(mailbox);
 
         return conversation;
     }
 
     public async Task BackfillTenantAsync(CommunicationsDbContext db, Guid tenantId, CancellationToken ct = default)
     {
-        var needsBackfill = await db.EmailMessages
+        var needsBackfill = await db.EmailMessages.IgnoreQueryFilters()
             .AnyAsync(x => x.TenantId == tenantId && x.ConversationId == null, ct);
         if (!needsBackfill) return;
 
-        var messages = await db.EmailMessages
+        var messages = await db.EmailMessages.IgnoreQueryFilters()
             .Where(x => x.TenantId == tenantId && x.ConversationId == null)
             .OrderBy(x => x.OccurredAtUtc)
             .ToListAsync(ct);
@@ -83,7 +85,7 @@ public sealed class ConversationService
 
             var conversation = db.Conversations.Local
                 .FirstOrDefault(x => x.TenantId == tenantId && x.ThreadKey == threadKey)
-                ?? await db.Conversations
+                ?? await db.Conversations.IgnoreQueryFilters()
                     .FirstOrDefaultAsync(x => x.TenantId == tenantId && x.ThreadKey == threadKey, ct);
 
             if (conversation is null)
@@ -107,6 +109,7 @@ public sealed class ConversationService
                 conversation.UpdateParticipantContact(email, phone);
             }
 
+            if (conversation.MailAccountId is null && channelType == CommunicationChannelHelper.Email) conversation.SetMailAccount(lastMsg.MailAccountId);
             foreach (var message in group)
             {
                 message.SetConversationId(conversation.Id);

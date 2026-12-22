@@ -36,6 +36,8 @@ public sealed class MailAccount
     public IReadOnlyList<string> IncomingFolderList =>
         IncomingFolders.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) is { Length: > 0 } folders
             ? folders : [DefaultIncomingFolder];
+    /// <summary>Para qué es la casilla: decide qué lee la IA y quién la ve.</summary>
+    public MailUse Use { get; private set; }
     public bool IsActive { get; private set; }
     public bool AutoSyncEnabled { get; private set; }
     public bool IsDefaultSender { get; private set; }
@@ -51,7 +53,7 @@ public sealed class MailAccount
 
     public static MailAccount Create(Guid tenantId, MailAccountSettings settings, string protectedSecret, DateTime utcNow)
     {
-        var account = new MailAccount { Id = Guid.NewGuid(), TenantId = tenantId, CreatedAtUtc = utcNow };
+        var account = new MailAccount { Id = Guid.NewGuid(), TenantId = tenantId, CreatedAtUtc = utcNow, Use = MailUses.ForAddress(settings.EmailAddress) };
         account.Update(settings, protectedSecret, utcNow);
         return account;
     }
@@ -74,6 +76,7 @@ public sealed class MailAccount
         SignatureLogoUrl = string.IsNullOrWhiteSpace(settings.SignatureLogoUrl) ? null : settings.SignatureLogoUrl.Trim();
         IncomingFolders = string.IsNullOrWhiteSpace(settings.IncomingFolders) ? DefaultIncomingFolder : settings.IncomingFolders.Trim();
         SentFolder = string.IsNullOrWhiteSpace(settings.SentFolder) ? null : settings.SentFolder.Trim();
+        Use = settings.Use ?? Use;
         IsActive = settings.IsActive;
         IsDefaultSender = settings.IsDefaultSender;
         UpdatedAtUtc = utcNow;
@@ -123,4 +126,5 @@ public sealed record MailAccountSettings(
     string ImapHost, int ImapPort, bool ImapUseSsl,
     string SmtpHost, int SmtpPort, bool SmtpUseSsl,
     string? Username, bool IsActive, bool IsDefaultSender, string? Signature = null,
-    string? IncomingFolders = null, string? SentFolder = null, string? SignatureLogoUrl = null);
+    string? IncomingFolders = null, string? SentFolder = null, string? SignatureLogoUrl = null,
+    MailUse? Use = null);

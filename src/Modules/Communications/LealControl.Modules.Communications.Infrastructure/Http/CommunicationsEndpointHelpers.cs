@@ -93,6 +93,7 @@ internal static class CommunicationsEndpointHelpers
             message.Direction,
             message.BodyPreview,
             message.OccurredAtUtc,
+            channelType == CommunicationChannelHelper.Email ? message.MailAccountId : null,
             ct);
 
         message.SetConversationId(conversation.Id);

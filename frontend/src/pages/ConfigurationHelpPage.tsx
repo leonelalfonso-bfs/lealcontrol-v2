@@ -87,6 +87,14 @@ export function ConfigurationHelpPage() {
             <strong>Gmail</strong>: con una <em>contraseña de aplicación</em> (no la contraseña normal) o conectando con Google (OAuth).
             <strong> Microsoft</strong>: se conecta por OAuth. Para otros, servidor y puerto IMAP y SMTP.
           </Step>
+          <Step title="“Uso de la casilla”: Comercial, Servicios, Administración, Metrología, RRHH o Gerencia.">
+            Se propone según la dirección (rrhh@, admin@…) y se puede cambiar. Decide quién la ve:
+            <strong> Comercial y Servicios</strong>, todos los que usan Comunicaciones; <strong>Administración</strong>, quienes tienen
+            Finanzas o Compras; <strong>Metrología</strong>, quienes tienen Metrología o Calidad; <strong>RRHH</strong>, solo RRHH;
+            <strong> Gerencia</strong>, solo quienes administran la empresa. A los demás no les aparece en la bandeja ni en la ficha del cliente,
+            y no pueden escribir desde ella. La IA lee solo las comerciales. Un mismo mail recibido en dos casillas de distinto uso
+            queda en las dos, como conversaciones separadas. Las casillas las configura quien tiene Administración.
+          </Step>
           <Step title="Marcá “Remitente principal” en la casilla que manda facturas y presupuestos." />
           <Step title="Tocá “Probar”: tiene que decir “Conexión correcta”. “Recibir” trae los correos nuevos a la bandeja de Comunicaciones." />
           <Step title="Carpetas: “Carpetas a leer” (por defecto INBOX; podés sumar otras, como INBOX.CRM) y “Carpeta de enviados”.">
@@ -97,6 +105,7 @@ export function ConfigurationHelpPage() {
             Un mail recibido sin respuesta pasa a la carpeta SLA de la bandeja y a “Mis avisos” (y al resumen diario por mail), en rojo
             cuando pasa el doble del plazo. Cuentan solo los días hábiles: un mail del viernes a la tarde avisa el lunes a la tarde.
             Vincularlo a un cliente no lo da por atendido: el aviso se va cuando hay respuesta.
+            Vale para las casillas comerciales y de servicios; en las demás no hay plazo.
           </Step>
           <Step title="“Inteligencia artificial”: pegá la clave de la API de Anthropic, fijá el tope mensual y tocá “Probar la clave”.">
             La clave se crea en console.anthropic.com → API Keys (con un medio de pago cargado allá). Se guarda cifrada y no se vuelve

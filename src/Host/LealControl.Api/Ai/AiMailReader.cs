@@ -11,6 +11,7 @@ using LealControl.BuildingBlocks.Results;
 using LealControl.BuildingBlocks.Tenancy;
 using LealControl.Modules.Communications.Infrastructure.Domain;
 using LealControl.Modules.Communications.Infrastructure.Persistence;
+using LealControl.Modules.Communications.Infrastructure.Services;
 using LealControl.Modules.Crm.Application.Abstractions;
 using LealControl.Modules.Crm.Application.Customers;
 using LealControl.Modules.Crm.Domain.Activities;
@@ -101,8 +102,9 @@ public sealed partial class AiMailReader(IAiClient ai, AiKeyProtector keys, ILog
 
         await using var comms = new CommunicationsDbContext(new DbContextOptionsBuilder<CommunicationsDbContext>().UseNpgsql(connectionString).Options);
         var since = (settings.EnabledAtUtc ?? nowUtc) - Lookback;
-        var pending = await comms.Conversations
-            .Where(c => c.TenantId == tenantId && c.ChannelType == "email" && c.Status != Conversation.DiscardedStatus
+        // Solo las casillas comerciales: lo de RRHH, administración o gerencia no sale a la IA.
+        var pending = await ConversationAttention.Commercial(comms, tenantId)
+            .Where(c => c.ChannelType == "email" && c.Status != Conversation.DiscardedStatus
                 && c.LastIncomingAtUtc != null && c.LastIncomingAtUtc >= since
                 && (c.AiReadAtUtc == null || c.AiReadAtUtc < c.LastIncomingAtUtc))
             .OrderBy(c => c.LastIncomingAtUtc)
@@ -180,8 +182,8 @@ public sealed partial class AiMailReader(IAiClient ai, AiKeyProtector keys, ILog
 
         await using var comms = new CommunicationsDbContext(new DbContextOptionsBuilder<CommunicationsDbContext>().UseNpgsql(connectionString).Options);
         await comms.EnsureTablesCreatedAsync(ct);
-        var conversation = await comms.Conversations.FirstOrDefaultAsync(c => c.Id == conversationId && c.TenantId == tenantId, ct);
-        if (conversation is null) return new(false, null, "No se encontró la conversación.", null, null);
+        var conversation = await ConversationAttention.Commercial(comms, tenantId).FirstOrDefaultAsync(c => c.Id == conversationId, ct);
+        if (conversation is null) return new(false, null, "La IA lee solo las conversaciones de casillas comerciales.", null, null);
 
         await using var crm = new CrmDbContext(new DbContextOptionsBuilder<CrmDbContext>().UseNpgsql(connectionString).Options);
         var tenant = new TenantId(tenantId);

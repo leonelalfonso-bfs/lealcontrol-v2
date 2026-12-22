@@ -95,6 +95,7 @@ try
     builder.Services.AddSingleton<LealControl.Api.Security.PermissionResolver>();
     builder.Services.AddHttpContextAccessor();
     builder.Services.AddScoped<LealControl.BuildingBlocks.Security.ISensitiveDataAccess, LealControl.Api.Security.HttpSensitiveDataAccess>();
+    builder.Services.AddScoped<LealControl.Modules.Communications.Infrastructure.Services.IMailboxAccess, LealControl.Api.Security.HttpMailboxAccess>();
     builder.Services.AddSingleton<LealControl.BuildingBlocks.Security.IPermissionChangeNotifier>(sp =>
         sp.GetRequiredService<LealControl.Api.Security.PermissionResolver>());
     LealControl.Api.Notices.NoticeEndpoints.AddPersonalNotices(builder.Services);

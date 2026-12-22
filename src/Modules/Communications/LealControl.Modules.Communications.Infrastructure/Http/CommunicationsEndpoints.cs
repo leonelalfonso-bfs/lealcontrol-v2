@@ -51,6 +51,7 @@ public static class CommunicationsEndpoints
     public static IEndpointRouteBuilder MapCommunicationsModule(this IEndpointRouteBuilder endpoints)
     {
         var group = endpoints.MapGroup("/api/v1/communications");
+        group.AddEndpointFilter<MailboxVisibilityFilter>();
         group.MapCommunicationsMailEndpoints();
         group.MapCommunicationsMetaEndpoints(endpoints);
         return endpoints;

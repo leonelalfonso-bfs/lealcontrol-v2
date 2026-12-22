@@ -5,8 +5,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using LealControl.Modules.Communications.Infrastructure.Domain;
+using LealControl.Modules.Communications.Infrastructure.Http;
 using LealControl.Modules.Communications.Infrastructure.Persistence;
-using LealControl.Modules.Communications.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using MimeKit;
 
@@ -33,11 +33,14 @@ public sealed class MailSyncService
             .OrderBy(m => m.At)
             .ToList();
 
+        // Las casillas del mismo uso comparten hilos y no repiten un mail; las de otro uso van aparte.
+        var sameUse = await db.MailAccounts.Where(x => x.TenantId == account.TenantId && x.Use == account.Use).Select(x => x.Id).ToListAsync(ct);
+
         var added = 0;
         foreach (var (mime, outgoing, occurredAtUtc) in ordered)
         {
             var messageId = mime.MessageId ?? $"generated-{Guid.NewGuid():N}";
-            if (await db.EmailMessages.AnyAsync(x => x.TenantId == account.TenantId && x.InternetMessageId == messageId, ct))
+            if (await db.EmailMessages.AnyAsync(x => x.TenantId == account.TenantId && x.InternetMessageId == messageId && sameUse.Contains(x.MailAccountId), ct))
                 continue;
 
             var cleanPreview = MailSyncHelper.ExtractCleanPreview(mime);
@@ -45,7 +48,7 @@ public sealed class MailSyncService
             var contact = outgoing
                 ? mime.To.Mailboxes.FirstOrDefault()?.Address ?? ""
                 : mime.From.Mailboxes.FirstOrDefault()?.Address ?? "";
-            var threadKey = await MailThreading.ResolveThreadKeyAsync(db, account.TenantId, mime, contact, occurredAtUtc, ct);
+            var threadKey = await MailThreading.ResolveThreadKeyAsync(db, account.TenantId, account.Use, sameUse, mime, contact, occurredAtUtc, ct);
             var related = await db.EmailMessages.AsNoTracking()
                 .Where(x => x.TenantId == account.TenantId && x.ThreadKey == threadKey && x.RelatedEntityId != null)
                 .OrderByDescending(x => x.OccurredAtUtc)
@@ -69,7 +72,7 @@ public sealed class MailSyncService
                 htmlBody,
                 CommunicationChannelHelper.Email);
 
-            await ConversationServiceHelper.AttachMessageToConversationAsync(db, conversationService, email, ct: ct);
+            await CommunicationsEndpointHelpers.AttachMessageToConversationAsync(db, conversationService, email, ct: ct);
             db.EmailMessages.Add(email);
 
             foreach (var part in mime.Attachments)
@@ -119,44 +122,4 @@ internal static class MailSyncHelper
 
     private static string StripHtml(string html) =>
         System.Text.RegularExpressions.Regex.Replace(html, "<[^>]+>", " ").Trim();
-}
-
-internal static class ConversationServiceHelper
-{
-    public static async Task AttachMessageToConversationAsync(
-        CommunicationsDbContext db,
-        ConversationService conversationService,
-        EmailMessage message,
-        string? participantNameOverride = null,
-        CancellationToken ct = default)
-    {
-        var channelType = string.IsNullOrWhiteSpace(message.ChannelType)
-            ? CommunicationChannelHelper.InferChannelFromThreadKey(message.ThreadKey, message.InternetMessageId)
-            : message.ChannelType;
-
-        var participantId = ConversationService.ExtractParticipantId(
-            channelType, message.ThreadKey, message.FromAddress, message.ToAddresses, message.Direction);
-        var participantName = participantNameOverride ?? ConversationService.ExtractParticipantName(
-            message.Subject, channelType, participantId, message.FromAddress, message.ToAddresses, message.Direction);
-        var (email, phone) = ConversationService.ExtractContactFields(
-            channelType, participantId, message.FromAddress, message.ToAddresses, message.Direction);
-
-        var conversation = await conversationService.EnsureForMessageAsync(
-            db,
-            message.TenantId,
-            channelType,
-            message.ThreadKey,
-            participantId,
-            participantName,
-            email,
-            phone,
-            message.Direction,
-            message.BodyPreview,
-            message.OccurredAtUtc,
-            ct);
-
-        message.SetConversationId(conversation.Id);
-        // Conversación descartada que sigue descartada: se guarda solo la marca, sin contenido.
-        if (conversation.IsDiscarded) message.Redact();
-    }
 }
