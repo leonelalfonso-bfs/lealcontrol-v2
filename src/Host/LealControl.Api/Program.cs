@@ -110,6 +110,9 @@ try
     builder.Services.AddCommunicationsModule(builder.Configuration);
     builder.Services.AddFinanceModule(builder.Configuration);
     builder.Services.AddHumanResourcesModule(builder.Configuration);
+    // Persona: la ficha central de usuarios y empleados (la une el Host).
+    LealControl.BuildingBlocks.Persistence.TenantDbContextServiceCollectionExtensions.AddTenantDbContext<LealControl.Api.People.PeopleDbContext>(builder.Services);
+    builder.Services.AddScoped<LealControl.BuildingBlocks.People.IPeople, LealControl.Api.People.PeopleService>();
     builder.Services.AddFleetModule(builder.Configuration);
     // NoOp por defecto; AddAccountingModule registra el gateway real que encola en pending_documents.
     builder.Services.AddNoOpAccountingPostingGateway();
@@ -439,6 +442,7 @@ try
     LealControl.Api.Ai.AiEndpoints.MapAiEndpoints(app);
     LealControl.Api.Ai.CrmReview.MapCrmReview(app);
     LealControl.Api.Automation.CustomerMerge.MapCustomerMerge(app);
+    LealControl.Api.People.PeopleEndpoints.MapPeople(app);
     LealControl.Api.Automation.DirectoryArcaRefresh.MapDirectoryArcaRefresh(app);
     LealControl.Api.Automation.CrmSalesSyncEndpoints.MapCrmSalesSyncEndpoints(app);
     app.MapPublicWebhookEndpoints();

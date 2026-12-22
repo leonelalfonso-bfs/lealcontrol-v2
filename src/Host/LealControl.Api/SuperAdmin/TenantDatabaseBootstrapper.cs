@@ -167,6 +167,12 @@ public static class TenantDatabaseBootstrapper
             await quality.EnsureQualityTablesAsync(cancellationToken);
         }
 
+        // Al final: la primera carga de personas necesita las columnas que agregan RRHH y Configuración.
+        await using (var people = CreateContext<LealControl.Api.People.PeopleDbContext>(connectionString, "public"))
+        {
+            await people.EnsurePeopleTablesAsync(cancellationToken);
+        }
+
         Log.Information("Esquema verificado para base de datos {DbName}", dbName);
     }
 

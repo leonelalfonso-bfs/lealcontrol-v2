@@ -687,6 +687,8 @@ export type SensitivePermissions = { amounts: boolean; costs: boolean; salaries:
 
 export type TenantUser = {
   id: string;
+  /** Persona a la que pertenece el acceso (la misma en todos los módulos). */
+  personId?: string | null;
   fullName: string;
   email: string;
   role: string;

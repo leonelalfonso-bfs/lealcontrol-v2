@@ -46,6 +46,12 @@ export function HumanResourcesHelpPage() {
           <Step title="“🏦 3. Datos Bancarios”: banco, CBU (22 dígitos) y alias de la cuenta sueldo." />
           <Step title="Guardá. El legajo queda en la lista con su estado (activo, licencia o baja)." />
         </Steps>
+        <p style={{ margin: 0 }}>
+          <strong>Cada colaborador es una persona del sistema.</strong> Nombre, DNI, CUIL, mail y teléfono se cargan acá, una sola vez,
+          y son los mismos en todos los módulos. Si la persona además entra al sistema, su usuario toma el nombre del legajo: corregilo
+          acá y se corrige allá. Si vuelve a trabajar después de una baja, cargá el legajo nuevo con el mismo CUIL: el sistema lo reconoce
+          como la misma persona.
+        </p>
       </ManualPart>
 
       <ManualPart id="documentos" title="3. Legajo digital: documentos de ingreso y egreso">

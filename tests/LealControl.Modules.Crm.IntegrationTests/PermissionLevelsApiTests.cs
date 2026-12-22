@@ -128,6 +128,7 @@ public sealed class PermissionLevelsApiTests : IAsyncLifetime
     [InlineData("PATCH", "/api/v1/sales/production/orders/1/status", "inventory", PermissionLevel.Edit)]
     [InlineData("PUT", "/api/v1/hr/settings", "hr", PermissionLevel.Admin)]
     [InlineData("GET", "/api/v1/crm/opportunities", "sales", PermissionLevel.View)]
+    [InlineData("GET", "/api/v1/people", "hr", PermissionLevel.View)]
     public void Route_rules(string method, string path, string module, PermissionLevel level)
     {
         var requirement = PermissionRules.Resolve(method, path);
@@ -141,6 +142,7 @@ public sealed class PermissionLevelsApiTests : IAsyncLifetime
     [InlineData("/api/v1/company/settings")]
     [InlineData("/api/v1/communications/accounts")]
     [InlineData("/api/v1/auth/me")]
+    [InlineData("/api/v1/people/me")]
     public void Base_routes_are_not_subject_to_module_levels(string path) =>
         Assert.Null(PermissionRules.Resolve("POST", path));
 }

@@ -31,13 +31,30 @@ public sealed class CompanySettingsQueryHandler :
     private readonly CrmDbContext _dbContext;
     private readonly ITenantContext _tenantContext;
     private readonly LealControl.BuildingBlocks.Security.IPermissionChangeNotifier? _permissionChanges;
+    private readonly LealControl.BuildingBlocks.People.IPeople? _people;
 
     public CompanySettingsQueryHandler(CrmDbContext dbContext, ITenantContext tenantContext,
-        LealControl.BuildingBlocks.Security.IPermissionChangeNotifier? permissionChanges = null)
+        LealControl.BuildingBlocks.Security.IPermissionChangeNotifier? permissionChanges = null,
+        LealControl.BuildingBlocks.People.IPeople? people = null)
     {
         _dbContext = dbContext;
         _tenantContext = tenantContext;
         _permissionChanges = permissionChanges;
+        _people = people;
+    }
+
+    /// <summary>
+    /// Cada usuario es una persona: la indicada, una sin usuario con el mismo mail, o una nueva. Si la persona es
+    /// empleado, el nombre lo maneja RRHH y el usuario lo toma de ahí.
+    /// </summary>
+    private async Task<Error?> AttachPersonAsync(TenantUser user, Guid? personId, string fullName, CancellationToken ct)
+    {
+        if (_people is null) return null;
+        var person = await _people.SaveFromUserAsync(user.Id, personId, fullName, user.Email, ct);
+        if (person is null)
+            return Error.Validation("Crm.Users.Person", "La persona elegida no existe o ya tiene otro usuario.");
+        user.SetPerson(person.Id, person.DisplayName);
+        return null;
     }
 
     public async Task<Result<CompanySettingsDto>> Handle(GetCompanySettingsQuery request, CancellationToken cancellationToken)
@@ -269,7 +286,7 @@ public sealed class CompanySettingsQueryHandler :
         var overrides = PermissionCatalog.ReadOverrides(u.PermissionOverridesJson);
         return new TenantUserDto(u.Id, u.FullName, u.Email, u.Role, u.IsActive, u.CreatedAtUtc, u.AllowedModulesJson,
             u.IsTechnicalDirector, u.ProfileId, profile?.Name, overrides.IsEmpty ? null : overrides,
-            effective.Modules, effective.Sensitive);
+            effective.Modules, effective.Sensitive, u.PersonId);
     }
 
     /// <summary>Siempre tiene que quedar al menos un usuario activo que administre la configuración.</summary>
@@ -312,6 +329,8 @@ public sealed class CompanySettingsQueryHandler :
         user.ApplyPermissions(profile.Value, request.ProfileId is null
             ? PermissionProfilesBootstrap.OverridesPreservingModules(profile.Value, request.AllowedModulesJson)
             : request.Overrides);
+        if (await AttachPersonAsync(user, request.PersonId, request.FullName, cancellationToken) is { } personError)
+            return Result<TenantUserDto>.Failure(personError);
 
         _dbContext.TenantUsers.Add(user);
         await _dbContext.SaveChangesAsync(cancellationToken);
@@ -355,6 +374,8 @@ public sealed class CompanySettingsQueryHandler :
         if (wasAdmin && await WouldLeaveNoAdministratorAsync(tenantId, user.Id, stillAdmin, cancellationToken))
             return Result<TenantUserDto>.Failure(Error.Validation("Crm.Permissions.LastAdmin",
                 "Tiene que quedar al menos un usuario activo que administre la configuración y los usuarios."));
+        if (await AttachPersonAsync(user, user.PersonId, request.FullName, cancellationToken) is { } personError)
+            return Result<TenantUserDto>.Failure(personError);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
         _permissionChanges?.PermissionsChanged(tenantId.Value);

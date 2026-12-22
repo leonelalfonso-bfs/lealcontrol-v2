@@ -50,6 +50,8 @@ public static class PermissionRules
         ("/api/v1/accounting", "accounting"),
         ("/api/v1/purchases", "purchases"),
         ("/api/v1/hr", "hr"),
+        // Personas (usuarios y empleados): las ve RRHH y también quien administra usuarios.
+        ("/api/v1/people", "hr"),
         ("/api/v1/fleet", "fleet"),
         ("/api/v1/metrology", "metrology"),
         ("/api/v1/quality", "quality"),
@@ -62,7 +64,9 @@ public static class PermissionRules
         // Directorio (clientes y proveedores) es base del ERP.
         "/api/v1/crm/customers", "/api/v1/crm/suppliers", "/api/v1/automation/bcra",
         // El correo se usa desde Ventas y Directorio, sin contratar la bandeja.
-        "/api/v1/communications/accounts", "/api/v1/communications/messages"
+        "/api/v1/communications/accounts", "/api/v1/communications/messages",
+        // Cada usuario ve su propia persona.
+        "/api/v1/people/me"
     ];
 
     /// <summary>Acciones que comprometen: autorizar, anular, confirmar, cerrar, asentar.</summary>
@@ -87,7 +91,8 @@ public static class PermissionRules
             // Productos y depósitos se consultan para vender y comprar.
             var catalogRead = path.StartsWith("/api/v1/sales/products", StringComparison.OrdinalIgnoreCase)
                 || path.StartsWith("/api/v1/sales/warehouses", StringComparison.OrdinalIgnoreCase);
-            return new Requirement(module, PermissionLevel.View, catalogRead ? ["sales", "purchases"] : null);
+            var peopleRead = path.StartsWith("/api/v1/people", StringComparison.OrdinalIgnoreCase);
+            return new Requirement(module, PermissionLevel.View, catalogRead ? ["sales", "purchases"] : peopleRead ? ["administration"] : null);
         }
 
         var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
