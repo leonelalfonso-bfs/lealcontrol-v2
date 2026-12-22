@@ -173,7 +173,17 @@ export function UsersAndPermissions() {
   const deleteUser = (u: TenantUser) => {
     if (currentUser?.id === u.id) return;
     if (!window.confirm(`¿Eliminar a ${u.fullName} (${u.email})? No se puede deshacer.`)) return;
-    void run(async () => { await api.deleteTenantUser(u.id); }, "Usuario eliminado.");
+    void run(async () => {
+      try {
+        await api.deleteTenantUser(u.id);
+      } catch (e) {
+        // Colaborador o con registros de Calidad/Metrología: se desactiva en lugar de borrarlo.
+        const reason = e instanceof Error ? e.message : "";
+        if (!/desactiv/i.test(reason)) throw e;
+        if (!window.confirm(`${reason}\n\n¿Lo desactivo ahora?`)) throw new Error("No se eliminó: " + reason);
+        await api.updateTenantUser(u.id, { fullName: u.fullName, role: u.role, isActive: false, profileId: u.profileId ?? undefined });
+      }
+    }, "Listo.");
   };
 
   const setModuleOverride = (key: string, value: PermissionLevel | "") => {

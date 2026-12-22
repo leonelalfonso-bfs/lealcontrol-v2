@@ -32,11 +32,14 @@ public sealed class CompanySettingsQueryHandler :
     private readonly ITenantContext _tenantContext;
     private readonly LealControl.BuildingBlocks.Security.IPermissionChangeNotifier? _permissionChanges;
     private readonly LealControl.BuildingBlocks.People.IPeople? _people;
+    private readonly LealControl.BuildingBlocks.People.IUserRecords? _userRecords;
 
     public CompanySettingsQueryHandler(CrmDbContext dbContext, ITenantContext tenantContext,
         LealControl.BuildingBlocks.Security.IPermissionChangeNotifier? permissionChanges = null,
-        LealControl.BuildingBlocks.People.IPeople? people = null)
+        LealControl.BuildingBlocks.People.IPeople? people = null,
+        LealControl.BuildingBlocks.People.IUserRecords? userRecords = null)
     {
+        _userRecords = userRecords;
         _dbContext = dbContext;
         _tenantContext = tenantContext;
         _permissionChanges = permissionChanges;
@@ -403,6 +406,10 @@ public sealed class CompanySettingsQueryHandler :
                 "LastAdmin",
                 "No podés eliminar el único administrador activo de la empresa."));
         }
+
+        // Un colaborador, o alguien que figura en registros de Calidad o Metrología, se desactiva: no se borra.
+        if (_userRecords is not null && await _userRecords.WhyKeepAsync(user.Id, cancellationToken) is { } keep)
+            return Result<bool>.Failure(Error.Conflict("Crm.Users.HasRecords", keep));
 
         _dbContext.TenantUsers.Remove(user);
         await _dbContext.SaveChangesAsync(cancellationToken);

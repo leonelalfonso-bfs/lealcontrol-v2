@@ -62,6 +62,11 @@ export function HumanResourcesHelpPage() {
           autoelevadorista o técnico, y cargale licencia, LINTI, carnet de autoelevador y apto médico con su vencimiento. Flota los usa
           para asignar trabajos y cargas de combustible, pero no los modifica. Los vencimientos llegan a “Mis avisos” de quien tiene RRHH.
         </p>
+        <p style={{ margin: 0 }}>
+          <strong>Baja de alguien que entra al sistema:</strong> al guardar el legajo como “Egresado / Baja”, si la persona tiene usuario activo
+          el sistema pregunta si desactivarle el acceso (si no administrás usuarios, te dice a quién avisar). Si queda activo, quien administra
+          usuarios lo ve en “Mis avisos” como “Dados de baja con acceso al sistema”.
+        </p>
       </ManualPart>
 
       <ManualPart id="documentos" title="3. Legajo digital: documentos de ingreso y egreso">

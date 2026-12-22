@@ -790,6 +790,7 @@ export const api = {
     request<import("./types").Person[]>(`/api/v1/people${search ? `?search=${encodeURIComponent(search)}` : ""}`),
   getPerson: (id: string) => request<import("./types").Person>(`/api/v1/people/${id}`),
   peopleSuggestions: () => request<import("./types").PeopleSuggestion[]>("/api/v1/people/suggestions"),
+  deactivatePersonAccess: (personId: string) => request<void>(`/api/v1/people/${personId}/deactivate-access`, { method: "POST" }),
   mergePeople: (keepId: string, removeId: string) =>
     request<import("./types").Person>("/api/v1/people/merge", { method: "POST", body: JSON.stringify({ keepId, removeId }) }),
   createTenantUser: (body: { fullName: string; email: string; role: string; password?: string; allowedModulesJson?: string; profileId?: string; overrides?: import("./types").PermissionOverrides | null; personId?: string }) =>
