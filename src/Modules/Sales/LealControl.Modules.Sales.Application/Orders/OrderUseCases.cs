@@ -24,7 +24,9 @@ public sealed record CreateOrderFromQuoteCommand(
     Guid QuoteId,
     IReadOnlyList<Guid>? IncludeOptionalLineIds = null,
     IReadOnlyList<Guid>? SelectedLineIds = null,
-    string? CustomerPurchaseOrder = null)
+    string? CustomerPurchaseOrder = null,
+    /// <summary>Los opcionales no confirmados pasan igual, como repuestos posibles: con su precio y sin sumar al total.</summary>
+    bool KeepOptionalLines = false)
     : IRequest<Result<OrderDto>>;
 
 public sealed record UpdateOrderCommand(Guid Id, OrderWriteModel Model)
@@ -312,6 +314,14 @@ internal sealed class CreateOrderFromQuoteCommandHandler : IRequestHandler<Creat
                 line.TaxRate,
                 isOptional: false,
                 sourceQuoteLineId: line.Id.Value);
+        }
+        if (request.KeepOptionalLines)
+        {
+            foreach (var line in quote.Lines.Where(line => line.IsOptional && !linesToAdd.Contains(line)))
+            {
+                order.AddLine(line.ProductId, line.Description, line.Quantity, line.UnitPrice, line.CurrencyCode, line.DiscountPercent, line.TaxRate,
+                    isOptional: true, sourceQuoteLineId: line.Id.Value);
+            }
         }
 
         // Marcar la cotización como Ordered

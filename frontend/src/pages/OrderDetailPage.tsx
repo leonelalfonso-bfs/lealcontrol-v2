@@ -14,7 +14,7 @@ export function OrderDetailPage() {
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [showEmail, setShowEmail] = useState(false);
   const [canRemit, setCanRemit] = useState<boolean | null>(null);
-  const [hasDeliveredRemito, setHasDeliveredRemito] = useState(false);
+  const [hasRemito, setHasRemito] = useState(false);
 
   const loadData = async () => {
     if (!id) return;
@@ -25,18 +25,20 @@ export function OrderDetailPage() {
       setOrder(ord);
       try {
         const remitos = await api.listRemitos();
-        setHasDeliveredRemito(remitos.some((r) => r.orderId === id && r.status === "Delivered"));
+        setHasRemito(remitos.some((r) => r.orderId === id && r.status !== "Cancelled"));
         const keyFor = (productId: string | null | undefined, description: string) =>
           productId ? "P:" + productId.toLowerCase() : "D:" + description.replace(/\s*\(S\/N:.*\)\s*$/i, "").trim().toUpperCase();
         const ordered = new Map<string, number>();
         const delivered = new Map<string, number>();
         for (const line of ord.lines) {
+          if (line.isOptional) continue;
           const key = keyFor(line.productId, line.description);
           ordered.set(key, (ordered.get(key) ?? 0) + line.quantity);
         }
         for (const remito of remitos) {
           if (remito.orderId !== id || remito.status.toLowerCase() === "cancelled") continue;
           for (const item of remito.items) {
+            if (item.usedInService) continue;
             const key = keyFor(item.productId, item.description);
             delivered.set(key, (delivered.get(key) ?? 0) + item.quantity);
           }
@@ -135,9 +137,9 @@ export function OrderDetailPage() {
               {canRemit === false ? "Pedido remitido" : "Entrega no disponible"}
             </span>
           )}
-          <Link className="btn" to={hasDeliveredRemito ? "/remitos" : "/facturas/nueva?order_id=" + order.id}
+          <Link className="btn" to={hasRemito ? "/remitos" : "/facturas/nueva?order_id=" + order.id}
            >
-            {hasDeliveredRemito ? "📄 Facturar desde remito" : "📄 Emitir Factura"}
+            {hasRemito ? "📄 Facturar desde remito" : "📄 Emitir Factura"}
           </Link>
           <button
             type="button"
@@ -249,7 +251,7 @@ export function OrderDetailPage() {
                 <tr key={l.id}>
                   <td>
                     {l.description}
-                    {l.isOptional && <span className="muted" style={{ marginLeft: 6 }}>(OPCIONAL)</span>}
+                    {l.isOptional && <span className="muted" style={{ marginLeft: 6 }}>(repuesto posible: no suma al total)</span>}
                   </td>
                   <td>{l.quantity}</td>
                   <td>

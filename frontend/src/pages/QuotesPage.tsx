@@ -21,6 +21,7 @@ export function QuotesPage() {
   const [convertQuote, setConvertQuote] = useState<Quote | null>(null);
   const [selectedLineIds, setSelectedLineIds] = useState<string[]>([]);
   const [convertOc, setConvertOc] = useState("");
+  const [keepOptional, setKeepOptional] = useState(true);
   const [converting, setConverting] = useState(false);
 
   const fetchQuotes = async () => {
@@ -167,7 +168,7 @@ export function QuotesPage() {
     }
     try {
       setConverting(true);
-      const order = await api.createOrderFromQuote(convertQuote.id, [], selectedLineIds, convertOc);
+      const order = await api.createOrderFromQuote(convertQuote.id, [], selectedLineIds, convertOc, keepOptional);
       setConvertQuote(null);
       setConvertOc("");
       navigate(`/pedidos/${order.id}`);
@@ -440,6 +441,14 @@ export function QuotesPage() {
                 );
               })}
             </div>
+            {(convertQuote.lines || []).some((l) => l.isOptional && !selectedLineIds.includes(l.id)) && (
+              <label className="check-label" style={{ flexDirection: "row", alignItems: "flex-start", gap: 8, marginTop: 12 }}>
+                <input type="checkbox" checked={keepOptional} onChange={(e) => setKeepOptional(e.target.checked)} style={{ marginTop: 3 }} />
+                <span>Dejar los opcionales sin tildar como <strong>repuestos posibles</strong>
+                  <span className="muted t-small" style={{ display: "block" }}>Quedan en el pedido con su precio y sin sumar al total. En un servicio, la orden los trae para completar lo que se usó.</span>
+                </span>
+              </label>
+            )}
             <div className="toolbar" style={{ justifyContent: "space-between", alignItems: "center", marginTop: 16 }}>
               <span className="muted t-small">
                 {selectedLineIds.length} de {(convertQuote.lines || []).length} ítems seleccionados

@@ -2,7 +2,7 @@ import { FormEvent, ReactNode, useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import type { NoSalesOrderReason, RemitoOption, ResourceStatus, SalesOrderToCoordinate, ServiceOrder } from "../api/types";
-import { ServiceOrderPartsSection } from "../components/sales/ServiceOrderPartsSection";
+import { ServiceOrderClosingSection } from "../components/sales/ServiceOrderClosingSection";
 import { useCan } from "../context/PermissionsContext";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import { NO_ORDER_REASONS, civilDate, fromArLocalInput, rangeText, serviceOrderOrigin, serviceOrderStatusBadge, serviceOrderStatusLabel, toArLocalInput } from "../lib/fleet";
@@ -47,7 +47,6 @@ export function ServiceOrderPage() {
   const navigate = useNavigate();
   const seesSales = useCan("sales", "View");
   const canEdit = useCan("sales", "Edit");
-  const canCancel = useCan("sales", "Approve");
   const [params] = useSearchParams();
   const [order, setOrder] = useState<ServiceOrder | null>(null);
   const [form, setForm] = useState<Form>(() => {
@@ -69,14 +68,13 @@ export function ServiceOrderPage() {
   const debouncedRemito = useDebouncedValue(remitoSearch, 300);
   const [salesOrders, setSalesOrders] = useState<SalesOrderToCoordinate[]>([]);
   const [availability, setAvailability] = useState<{ people: ResourceStatus[]; vehicles: ResourceStatus[] } | null>(null);
-  const [complete, setComplete] = useState<{ workPerformed: string; observations: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   const editable = canEdit && (!order || order.status === "Pending" || order.status === "Scheduled" || order.status === "InProgress");
   // El remito que se generó desde la orden ya no se cambia; el que se vinculó a una garantía, sí.
-  const remitoFixed = Boolean(order?.stockAppliedAt);
+  const remitoFixed = Boolean(order?.remitoGenerated);
 
   useEffect(() => {
     if (!id) return;
@@ -208,8 +206,8 @@ export function ServiceOrderPage() {
 
       <form className="card pad stack" style={{ gap: 14, marginBottom: 20 }} onSubmit={(e) => void save(e)}>
         <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-          <button type="button" disabled={!editable} className={`btn compact ${form.mode === "sales" ? "" : "btn-outline"}`} onClick={() => { setForm({ ...form, mode: "sales" }); setLookup(""); }}>De un pedido de venta</button>
-          <button type="button" disabled={!editable} className={`btn compact ${form.mode === "none" ? "" : "btn-outline"}`} onClick={() => { setForm({ ...form, mode: "none" }); setLookup(""); }}>Sin pedido…</button>
+          <button type="button" disabled={!editable || remitoFixed} className={`btn compact ${form.mode === "sales" ? "" : "btn-outline"}`} onClick={() => { setForm({ ...form, mode: "sales" }); setLookup(""); }}>De un pedido de venta</button>
+          <button type="button" disabled={!editable || remitoFixed} className={`btn compact ${form.mode === "none" ? "" : "btn-outline"}`} onClick={() => { setForm({ ...form, mode: "none" }); setLookup(""); }}>Sin pedido…</button>
         </div>
 
         {form.mode === "none" ? (
@@ -266,7 +264,7 @@ export function ServiceOrderPage() {
             {form.salesOrderId ? (
               <div className="row" style={{ gap: 8, alignItems: "center" }}>
                 <strong>{form.salesOrderLabel || "Pedido elegido"}</strong>
-                {editable && <button type="button" className="btn btn-outline compact" onClick={() => setForm({ ...form, salesOrderId: "", salesOrderLabel: "" })}>Cambiar</button>}
+                {editable && !remitoFixed && <button type="button" className="btn btn-outline compact" onClick={() => setForm({ ...form, salesOrderId: "", salesOrderLabel: "" })}>Cambiar</button>}
               </div>
             ) : (
               <>
@@ -319,45 +317,7 @@ export function ServiceOrderPage() {
         )}
       </form>
 
-      {order && order.status !== "Pending" && (
-        <ServiceOrderPartsSection order={order} onChanged={async () => { const o = await api.getServiceOrder(order.id); setOrder(o); }} />
-      )}
-
-      {order && (
-        <section className="card pad stack" style={{ gap: 12 }}>
-          <h3 style={{ margin: 0 }}>Ejecución</h3>
-          {order.status === "Completed" ? (
-            <>
-              <div><span className="muted">Trabajo realizado</span><p style={{ margin: "4px 0", whiteSpace: "pre-line" }}>{order.workPerformed}</p></div>
-              {order.observations && <div><span className="muted">Observaciones</span><p style={{ margin: "4px 0", whiteSpace: "pre-line" }}>{order.observations}</p></div>}
-            </>
-          ) : order.status === "Cancelled" ? <p className="muted" style={{ margin: 0 }}>Orden cancelada.</p> : complete ? (
-            <div className="stack" style={{ gap: 10 }}>
-              <label>Trabajo realizado *
-                <textarea rows={3} maxLength={4000} value={complete.workPerformed} onChange={(e) => setComplete({ ...complete, workPerformed: e.target.value })} />
-              </label>
-              <label>Observaciones
-                <textarea rows={2} maxLength={2000} value={complete.observations} onChange={(e) => setComplete({ ...complete, observations: e.target.value })} />
-              </label>
-              <div className="row" style={{ justifyContent: "flex-end", gap: 8 }}>
-                <button type="button" className="btn btn-outline" onClick={() => setComplete(null)}>Cancelar</button>
-                <button type="button" className="btn" disabled={busy || !complete.workPerformed.trim()}
-                  onClick={() => void run(() => api.completeServiceOrder(order.id, complete), "Orden terminada.").then((r) => r && setComplete(null))}>Terminar orden</button>
-              </div>
-            </div>
-          ) : !canEdit ? <p className="muted" style={{ margin: 0 }}>Todavía no se terminó. La cierra la oficina, desde Ventas.</p> : (
-            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-              {order.status === "Scheduled" && <button type="button" className="btn btn-outline" disabled={busy} onClick={() => void run(() => api.startServiceOrder(order.id), "Orden en curso.")}>Iniciar</button>}
-              {(order.status === "Scheduled" || order.status === "InProgress") && <button type="button" className="btn" onClick={() => setComplete({ workPerformed: "", observations: "" })}>Terminar…</button>}
-              {canCancel && <button type="button" className="btn btn-outline" disabled={busy} onClick={() => {
-                if (!window.confirm(`¿Cancelar ${order.code}? Libera a las personas y unidades asignadas.`)) return;
-                void run(() => api.cancelServiceOrder(order.id), "Orden cancelada.");
-              }}>Cancelar orden</button>}
-              {order.status === "Pending" && <span className="muted t-small" style={{ alignSelf: "center" }}>Poné inicio y fin para programarla.</span>}
-            </div>
-          )}
-        </section>
-      )}
+      {order && <ServiceOrderClosingSection order={order} onChanged={(o) => { setOrder(o); setForm(fromOrder(o)); }} />}
     </div>
   );
 }

@@ -1941,6 +1941,9 @@ namespace LealControl.Modules.Sales.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("Billable")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasMaxLength(80)
@@ -1951,6 +1954,10 @@ namespace LealControl.Modules.Sales.Infrastructure.Persistence.Migrations
                         .HasMaxLength(512)
                         .HasColumnType("character varying(512)");
 
+                    b.Property<decimal>("DiscountPercent")
+                        .HasPrecision(8, 4)
+                        .HasColumnType("numeric(8,4)");
+
                     b.Property<Guid?>("ProductId")
                         .HasColumnType("uuid");
 
@@ -1960,10 +1967,21 @@ namespace LealControl.Modules.Sales.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("RemitoId")
                         .HasColumnType("uuid");
 
+                    b.Property<decimal?>("TaxRate")
+                        .HasPrecision(8, 4)
+                        .HasColumnType("numeric(8,4)");
+
                     b.Property<string>("UnitMeasure")
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
+
+                    b.Property<decimal?>("UnitPrice")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<bool>("UsedInService")
+                        .HasColumnType("boolean");
 
                     b.HasKey("Id");
 

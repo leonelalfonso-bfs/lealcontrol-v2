@@ -223,19 +223,35 @@ public sealed class ServiceOrder
     public string? WorkPerformed { get; set; }
     public string? Observations { get; set; }
     public DateTime? CompletedAtUtc { get; set; }
-    /// <summary>
-    /// Remito de Ventas: el generado desde la orden o, en una garantía, uno que ya existía (ese ya movió su stock y
-    /// StockAppliedAtUtc queda vacío).
-    /// </summary>
+    /// <summary>Remito de Ventas: el generado desde la orden, antes del trabajo, o el que ya existía en una garantía.</summary>
     public Guid? RemitoId { get; set; }
     public string? RemitoNumber { get; set; }
-    /// <summary>Cuándo se descontó el stock de los repuestos (remito y consumo). Después ya no se editan.</summary>
+    /// <summary>El remito salió de esta orden. Falso en una garantía vinculada a uno que ya existía (ese ya movió su stock).</summary>
+    public bool RemitoGenerated { get; set; }
+    /// <summary>Cuándo se descontó el stock de los repuestos: al cerrar la orden. Después ya no se editan.</summary>
     public DateTime? StockAppliedAtUtc { get; set; }
+    /// <summary>Quién controló los repuestos y los precios y cerró la orden. Vacío en las cerradas antes de este circuito.</summary>
+    public string? ClosedBy { get; set; }
+    /// <summary>Remito firmado por el cliente (PDF o foto).</summary>
+    public string? SignedFileKey { get; set; }
+    public string? SignedFileName { get; set; }
+    public string? SignedFileType { get; set; }
     public string? CreatedBy { get; set; }
     public DateTime CreatedAtUtc { get; set; }
 }
 
-/// <summary>Repuesto o material usado en una orden de servicio.</summary>
+/// <summary>Lo que pasó con una orden: remito, cierre, reapertura, cancelación. No se edita ni se borra.</summary>
+public sealed class ServiceOrderEvent
+{
+    public Guid Id { get; set; }
+    public Guid TenantId { get; set; }
+    public Guid ServiceOrderId { get; set; }
+    public DateTime AtUtc { get; set; }
+    public string By { get; set; } = "";
+    public string Text { get; set; } = "";
+}
+
+/// <summary>Repuesto o material de una orden de servicio: posible (cantidad 0) o usado.</summary>
 public sealed class ServiceOrderItem
 {
     public Guid Id { get; set; }
@@ -249,4 +265,13 @@ public sealed class ServiceOrderItem
     public string Unit { get; set; } = "UN";
     public string? SerialNumbers { get; set; }
     public int Position { get; set; }
+    /// <summary>Se cobra. Sin cargo sale igual del stock.</summary>
+    public bool Billable { get; set; } = true;
+    /// <summary>Precio en la moneda del pedido (pesos si no hay). Solo lo ve quien tiene Ventas.</summary>
+    public decimal? UnitPrice { get; set; }
+    /// <summary>Descuento con el general del pedido ya combinado.</summary>
+    public decimal DiscountPercent { get; set; }
+    public decimal? TaxRate { get; set; }
+    /// <summary>Estaba cotizado como opcional en el pedido.</summary>
+    public bool Quoted { get; set; }
 }

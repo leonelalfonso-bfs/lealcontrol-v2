@@ -101,11 +101,12 @@ export function RemitoFormPage() {
             for (const remito of remitos) {
               if (remito.orderId !== orderId || remito.status.toLowerCase() === "cancelled") continue;
               for (const item of remito.items) {
+                if (item.usedInService) continue;
                 const key = keyFor(item.productId, item.description);
                 delivered.set(key, (delivered.get(key) ?? 0) + item.quantity);
               }
             }
-            const pendingLines = (order.lines || []).map((i) => {
+            const pendingLines = (order.lines || []).filter((i) => !i.isOptional).map((i) => {
               const key = keyFor(i.productId, i.description);
               const alreadyDelivered = Math.min(i.quantity, delivered.get(key) ?? 0);
               delivered.set(key, Math.max(0, (delivered.get(key) ?? 0) - i.quantity));

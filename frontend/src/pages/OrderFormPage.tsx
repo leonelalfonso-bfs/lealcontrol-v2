@@ -372,6 +372,7 @@ export function OrderFormPage() {
                     <th style={{ width: "10%" }}>Cant.</th>
                     <th style={{ width: "15%" }}>Precio Unit. ({currency})</th>
                     <th style={{ width: "10%" }}>IVA %</th>
+                    <th title="Repuesto posible: queda con su precio, sin sumar al total">Posible</th>
                     <th className="t-right">Quitar</th>
                   </tr>
                 </thead>
@@ -424,6 +425,15 @@ export function OrderFormPage() {
                           <option value={27}>27%</option>
                           <option value={0}>0%</option>
                         </select>
+                      </td>
+                      <td>
+                        <input
+                          type="checkbox"
+                          aria-label={`Renglón ${idx + 1}: repuesto posible`}
+                          title="Repuesto posible: queda con su precio, sin sumar al total. En un servicio, se carga al cerrar la orden si se usó."
+                          checked={line.isOptional}
+                          onChange={(e) => updateLine(idx, { isOptional: e.target.checked })}
+                        />
                       </td>
                       <td className="t-right">
                         <button

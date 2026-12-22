@@ -1102,7 +1102,9 @@ export function InventoryPage() {
                 <option value="TransferIn">📥 Transferencia Entrada</option>
                 <option value="SaleDelivery">📦 Remito de Venta</option>
                 <option value="SaleDeliveryReturn">↩ Devolución de Remito</option>
-                <option value="Consumption">🔧 Consumo en servicio</option>
+                <option value="ServiceParts">🔧 Repuesto usado en servicio</option>
+                <option value="RemitoReverted">↩ Remito anulado o reabierto</option>
+                <option value="Consumption">🔧 Consumo interno</option>
               </select>
             </div>
           </div>
@@ -1153,8 +1155,12 @@ export function InventoryPage() {
                                 ? "📦 Remito de Venta"
                                 : m.movementType === "SaleDeliveryReturn"
                                 ? "↩ Devolución de Remito"
+                                : m.movementType === "ServiceParts"
+                                ? "🔧 Repuesto usado en servicio"
+                                : m.movementType === "RemitoReverted"
+                                ? "↩ Remito anulado o reabierto"
                                 : m.movementType === "Consumption"
-                                ? "🔧 Consumo en servicio"
+                                ? "🔧 Consumo interno"
                                 : m.movementType}
                             </span>
                           </td>

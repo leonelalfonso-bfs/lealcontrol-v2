@@ -5,7 +5,7 @@ import { RemitoDocument } from "../components/CommercialDocuments";
 import { api } from "../api/client";
 import { EmailComposer } from "../components/EmailComposer";
 import { useDocumentTemplate } from "../context/DocumentTemplateContext";
-import { type CompanySettings, type CustomerDetail, type Remito } from "../api/types";
+import { type CompanySettings, type CustomerDetail, type Remito, type ServiceOrderItem } from "../api/types";
 
 export function RemitoPrintPage() {
   const { id } = useParams<{ id: string }>();
@@ -14,6 +14,7 @@ export function RemitoPrintPage() {
 
   const [remito, setRemito] = useState<Remito | null>(null);
   const [customer, setCustomer] = useState<CustomerDetail | null>(null);
+  const [parts, setParts] = useState<ServiceOrderItem[] | null>(null);
   const [company, setCompany] = useState<CompanySettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
@@ -31,6 +32,11 @@ export function RemitoPrintPage() {
         ]);
         setRemito(r);
         setCompany(comp);
+        // Remito que se lleva a un servicio: los repuestos posibles, para completar a mano.
+        if (r.status === "InService") {
+          const [serviceOrder] = await api.listServiceOrders({ remitoId: r.id });
+          setParts(serviceOrder ? await api.listServiceOrderItems(serviceOrder.id) : []);
+        }
 
         if (r.customerId && r.customerId !== "00000000-0000-0000-0000-000000000000") {
           const cust = await api.getCustomer(r.customerId).catch(() => null);
@@ -149,7 +155,7 @@ export function RemitoPrintPage() {
       )}
 
       <div style={{ width: "720px", maxWidth: "100%", margin: "0 auto", boxShadow: "0 16px 45px rgba(22, 38, 64, 0.22)" }}>
-        <RemitoDocument remito={remito} customer={customer} company={company} />
+        <RemitoDocument remito={remito} parts={parts} customer={customer} company={company} />
       </div>
     </div>
   );

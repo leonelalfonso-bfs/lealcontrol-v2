@@ -6,6 +6,9 @@ import { ExcelToolbar } from "../components/ExcelTools";
 import { SearchField } from "../components/ui/SearchField";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 
+/** Entregado, sin facturar y con algo para cobrar (lo de garantía o cortesía no se factura). */
+const canInvoice = (r: Remito) => r.status === "Delivered" && !r.invoiceId && r.items.some((i) => i.billable);
+
 export function RemitosPage() {
   const navigate = useNavigate();
   const [items, setItems] = useState<Remito[]>([]);
@@ -13,6 +16,7 @@ export function RemitosPage() {
   const debouncedSearch = useDebouncedValue(search);
   const [statusFilter, setStatusFilter] = useState("All");
   const [invoiceFilter, setInvoiceFilter] = useState<"All" | "Pending" | "Invoiced">("All");
+  const [selected, setSelected] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -30,7 +34,7 @@ export function RemitosPage() {
 
   const filteredItems = items.filter((r) => {
     if (invoiceFilter === "Pending") {
-      return !r.invoiceId && r.status === "Delivered";
+      return canInvoice(r);
     }
     if (invoiceFilter === "Invoiced") {
       return !!r.invoiceId;
@@ -39,8 +43,20 @@ export function RemitosPage() {
   });
 
   const totalDelivered = items.filter((i) => i.status === "Delivered").length;
-  const totalPendingInvoice = items.filter((i) => i.status === "Delivered" && !i.invoiceId).length;
+  const totalPendingInvoice = items.filter(canInvoice).length;
   const totalInvoiced = items.filter((i) => !!i.invoiceId).length;
+
+  // Varios remitos en una factura: siempre del mismo cliente.
+  const chosen = items.filter((r) => selected.includes(r.id) && canInvoice(r));
+  const openServiceOrder = async (remitoId: string) => {
+    try {
+      const [order] = await api.listServiceOrders({ remitoId });
+      if (order) navigate(`/ventas/ordenes-servicio/${order.id}`);
+      else setError("No se encontró la orden de servicio de este remito.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo abrir la orden de servicio.");
+    }
+  };
 
   return (
     <>
@@ -112,6 +128,7 @@ export function RemitosPage() {
           >
             <option value="All">Todos los Estados</option>
             <option value="Delivered">🟢 Entregado</option>
+            <option value="InService">🛠️ En servicio</option>
             <option value="Draft">🟡 Borrador</option>
             <option value="Cancelled">🔴 Anulado</option>
           </select>
@@ -138,6 +155,20 @@ export function RemitosPage() {
         )}
       </div>
 
+      {chosen.length > 0 && (
+        <div className="card pad row" style={{ marginBottom: 20, justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
+          <span>
+            <strong>{chosen.length} remito{chosen.length > 1 ? "s" : ""}</strong> de {chosen[0].customerName}: {chosen.map((r) => r.remitoNumber).join(", ")}
+          </span>
+          <div className="row" style={{ gap: 8 }}>
+            <button type="button" className="btn btn-outline compact" onClick={() => setSelected([])}>Limpiar</button>
+            <button type="button" className="btn compact" onClick={() => navigate(`/facturas/nueva?remito_id=${chosen.map((r) => r.id).join(",")}`)}>
+              📄 {chosen.length > 1 ? "Facturar juntos" : "Facturar"}
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="card">
         {loading ? (
           <p className="pad muted">Cargando remitos…</p>
@@ -150,6 +181,7 @@ export function RemitosPage() {
             <table>
               <thead>
                 <tr>
+                  <th aria-label="Elegir para facturar"></th>
                   <th>N° Remito</th>
                   <th>Fecha Emisión</th>
                   <th>Cliente / Destinatario</th>
@@ -168,6 +200,18 @@ export function RemitosPage() {
 
                   return (
                     <tr key={r.id}>
+                      <td>
+                        {canInvoice(r) && (
+                          <input
+                            type="checkbox"
+                            aria-label={`Elegir el remito ${r.remitoNumber} para facturar`}
+                            title={chosen.length > 0 && chosen[0].customerId !== r.customerId ? "Solo se facturan juntos los remitos de un mismo cliente" : "Elegir para facturar junto con otros"}
+                            disabled={chosen.length > 0 && chosen[0].customerId !== r.customerId}
+                            checked={selected.includes(r.id)}
+                            onChange={(e) => setSelected((prev) => (e.target.checked ? [...prev, r.id] : prev.filter((x) => x !== r.id)))}
+                          />
+                        )}
+                      </td>
                       <td>
                         <strong>🚚 {r.remitoNumber}</strong>
                         {r.orderId && (
@@ -189,6 +233,7 @@ export function RemitosPage() {
                       </td>
                       <td>
                         {r.status === "Delivered" && <span className="badge ok">🟢 Entregado</span>}
+                        {r.status === "InService" && <span className="badge warn">🛠️ En servicio</span>}
                         {r.status === "Draft" && <span className="badge warn">🟡 Borrador</span>}
                         {r.status === "Cancelled" && <span className="badge off">🔴 Anulado</span>}
                       </td>
@@ -200,6 +245,10 @@ export function RemitosPage() {
                           >
                             ✓ Factura {r.invoiceNumber || "Emitida"}
                           </span>
+                        ) : r.status === "InService" ? (
+                          <span className="muted t-small">Al cerrar la orden</span>
+                        ) : isDelivered && !canInvoice(r) ? (
+                          <span className="muted t-small">Sin cargo</span>
                         ) : isDelivered ? (
                           <span
                             className="badge warn t-warn t-strong t-small"
@@ -223,7 +272,12 @@ export function RemitosPage() {
                               ↩ Devoluciones
                             </button>
                           )}
-                          {!isInvoiced && isDelivered && (
+                          {r.status === "InService" && (
+                            <button type="button" className="btn btn-primary compact" onClick={() => void openServiceOrder(r.id)}>
+                              🛠️ Cerrar la orden
+                            </button>
+                          )}
+                          {canInvoice(r) && (
                             <button
                               type="button"
                               className="btn btn-primary compact"

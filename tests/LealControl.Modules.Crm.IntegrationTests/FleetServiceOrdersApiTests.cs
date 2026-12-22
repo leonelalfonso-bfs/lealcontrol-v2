@@ -221,6 +221,9 @@ public sealed class FleetServiceOrdersApiTests : IAsyncLifetime
         // Ver las órdenes no abre el resto de Ventas.
         Assert.Equal(HttpStatusCode.Forbidden, (await technician.GetAsync("/api/v1/sales/orders")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await technician.GetAsync("/api/v1/sales/remitos")).StatusCode);
+        // El cierre lleva precios: es solo de Ventas.
+        Assert.Equal(HttpStatusCode.Forbidden, (await technician.GetAsync($"{Orders}/{order}/closing")).StatusCode);
+        await Json(await sales.GetAsync($"{Orders}/{order}/closing"));
     }
 
     [Fact]
@@ -230,10 +233,18 @@ public sealed class FleetServiceOrdersApiTests : IAsyncLifetime
         await using var db = new NpgsqlConnection(_factory.DatabaseConnectionString);
         await db.OpenAsync();
         var id = Guid.NewGuid();
+        var withRemito = Guid.NewGuid();
         await using (var cmd = new NpgsqlCommand($"""
-            ALTER TABLE fleet."ServiceOrders" DROP COLUMN "NoOrderReason";
+            ALTER TABLE fleet."ServiceOrders" DROP COLUMN "NoOrderReason", DROP COLUMN "RemitoGenerated", DROP COLUMN "ClosedBy",
+                DROP COLUMN "SignedFileKey", DROP COLUMN "SignedFileName", DROP COLUMN "SignedFileType";
+            ALTER TABLE fleet."ServiceOrderItems" DROP COLUMN "Billable", DROP COLUMN "UnitPrice", DROP COLUMN "DiscountPercent", DROP COLUMN "TaxRate", DROP COLUMN "Quoted";
+            DROP TABLE fleet."ServiceOrderEvents";
             INSERT INTO fleet."ServiceOrders" ("Id", "TenantId", "Number", "CustomerName", "Description", "CreatedAtUtc")
             VALUES ('{id}', '{CrmWebApplicationFactory.DemoTenantId}', 7, 'Cliente anterior', 'Trabajo anterior', now());
+            INSERT INTO fleet."ServiceOrders" ("Id", "TenantId", "Number", "Status", "StartUtc", "EndUtc", "CustomerName", "Description", "RemitoId", "RemitoNumber", "StockAppliedAtUtc", "CreatedAtUtc")
+            VALUES ('{withRemito}', '{CrmWebApplicationFactory.DemoTenantId}', 8, 1, now(), now() + interval '1 hour', 'Cliente anterior', 'Con remito y stock ya descontado', '{Guid.NewGuid()}', '0001-00000009', now(), now());
+            INSERT INTO fleet."ServiceOrderItems" ("Id", "TenantId", "ServiceOrderId", "Description", "Quantity")
+            VALUES ('{Guid.NewGuid()}', '{CrmWebApplicationFactory.DemoTenantId}', '{withRemito}', 'Celda', 1);
             """, db))
             await cmd.ExecuteNonQueryAsync();
         SchemaInitializationGate.ForgetDatabase(db.Database);
@@ -245,5 +256,11 @@ public sealed class FleetServiceOrdersApiTests : IAsyncLifetime
         Assert.Equal(JsonValueKind.Null, old.GetProperty("noOrderReason").ValueKind);
         await RejectedAsync(await client.PutAsJsonAsync($"{Orders}/{id}", new { customerName = "Cliente anterior", description = "Trabajo anterior" }));
         await Json(await client.PutAsJsonAsync($"{Orders}/{id}", new { customerName = "Cliente anterior", noOrderReason = "Visit", description = "Trabajo anterior" }));
+
+        // Una orden que ya había generado su remito se cierra sin volver a tocar el stock, y no se reabre.
+        Assert.True((await Json(await client.GetAsync($"{Orders}/{withRemito}"))).GetProperty("remitoGenerated").GetBoolean());
+        Assert.False((await Json(await client.GetAsync($"{Orders}/{withRemito}/closing"))).GetProperty("partsEditable").GetBoolean());
+        Assert.Equal("Completed", (await Json(await client.PostAsJsonAsync($"{Orders}/{withRemito}/complete", new { workPerformed = "Listo" }))).GetProperty("status").GetString());
+        Assert.Contains("circuito anterior", await RejectedAsync(await client.PostAsJsonAsync($"{Orders}/{withRemito}/reopen", new { reason = "Prueba" })));
     }
 }

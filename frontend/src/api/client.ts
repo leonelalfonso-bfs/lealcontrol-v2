@@ -618,14 +618,16 @@ export const api = {
     quoteId: string,
     includeOptionalLineIds: string[] = [],
     selectedLineIds?: string[],
-    customerPurchaseOrder?: string
+    customerPurchaseOrder?: string,
+    keepOptionalLines = true
   ) =>
     request<Order>(`/api/v1/sales/orders/from-quote/${quoteId}`, {
       method: "POST",
       body: JSON.stringify({
         includeOptionalLineIds,
         selectedLineIds: selectedLineIds && selectedLineIds.length > 0 ? selectedLineIds : undefined,
-        customerPurchaseOrder: customerPurchaseOrder?.trim() || undefined
+        customerPurchaseOrder: customerPurchaseOrder?.trim() || undefined,
+        keepOptionalLines
       })
     }),
   updateOrder: (id: string, body: OrderWrite) =>
@@ -1386,12 +1388,13 @@ export const api = {
   getFleetCosts: (from: string, to: string) =>
     request<import("./types").FleetCosts>(`/api/v1/fleet/costs?from=${from}&to=${to}`),
 
-  listServiceOrders: (params: { status?: string; search?: string; salesOrderId?: string; vehicleId?: string } = {}) => {
+  listServiceOrders: (params: { status?: string; search?: string; salesOrderId?: string; vehicleId?: string; remitoId?: string } = {}) => {
     const p = new URLSearchParams();
     if (params.status) p.set("status", params.status);
     if (params.search) p.set("search", params.search);
     if (params.salesOrderId) p.set("salesOrderId", params.salesOrderId);
     if (params.vehicleId) p.set("vehicleId", params.vehicleId);
+    if (params.remitoId) p.set("remitoId", params.remitoId);
     return request<import("./types").ServiceOrder[]>(`/api/v1/sales/service-orders${p.size ? `?${p}` : ""}`);
   },
   getServiceOrder: (id: string) => request<import("./types").ServiceOrder>(`/api/v1/sales/service-orders/${id}`),
@@ -1400,9 +1403,14 @@ export const api = {
   updateServiceOrder: (id: string, body: import("./types").ServiceOrderWrite) =>
     request<import("./types").ServiceOrder>(`/api/v1/sales/service-orders/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   startServiceOrder: (id: string) => request<import("./types").ServiceOrder>(`/api/v1/sales/service-orders/${id}/start`, { method: "POST" }),
-  completeServiceOrder: (id: string, body: { workPerformed: string; observations?: string }) =>
+  completeServiceOrder: (id: string, body: { workPerformed: string; observations?: string; items?: import("./types").ServiceOrderItemWrite[] }) =>
     request<import("./types").ServiceOrder>(`/api/v1/sales/service-orders/${id}/complete`, { method: "POST", body: JSON.stringify(body) }),
-  cancelServiceOrder: (id: string) => request<import("./types").ServiceOrder>(`/api/v1/sales/service-orders/${id}/cancel`, { method: "POST" }),
+  cancelServiceOrder: (id: string, reason: string) =>
+    request<import("./types").ServiceOrder>(`/api/v1/sales/service-orders/${id}/cancel`, { method: "POST", body: JSON.stringify({ reason }) }),
+  reopenServiceOrder: (id: string, reason: string) =>
+    request<import("./types").ServiceOrder>(`/api/v1/sales/service-orders/${id}/reopen`, { method: "POST", body: JSON.stringify({ reason }) }),
+  getServiceOrderClosing: (id: string) => request<import("./types").ServiceOrderClosing>(`/api/v1/sales/service-orders/${id}/closing`),
+  listServiceOrderEvents: (id: string) => request<import("./types").ServiceOrderEvent[]>(`/api/v1/sales/service-orders/${id}/events`),
   getServiceOrderAvailability: (start: string, end: string, excludeId?: string) => {
     const p = new URLSearchParams({ start, end });
     if (excludeId) p.set("excludeId", excludeId);
@@ -1424,7 +1432,7 @@ export const api = {
   getServiceOrderRemitoPreview: (id: string) =>
     request<import("./types").ServiceOrderRemitoPreview>(`/api/v1/sales/service-orders/${id}/remito-preview`),
   createServiceOrderRemito: (id: string, lines: { orderLineId: string; quantity: number }[]) =>
-    request<{ remitoId: string; remitoNumber: string; consumed: number }>(`/api/v1/sales/service-orders/${id}/remito`, { method: "POST", body: JSON.stringify({ lines }) }),
+    request<{ remitoId: string; remitoNumber: string }>(`/api/v1/sales/service-orders/${id}/remito`, { method: "POST", body: JSON.stringify({ lines }) }),
   getServiceAgenda: (from?: string, days = 7) =>
     request<import("./types").ServiceAgenda>(`/api/v1/sales/agenda?days=${days}${from ? `&from=${from}` : ""}`),
 
