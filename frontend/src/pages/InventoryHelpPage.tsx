@@ -62,7 +62,9 @@ export function InventoryHelpPage() {
           <li><strong>📥 Recepción Proveedor</strong>: Compras → Recepciones. Suma stock.</li>
           <li><strong>📦 Remito de Venta</strong>: Ventas → Remitos. Resta stock.</li>
           <li><strong>↩ Devolución de Remito</strong>: devoluciones del cliente. Suma stock.</li>
-          <li><strong>🔧 Consumo en servicio</strong>: repuestos usados en una orden de servicio (Ventas) que no van en el remito. Resta stock.</li>
+          <li><strong>🔧 Repuesto usado en servicio</strong>: sale al cerrar la orden de servicio (Ventas), con la cantidad que se usó. Resta stock.</li>
+          <li><strong>↩ Remito anulado o reabierto</strong>: se canceló un servicio o se reabrió su orden para corregirla. Devuelve lo que había salido.</li>
+          <li><strong>🔧 Consumo interno</strong>: repuestos usados en un trabajo interno, sin remito. Resta stock.</li>
           <li><strong>📤 / 📥 Transferencias</strong>: entre depósitos (ver punto 6).</li>
           <li><strong>⚖️ Ajuste Conteo Físico</strong>: recuentos (ver punto 5).</li>
         </ul>

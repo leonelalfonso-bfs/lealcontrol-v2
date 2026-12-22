@@ -10,6 +10,7 @@ import {
   type Order,
   type OrderLine,
   type ProductSummary,
+  type Remito,
   type RemitoItem
 } from "../api/types";
 import { CustomerPicker, ProductPicker } from "../components/pickers";
@@ -34,8 +35,10 @@ function combinedDiscount(linePercent: number, orderPercent: number) {
 function orderLineForRemito(item: RemitoItem, order: Order): OrderLine | null {
   const description = item.description.replace(/\s*\(S\/N:.*\)\s*$/i, "").trim().toLocaleLowerCase();
   const sameDescription = (line: OrderLine) => line.description.trim().toLocaleLowerCase() === description;
-  const byProduct = item.productId ? order.lines.filter((line) => line.productId === item.productId) : [];
-  const matches = byProduct.length ? byProduct : order.lines.filter(sameDescription);
+  // Los opcionales no se entregan con el remito: no definen el precio.
+  const lines = order.lines.filter((line) => !line.isOptional);
+  const byProduct = item.productId ? lines.filter((line) => line.productId === item.productId) : [];
+  const matches = byProduct.length ? byProduct : lines.filter(sameDescription);
   const exact = matches.filter(sameDescription);
   const candidates = exact.length ? exact : matches;
   if (!candidates.length) return null;
@@ -110,6 +113,7 @@ export function InvoiceFormPage() {
   const location = useLocation();
   const queryParams = new URLSearchParams(location.search);
   const orderId = queryParams.get("order_id");
+  // Uno o varios remitos del mismo cliente, separados por coma.
   const remitoId = queryParams.get("remito_id");
   // Nota de crédito (NC) o débito (ND) generada desde una factura autorizada.
   const sourceInvoiceId = queryParams.get("origen");
@@ -342,7 +346,7 @@ export function InvoiceFormPage() {
             const orderLines = order.lines || [];
             if (orderLines.length > 0) {
               setItems(
-                orderLines.map((i) => {
+                orderLines.filter((i) => !i.isOptional).map((i) => {
                   const prod = prodList.find((p) => p.id === i.productId);
                   return {
                     productId: i.productId ?? undefined,
@@ -358,71 +362,79 @@ export function InvoiceFormPage() {
             }
           }
         } else if (remitoId) {
-          const remito = await api.getRemito(remitoId);
-          if (remito) {
-            if (remito.invoiceId) throw new Error("Este remito ya fue facturado.");
-            setSourceRemitoNumber(remito.remitoNumber);
-            let custDetail: CustomerDetail | null = null;
-            if (remito.customerId) {
-              custDetail = await api.getCustomer(remito.customerId).catch(() => null);
-            }
-            setCustomerDetail(custDetail);
+          const remitos = await Promise.all([...new Set(remitoId.split(",").filter(Boolean))].map((id) => api.getRemito(id)));
+          const [first] = remitos;
+          const invoiced = remitos.find((r) => r.invoiceId);
+          if (invoiced) throw new Error(`El remito ${invoiced.remitoNumber} ya fue facturado.`);
+          const inService = remitos.find((r) => r.status === "InService");
+          if (inService) throw new Error(`El remito ${inService.remitoNumber} está en servicio: cerrá la orden de servicio con los repuestos usados antes de facturar.`);
+          if (remitos.some((r) => r.customerId !== first.customerId)) throw new Error("Solo se facturan juntos los remitos de un mismo cliente.");
+          const numbers = remitos.map((r) => r.remitoNumber).join(", ");
+          setSourceRemitoNumber(numbers);
+          const custDetail = first.customerId ? await api.getCustomer(first.customerId).catch(() => null) : null;
+          setCustomerDetail(custDetail);
 
-            const foundTax = custDetail?.taxCondition || "ResponsableInscripto";
-            setCustomerId(remito.customerId);
-            setCustomerName(custDetail?.legalName || remito.customerName);
-            setCustomerDocument(custDetail?.documentNumber || remito.customerDocument);
-            setCustomerTaxCondition(foundTax);
-            setInvoiceType(letterFor(foundTax));
-            setCustomerAddress(remito.deliveryAddress || "");
-            setNotes(`Emitida a partir del Remito de Entrega N° ${remito.remitoNumber}`);
+          const foundTax = custDetail?.taxCondition || "ResponsableInscripto";
+          setCustomerId(first.customerId);
+          setCustomerName(custDetail?.legalName || first.customerName);
+          setCustomerDocument(custDetail?.documentNumber || first.customerDocument);
+          setCustomerTaxCondition(foundTax);
+          setInvoiceType(letterFor(foundTax));
+          setCustomerAddress(first.deliveryAddress || "");
+          setNotes(remitos.length > 1 ? `Emitida a partir de los Remitos N° ${numbers}` : `Emitida a partir del Remito de Entrega N° ${numbers}`);
 
-            const linkedOrder = remito.orderId ? await api.getOrder(remito.orderId) : null;
-            if (linkedOrder && linkedOrder.customerId !== remito.customerId) {
-              throw new Error("El cliente del remito no coincide con el pedido vinculado. Revisá el origen antes de facturar.");
-            }
-            if (linkedOrder) {
-              setSourceOrderId(linkedOrder.id);
-              const isUsd = linkedOrder.currency !== "ARS";
-              const orderRate = linkedOrder.currency === "USD_BILLETE"
-                ? linkedOrder.exchangeRateUsdBillete : linkedOrder.exchangeRateUsdDivisa;
-              setCurrency(isUsd ? "USD" : "ARS");
-              setRateSource(linkedOrder.currency === "USD_BILLETE" ? "billetes" : "divisas");
-              setExchangeRate(isUsd ? (orderRate || defaultRate) : 1.0);
-            }
-
-            const previousReturns = await api.listRemitoReturns(remito.id);
-            const returned = new Map<string, number>();
-            for (const record of previousReturns) for (const item of record.items) {
-              returned.set(item.remitoItemId, (returned.get(item.remitoItemId) ?? 0) + item.quantity);
-            }
-            const remitoItems = (remito.items || [])
-              .map((i) => ({ ...i, billableQty: Math.max(0, i.quantity - (returned.get(i.id) ?? 0)) }))
-              .filter((i) => i.billableQty > 0);
-            setReturnedItemCount((remito.items || []).filter((i) => (returned.get(i.id) ?? 0) > 0).length);
-            if (remitoItems.length > 0) {
-              let unmatched = 0;
-              setItems(remitoItems.map((i) => {
-                const prod = prodList.find((p) => (i.productId && p.id === i.productId) || (i.code && p.code.toLowerCase() === i.code.toLowerCase()));
-                const orderLine = linkedOrder ? orderLineForRemito(i, linkedOrder) : null;
-                if (!orderLine) unmatched++;
-                return {
-                  productId: i.productId ?? prod?.id ?? undefined,
-                  remitoItemId: i.id,
-                  code: i.code || prod?.code || "ITEM",
-                  description: i.description || prod?.name || "Ítem despachado",
-                  quantity: i.billableQty,
-                  unitPrice: orderLine?.unitPrice ?? 0,
-                  discountPercent: orderLine ? combinedDiscount(orderLine.discountPercent || 0, linkedOrder?.discountPercent || 0) : 0,
-                  vatRate: orderLine?.taxRate ?? prod?.taxRate ?? 21.0
-                };
-              }));
-              if (unmatched) setPricingWarning(`${unmatched} ítem(s) del remito no tienen un precio identificable en el pedido. Completá y verificá precio e IVA antes de facturar.`);
-            } else {
-              setItems([]);
-              setPricingWarning("Todos los ítems del remito fueron devueltos. No queda saldo para facturar.");
-            }
+          const orders = new Map<string, Order>();
+          for (const id of new Set(remitos.flatMap((r) => (r.orderId ? [r.orderId] : [])))) orders.set(id, await api.getOrder(id));
+          const orderOf = (r: Remito) => (r.orderId ? orders.get(r.orderId) ?? null : null);
+          if (remitos.some((r) => { const o = orderOf(r); return o && o.customerId !== r.customerId; })) {
+            throw new Error("El cliente del remito no coincide con el pedido vinculado. Revisá el origen antes de facturar.");
           }
+          const currencies = new Set(remitos.map((r) => orderOf(r)?.currency ?? "ARS"));
+          if (currencies.size > 1) throw new Error("Los remitos elegidos son de pedidos en monedas distintas: facturalos por separado.");
+          // La factura se vincula al pedido solo si todos los remitos son del mismo.
+          if (orders.size === 1 && remitos.every((r) => r.orderId)) setSourceOrderId([...orders.keys()][0]);
+          const linkedOrder = orderOf(first);
+          if (linkedOrder) {
+            const isUsd = linkedOrder.currency !== "ARS";
+            const orderRate = linkedOrder.currency === "USD_BILLETE"
+              ? linkedOrder.exchangeRateUsdBillete : linkedOrder.exchangeRateUsdDivisa;
+            setCurrency(isUsd ? "USD" : "ARS");
+            setRateSource(linkedOrder.currency === "USD_BILLETE" ? "billetes" : "divisas");
+            setExchangeRate(isUsd ? (orderRate || defaultRate) : 1.0);
+          }
+
+          const returned = new Map<string, number>();
+          for (const r of remitos) for (const record of await api.listRemitoReturns(r.id)) for (const item of record.items) {
+            returned.set(item.remitoItemId, (returned.get(item.remitoItemId) ?? 0) + item.quantity);
+          }
+          const billable = remitos.flatMap((r) => r.items.filter((i) => i.billable).map((i) => ({
+            ...i, order: orderOf(r), billableQty: Math.max(0, i.quantity - (returned.get(i.id) ?? 0))
+          })));
+          setReturnedItemCount(billable.filter((i) => (returned.get(i.id) ?? 0) > 0).length);
+          let unmatched = 0;
+          const loaded = billable.filter((i) => i.billableQty > 0).map((i) => {
+            const prod = prodList.find((p) => (i.productId && p.id === i.productId) || (i.code && p.code.toLowerCase() === i.code.toLowerCase()));
+            const line = {
+              productId: i.productId ?? prod?.id ?? undefined,
+              remitoItemId: i.id,
+              code: i.code || prod?.code || "ITEM",
+              description: i.description || prod?.name || "Ítem despachado",
+              quantity: i.billableQty
+            };
+            // Los repuestos usados en un servicio traen el precio que se confirmó al cerrar la orden.
+            if (i.usedInService) return { ...line, unitPrice: i.unitPrice ?? 0, discountPercent: i.discountPercent, vatRate: i.taxRate ?? 21.0 };
+            const orderLine = i.order ? orderLineForRemito(i, i.order) : null;
+            if (!orderLine) unmatched++;
+            return {
+              ...line,
+              unitPrice: orderLine?.unitPrice ?? 0,
+              discountPercent: orderLine ? combinedDiscount(orderLine.discountPercent || 0, i.order?.discountPercent || 0) : 0,
+              vatRate: orderLine?.taxRate ?? prod?.taxRate ?? 21.0
+            };
+          });
+          setItems(loaded);
+          if (loaded.length === 0) setPricingWarning(billable.length === 0 ? "Todo lo de este remito se entregó sin cargo: no hay nada para facturar." : "Todos los ítems del remito fueron devueltos. No queda saldo para facturar.");
+          else if (unmatched) setPricingWarning(`${unmatched} ítem(s) del remito no tienen un precio identificable en el pedido. Completá y verificá precio e IVA antes de facturar.`);
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : "Error al cargar datos");
@@ -664,7 +676,7 @@ export function InvoiceFormPage() {
       pointOfSale,
       issueDate,
       orderId: orderId || sourceOrderId || undefined,
-      remitoId: remitoId || replacing?.remitoId || undefined,
+      remitoIds: remitoId ? remitoId.split(",").filter(Boolean) : replacing?.remitoIds ?? (replacing?.remitoId ? [replacing.remitoId] : undefined),
       replacesInvoiceId: replacing?.id,
       customerId,
       customerName,
@@ -722,7 +734,7 @@ export function InvoiceFormPage() {
     <>
       <div className="page-head">
         <div>
-          <h1>📄 {orderId ? "Preparar borrador desde Pedido" : remitoId ? "Preparar borrador desde Remito" : "Preparar borrador de factura"}</h1>
+          <h1>📄 {orderId ? "Preparar borrador desde Pedido" : remitoId ? (remitoId.includes(",") ? "Preparar borrador desde varios remitos" : "Preparar borrador desde Remito") : "Preparar borrador de factura"}</h1>
           <p className="muted">
             Este formulario guarda un borrador interno; todavía no autoriza el comprobante en ARCA.
           </p>
@@ -831,7 +843,7 @@ export function InvoiceFormPage() {
                 <span className="t-xl">🚚</span>
                 <div>
                   <strong className="t-accent">
-                    Facturando Remito de Entrega N° {sourceRemitoNumber}
+                    {sourceRemitoNumber.includes(",") ? "Facturando los Remitos" : "Facturando Remito de Entrega"} N° {sourceRemitoNumber}
                   </strong>
                   <div className="t-small muted" style={{ marginTop: 2 }}>
                     La mercadería ya fue egresada del inventario mediante este remito. Esta factura generará el comprobante fiscal oficial y la cuenta corriente sin duplicar el egreso de stock.

@@ -4,6 +4,7 @@ using System.Data.Common;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using LealControl.BuildingBlocks.Storage;
 using LealControl.BuildingBlocks.Tenancy;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -27,8 +28,6 @@ public sealed record SaveServiceOrderRequest(
     /// <summary>Garantía: el remito que ya se hizo. Sin él, se genera después desde la orden.</summary>
     Guid? RemitoId = null);
 
-public sealed record CompleteServiceOrderRequest(string? WorkPerformed, string? Observations = null);
-
 public sealed record ResourceRef(Guid Id, string Label);
 
 /// <summary>Una persona o unidad para un horario: lo que impide asignarla y lo que conviene saber.</summary>
@@ -41,14 +40,17 @@ public sealed record ServiceOrderView(
     string? WorkPerformed, string? Observations, DateTimeOffset? CompletedAt, string? CreatedBy,
     /// <summary>Problemas actuales de lo asignado (por ejemplo, algo que venció después de programar).</summary>
     string[] Problems,
-    Guid? RemitoId = null, string? RemitoNumber = null, DateTimeOffset? StockAppliedAt = null, NoSalesOrderReason? NoOrderReason = null);
+    Guid? RemitoId = null, string? RemitoNumber = null, DateTimeOffset? StockAppliedAt = null, NoSalesOrderReason? NoOrderReason = null,
+    bool RemitoGenerated = false, string? ClosedBy = null, string? SignedFileName = null);
 
 public sealed record RemitoOption(Guid Id, string Number, Guid CustomerId, string CustomerName, DateTime Date);
 
-public sealed record ServiceOrderItemWrite(Guid? ProductId, string? Code, string? Description, decimal Quantity, string? Unit = null, string? SerialNumbers = null);
+public sealed record ServiceOrderItemWrite(Guid? ProductId, string? Code, string? Description, decimal Quantity, string? Unit = null, string? SerialNumbers = null,
+    bool Billable = true, decimal? UnitPrice = null, decimal DiscountPercent = 0, decimal? TaxRate = null, bool Quoted = false);
 public sealed record SaveServiceOrderItemsRequest(ServiceOrderItemWrite[] Items);
-public sealed record ServiceOrderItemView(Guid Id, Guid? ProductId, string Code, string Description, decimal Quantity, string Unit, string? SerialNumbers);
-public sealed record ProductOption(Guid Id, string Code, string Name, string Unit, string Type, bool TrackStock, bool HasSerialNumber, decimal Stock);
+/// <summary>Sin precios: la lista la ven también los técnicos. Los precios están en el cierre, que es solo de Ventas.</summary>
+public sealed record ServiceOrderItemView(Guid Id, Guid? ProductId, string Code, string Description, decimal Quantity, string Unit, string? SerialNumbers, bool Billable);
+public sealed record ProductOption(Guid Id, string Code, string Name, string Unit, string Type, bool TrackStock, bool HasSerialNumber, decimal Stock, decimal TaxRate);
 
 public sealed record AgendaEvent(string Date, string Kind, string Title, string? Detail, string Link);
 
@@ -199,7 +201,7 @@ public static class FleetServiceOrders
         o.VehicleIds.Select(id => new ResourceRef(id, s.Vehicles.TryGetValue(id, out var v) ? FleetModule.Label(v) : "?")).ToArray(),
         o.WorkPerformed, o.Observations, Utc(o.CompletedAtUtc), o.CreatedBy,
         o.EndUtc >= s.NowUtc.AddDays(-1) ? s.Problems(o) : [],
-        o.RemitoId, o.RemitoNumber, Utc(o.StockAppliedAtUtc), o.NoOrderReason);
+        o.RemitoId, o.RemitoNumber, Utc(o.StockAppliedAtUtc), o.NoOrderReason, o.RemitoGenerated, o.ClosedBy, o.SignedFileName);
 
     // -------------------------------------------------------------
     // Lecturas de Ventas y CRM (misma base de la empresa; sin depender de esos módulos)
@@ -267,7 +269,7 @@ public static class FleetServiceOrders
         QueryAsync(db, @"
             SELECT r.""Id"", r.""RemitoNumber"", r.""CustomerId"", r.""CustomerName"", r.""IssueDate""
             FROM sales.remitos r
-            WHERE r.""TenantId"" = @t AND r.""Status"" <> 'Cancelled'
+            WHERE r.""TenantId"" = @t AND r.""Status"" NOT IN ('Cancelled', 'InService')
               AND (@id IS NULL OR r.""Id"" = @id)
               AND (@q = '' OR r.""RemitoNumber"" ILIKE '%' || @q || '%' OR r.""CustomerName"" ILIKE '%' || @q || '%')
             ORDER BY r.""IssueDate"" DESC LIMIT 30",
@@ -275,22 +277,92 @@ public static class FleetServiceOrders
             ("t", NpgsqlTypes.NpgsqlDbType.Uuid, tenantId), ("q", NpgsqlTypes.NpgsqlDbType.Text, (search ?? "").Trim()), ("id", NpgsqlTypes.NpgsqlDbType.Uuid, id));
 
     private static ServiceOrderItemView ToItemView(ServiceOrderItem i) =>
-        new(i.Id, i.ProductId, i.Code, i.Description, i.Quantity, i.Unit, i.SerialNumbers);
+        new(i.Id, i.ProductId, i.Code, i.Description, i.Quantity, i.Unit, i.SerialNumbers, i.Billable);
 
     private static Task<List<ProductOption>> ProductsAsync(FleetDbContext db, Guid tenantId, string? search, Guid[]? ids, CancellationToken ct) =>
         QueryAsync(db, @"
-            SELECT p.""Id"", p.""Code"", p.""Name"", p.""BaseUnit"", p.""Type"", p.""TrackStock"", p.""HasSerialNumber"", p.""Stock""
+            SELECT p.""Id"", p.""Code"", p.""Name"", p.""BaseUnit"", p.""Type"", p.""TrackStock"", p.""HasSerialNumber"", p.""Stock"", p.""TaxRate""
             FROM sales.products p
             WHERE p.""TenantId"" = @t AND (@ids IS NOT NULL OR p.""IsActive"")
               AND (@ids IS NULL OR p.""Id"" = ANY(@ids))
               AND (@q = '' OR p.""Code"" ILIKE '%' || @q || '%' OR p.""Name"" ILIKE '%' || @q || '%')
-            ORDER BY p.""Name"" LIMIT 30",
-            r => new ProductOption(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetBoolean(5), r.GetBoolean(6), r.GetDecimal(7)), ct,
+            ORDER BY p.""Name"" LIMIT CASE WHEN @ids IS NULL THEN 30 ELSE 200 END",
+            r => new ProductOption(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetBoolean(5), r.GetBoolean(6), r.GetDecimal(7), r.GetDecimal(8)), ct,
             ("t", NpgsqlTypes.NpgsqlDbType.Uuid, tenantId), ("q", NpgsqlTypes.NpgsqlDbType.Text, (search ?? "").Trim()),
             ("ids", NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Uuid, ids));
 
     private static async Task<int> NextNumberAsync(FleetDbContext db, Guid tenantId, CancellationToken ct) =>
         (await db.ServiceOrders.Where(o => o.TenantId == tenantId).MaxAsync(o => (int?)o.Number, ct) ?? 0) + 1;
+
+    /// <summary>
+    /// La orden trae los repuestos posibles del pedido (sus renglones opcionales) con el precio pactado y la cantidad en
+    /// blanco. Si ya se cargó algo, no se toca.
+    /// </summary>
+    private static async Task SeedPartsAsync(FleetDbContext db, Guid tenantId, Guid orderId, Guid? salesOrderId, CancellationToken ct)
+    {
+        var current = await db.ServiceOrderItems.Where(i => i.TenantId == tenantId && i.ServiceOrderId == orderId).ToListAsync(ct);
+        if (current.Any(i => i.Quantity > 0 || !i.Quoted)) return;
+        db.ServiceOrderItems.RemoveRange(current);
+        if (salesOrderId is not { } id) return;
+        var parts = await QueryAsync(db, @"
+            SELECT l.""ProductId"", COALESCE(p.""Code"", ''), l.""Description"", COALESCE(p.""BaseUnit"", 'UN'), l.""UnitPrice"",
+                100 - (100 - l.""DiscountPercent"") * (100 - o.""DiscountPercent"") / 100, l.""TaxRate""
+            FROM sales.order_lines l JOIN sales.orders o ON o.""Id"" = l.""OrderId"" LEFT JOIN sales.products p ON p.""Id"" = l.""ProductId""
+            WHERE o.""TenantId"" = @t AND o.""Id"" = @id AND l.""IsOptional""
+            ORDER BY l.""Description""",
+            r => new ServiceOrderItem
+            {
+                Id = Guid.NewGuid(), TenantId = tenantId, ServiceOrderId = orderId, ProductId = r.IsDBNull(0) ? null : r.GetGuid(0), Code = r.GetString(1),
+                Description = r.GetString(2) is { Length: > 300 } text ? text[..300] : r.GetString(2), Unit = r.GetString(3),
+                UnitPrice = r.GetDecimal(4), DiscountPercent = Math.Round(r.GetDecimal(5), 4), TaxRate = r.GetDecimal(6), Quoted = true
+            }, ct, ("t", NpgsqlTypes.NpgsqlDbType.Uuid, tenantId), ("id", NpgsqlTypes.NpgsqlDbType.Uuid, id));
+        for (var i = 0; i < parts.Count; i++) parts[i].Position = i;
+        db.ServiceOrderItems.AddRange(parts);
+    }
+
+    /// <summary>Reemplaza los repuestos de la orden (sin guardar). Devuelve el error, si lo hay.</summary>
+    public static async Task<string?> SetItemsAsync(FleetDbContext db, Guid tenantId, Guid orderId, ServiceOrderItemWrite[]? requested, CancellationToken ct)
+    {
+        var items = requested ?? [];
+        if (items.Length > 200) return "Demasiados ítems.";
+        foreach (var i in items)
+        {
+            if (i.Quantity is < 0 or > 1_000_000) return "Las cantidades no pueden ser negativas.";
+            if (i.UnitPrice is < 0 || i.DiscountPercent is < 0 or > 100 || i.TaxRate is < 0 or > 100) return "Revisá el precio, el descuento y el IVA.";
+            if (i.ProductId is null && string.IsNullOrWhiteSpace(i.Description)) return "Cada ítem necesita un producto o una descripción.";
+            if ((i.Description ?? "").Trim().Length > 300 || (i.SerialNumbers ?? "").Trim().Length > 300 || (i.Code ?? "").Trim().Length > 80)
+                return "Descripción, código o número de serie demasiado largos.";
+        }
+        var productIds = items.Where(i => i.ProductId is not null).Select(i => i.ProductId!.Value).Distinct().ToArray();
+        var products = productIds.Length == 0 ? [] : await ProductsAsync(db, tenantId, null, productIds, ct);
+        if (products.Count != productIds.Length) return "Hay productos que no existen.";
+        var byId = products.ToDictionary(p => p.Id);
+
+        db.ServiceOrderItems.RemoveRange(await db.ServiceOrderItems.Where(i => i.TenantId == tenantId && i.ServiceOrderId == orderId).ToListAsync(ct));
+        var position = 0;
+        foreach (var i in items)
+        {
+            var product = i.ProductId is { } pid ? byId[pid] : null;
+            db.ServiceOrderItems.Add(new ServiceOrderItem
+            {
+                Id = Guid.NewGuid(), TenantId = tenantId, ServiceOrderId = orderId, ProductId = product?.Id,
+                Code = product?.Code ?? (i.Code ?? "").Trim(),
+                Description = string.IsNullOrWhiteSpace(i.Description) ? product!.Name : i.Description.Trim(),
+                Quantity = i.Quantity, Unit = product?.Unit ?? (string.IsNullOrWhiteSpace(i.Unit) ? "UN" : i.Unit.Trim()),
+                SerialNumbers = string.IsNullOrWhiteSpace(i.SerialNumbers) ? null : i.SerialNumbers.Trim(), Position = position++,
+                Billable = i.Billable, UnitPrice = i.UnitPrice, DiscountPercent = i.DiscountPercent, TaxRate = i.TaxRate, Quoted = i.Quoted
+            });
+        }
+        return null;
+    }
+
+    /// <summary>Deja asentado en la orden lo que pasó y quién lo hizo.</summary>
+    public static void Log(FleetDbContext db, ServiceOrder o, HttpContext http, DateTimeOffset now, string text) =>
+        db.ServiceOrderEvents.Add(new ServiceOrderEvent
+        {
+            Id = Guid.NewGuid(), TenantId = o.TenantId, ServiceOrderId = o.Id, AtUtc = now.UtcDateTime, By = FleetModule.UserName(http),
+            Text = text.Length > 4000 ? text[..4000] : text
+        });
 
     /// <summary>Valida y aplica lo pedido. Devuelve el error, si lo hay (con el detalle de cada bloqueo).</summary>
     private static async Task<IResult?> ApplyAsync(FleetDbContext db, Guid tenantId, ServiceOrder o, SaveServiceOrderRequest req, DateTimeOffset now, CancellationToken ct)
@@ -308,7 +380,9 @@ public static class FleetServiceOrders
         var customerName = (req.CustomerName ?? "").Trim();
         string? salesOrderNumber = null;
         // El remito generado desde la orden queda; el vinculado a una garantía se puede cambiar o sacar.
-        var generated = o.StockAppliedAtUtc is not null;
+        var generated = o.RemitoGenerated;
+        if (generated && (req.SalesOrderId != o.SalesOrderId || (req.SalesOrderId is null && req.CustomerId != o.CustomerId)))
+            return Problem($"El remito {o.RemitoNumber} ya se hizo para este cliente y este pedido: no se pueden cambiar.");
         RemitoOption? linked = null;
         if (req.SalesOrderId is null)
         {
@@ -319,7 +393,7 @@ public static class FleetServiceOrders
                 if (reason != NoSalesOrderReason.Warranty) return Problem("Solo una garantía se vincula a un remito.");
                 linked = (await RemitosAsync(db, tenantId, null, linkedId, ct)).FirstOrDefault();
                 if (linked is null) return Problem("El remito no existe o está anulado.");
-                if (await db.ServiceOrderItems.AnyAsync(i => i.TenantId == tenantId && i.ServiceOrderId == o.Id, ct))
+                if (await db.ServiceOrderItems.AnyAsync(i => i.TenantId == tenantId && i.ServiceOrderId == o.Id && i.Quantity > 0, ct))
                     return Problem("La orden tiene repuestos cargados y el remito ya descontó los suyos: quitá los repuestos, o generá el remito desde la orden.");
                 customerId = linked.CustomerId;
             }
@@ -370,6 +444,7 @@ public static class FleetServiceOrders
 
         o.Description = req.Description.Trim();
         o.Location = string.IsNullOrWhiteSpace(req.Location) ? null : req.Location.Trim();
+        if (req.SalesOrderId != o.SalesOrderId) await SeedPartsAsync(db, tenantId, o.Id, req.SalesOrderId, ct);
         o.CustomerId = customerId;
         o.CustomerName = customerName;
         o.SalesOrderId = req.SalesOrderId;
@@ -385,7 +460,7 @@ public static class FleetServiceOrders
         return null;
     }
 
-    private static async Task<IResult> ViewAsync(FleetDbContext db, Guid tenantId, ServiceOrder o, TimeProvider clock, CancellationToken ct) =>
+    public static async Task<IResult> ViewAsync(FleetDbContext db, Guid tenantId, ServiceOrder o, TimeProvider clock, CancellationToken ct) =>
         Results.Ok(ToView(o, await Snapshot.LoadAsync(db, tenantId, clock.GetUtcNow(), ct)));
 
     /// <summary>
@@ -395,13 +470,14 @@ public static class FleetServiceOrders
     public static void MapServiceOrders(this IEndpointRouteBuilder endpoints)
     {
         var group = endpoints.MapGroup("/api/v1/sales").WithTags("Service orders");
-        group.MapGet("/service-orders", async (string? status, string? search, Guid? salesOrderId, Guid? vehicleId, FleetDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct) =>
+        group.MapGet("/service-orders", async (string? status, string? search, Guid? salesOrderId, Guid? vehicleId, Guid? remitoId, FleetDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct) =>
         {
             var tenantId = tenant.TenantId.Value;
             var q = db.ServiceOrders.AsNoTracking().Where(o => o.TenantId == tenantId);
             if (Enum.TryParse<ServiceOrderStatus>(status, true, out var st)) q = q.Where(o => o.Status == st);
             else if (status == "open") q = q.Where(o => o.Status != ServiceOrderStatus.Completed && o.Status != ServiceOrderStatus.Cancelled);
             if (salesOrderId is { } ofOrder) q = q.Where(o => o.SalesOrderId == ofOrder);
+            if (remitoId is { } ofRemito) q = q.Where(o => o.RemitoId == ofRemito);
             if (vehicleId is { } ofVehicle) q = q.Where(o => o.VehicleIds.Contains(ofVehicle));
             if (!string.IsNullOrWhiteSpace(search))
             {
@@ -499,35 +575,30 @@ public static class FleetServiceOrders
             return await ViewAsync(db, tenantId, o, clock, ct);
         });
 
-        group.MapPost("/service-orders/{id:guid}/complete", async (Guid id, CompleteServiceOrderRequest req, FleetDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct) =>
+        // Cerrar, reabrir y cancelar mueven el remito y el stock de Ventas: están en el host (ServiceOrderClosing).
+
+        // Lo que pasó con la orden: remito, cierre, reapertura, cancelación.
+        group.MapGet("/service-orders/{id:guid}/events", async (Guid id, FleetDbContext db, ITenantContext tenant, CancellationToken ct) =>
+            Results.Ok((await db.ServiceOrderEvents.AsNoTracking().Where(e => e.TenantId == tenant.TenantId.Value && e.ServiceOrderId == id)
+                .OrderBy(e => e.AtUtc).ToListAsync(ct)).Select(e => new { e.Id, At = Utc(e.AtUtc), e.By, e.Text })));
+
+        // Remito firmado por el cliente.
+        group.MapPost("/service-orders/{id:guid}/signed-file", async (Guid id, IFormFile? file, FleetDbContext db, ITenantContext tenant, IFileStorage storage, CancellationToken ct) =>
         {
             var tenantId = tenant.TenantId.Value;
             var o = await db.ServiceOrders.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, ct);
             if (o is null) return Results.NotFound(new { detail = "Orden no encontrada." });
-            if (o.Status is not (ServiceOrderStatus.Scheduled or ServiceOrderStatus.InProgress)) return Problem("Solo se termina una orden programada o en curso.");
-            if (string.IsNullOrWhiteSpace(req.WorkPerformed)) return Problem("Contá qué trabajo se hizo.");
-            if (o.NoOrderReason == NoSalesOrderReason.Warranty && o.RemitoId is null) return Problem("Una garantía se termina con su remito: elegilo o generalo desde la orden.");
-            if (req.WorkPerformed.Trim().Length > 4000 || (req.Observations ?? "").Trim().Length > 2000) return Problem("El texto es demasiado largo.");
-            o.Status = ServiceOrderStatus.Completed;
-            o.WorkPerformed = req.WorkPerformed.Trim();
-            o.Observations = string.IsNullOrWhiteSpace(req.Observations) ? null : req.Observations.Trim();
-            o.CompletedAtUtc = clock.GetUtcNow().UtcDateTime;
+            var result = await FleetFiles.SaveFileAsync(file, tenantId, storage, (k, n, t) => (o.SignedFileKey, o.SignedFileName, o.SignedFileType) = (k, n, t), ct);
             await db.SaveChangesAsync(ct);
-            return await ViewAsync(db, tenantId, o, clock, ct);
-        });
-
-        group.MapPost("/service-orders/{id:guid}/cancel", async (Guid id, FleetDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct) =>
+            return result;
+        }).DisableAntiforgery();
+        group.MapGet("/service-orders/{id:guid}/signed-file", async (Guid id, FleetDbContext db, ITenantContext tenant, IFileStorage storage, CancellationToken ct) =>
         {
-            var tenantId = tenant.TenantId.Value;
-            var o = await db.ServiceOrders.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, ct);
-            if (o is null) return Results.NotFound(new { detail = "Orden no encontrada." });
-            if (o.Status == ServiceOrderStatus.Completed) return Problem("Una orden terminada no se cancela.");
-            o.Status = ServiceOrderStatus.Cancelled;
-            await db.SaveChangesAsync(ct);
-            return await ViewAsync(db, tenantId, o, clock, ct);
+            var o = await db.ServiceOrders.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenant.TenantId.Value, ct);
+            return o is null ? Results.NotFound() : await FleetFiles.OpenAsync(o.SignedFileKey, o.SignedFileName, o.SignedFileType, storage, ct);
         });
 
-        // Repuestos y materiales usados. Se editan hasta que se genera el remito (ahí se descuenta el stock).
+        // Repuestos posibles (cantidad 0) y usados. Se editan hasta cerrar la orden (ahí se descuenta el stock).
         group.MapGet("/service-orders/{id:guid}/items", async (Guid id, FleetDbContext db, ITenantContext tenant, CancellationToken ct) =>
         {
             var tenantId = tenant.TenantId.Value;
@@ -541,37 +612,10 @@ public static class FleetServiceOrders
             var tenantId = tenant.TenantId.Value;
             var o = await db.ServiceOrders.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, ct);
             if (o is null) return Results.NotFound(new { detail = "Orden no encontrada." });
-            if (o.RemitoId is not null && o.StockAppliedAtUtc is null) return Problem($"Los repuestos de esta garantía son los del remito {o.RemitoNumber}, que ya los descontó.");
-            if (o.StockAppliedAtUtc is not null) return Problem($"Ya se generó el remito {o.RemitoNumber} y se descontó el stock: los repuestos no se cambian.");
-            if (o.Status == ServiceOrderStatus.Cancelled) return Problem("La orden está cancelada.");
-            var items = req.Items ?? [];
-            if (items.Length > 200) return Problem("Demasiados ítems.");
-            foreach (var i in items)
-            {
-                if (i.Quantity <= 0 || i.Quantity > 1_000_000) return Problem("Las cantidades tienen que ser mayores a cero.");
-                if (i.ProductId is null && string.IsNullOrWhiteSpace(i.Description)) return Problem("Cada ítem necesita un producto o una descripción.");
-                if ((i.Description ?? "").Trim().Length > 300 || (i.SerialNumbers ?? "").Trim().Length > 300 || (i.Code ?? "").Trim().Length > 80)
-                    return Problem("Descripción, código o número de serie demasiado largos.");
-            }
-            var productIds = items.Where(i => i.ProductId is not null).Select(i => i.ProductId!.Value).Distinct().ToArray();
-            var products = productIds.Length == 0 ? [] : await ProductsAsync(db, tenantId, null, productIds, ct);
-            if (products.Count != productIds.Length) return Problem("Hay productos que no existen.");
-            var byId = products.ToDictionary(p => p.Id);
-
-            db.ServiceOrderItems.RemoveRange(await db.ServiceOrderItems.Where(i => i.TenantId == tenantId && i.ServiceOrderId == id).ToListAsync(ct));
-            var position = 0;
-            foreach (var i in items)
-            {
-                var product = i.ProductId is { } pid ? byId[pid] : null;
-                db.ServiceOrderItems.Add(new ServiceOrderItem
-                {
-                    Id = Guid.NewGuid(), TenantId = tenantId, ServiceOrderId = id, ProductId = product?.Id,
-                    Code = product?.Code ?? (i.Code ?? "").Trim(),
-                    Description = string.IsNullOrWhiteSpace(i.Description) ? product!.Name : i.Description.Trim(),
-                    Quantity = i.Quantity, Unit = product?.Unit ?? (string.IsNullOrWhiteSpace(i.Unit) ? "UN" : i.Unit.Trim()),
-                    SerialNumbers = string.IsNullOrWhiteSpace(i.SerialNumbers) ? null : i.SerialNumbers.Trim(), Position = position++
-                });
-            }
+            if (o.RemitoId is not null && !o.RemitoGenerated) return Problem($"Los repuestos de esta garantía son los del remito {o.RemitoNumber}, que ya los descontó.");
+            if (o.StockAppliedAtUtc is not null) return Problem("Ya se descontó el stock: los repuestos no se cambian. Si hay un error, reabrí la orden.");
+            if (o.Status is ServiceOrderStatus.Cancelled or ServiceOrderStatus.Completed) return Problem("La orden está terminada o cancelada.");
+            if (await SetItemsAsync(db, tenantId, id, req.Items, ct) is { } error) return Problem(error);
             await db.SaveChangesAsync(ct);
             var saved = await db.ServiceOrderItems.AsNoTracking().Where(x => x.TenantId == tenantId && x.ServiceOrderId == id).OrderBy(x => x.Position).ToListAsync(ct);
             return Results.Ok(saved.Select(ToItemView));

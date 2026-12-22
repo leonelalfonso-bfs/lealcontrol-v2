@@ -19,6 +19,7 @@ public sealed class FleetDbContext(DbContextOptions<FleetDbContext> options) : D
     public DbSet<MaintenancePlan> MaintenancePlans => Set<MaintenancePlan>();
     public DbSet<ServiceOrder> ServiceOrders => Set<ServiceOrder>();
     public DbSet<ServiceOrderItem> ServiceOrderItems => Set<ServiceOrderItem>();
+    public DbSet<ServiceOrderEvent> ServiceOrderEvents => Set<ServiceOrderEvent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -71,6 +72,14 @@ public sealed class FleetDbContext(DbContextOptions<FleetDbContext> options) : D
             b.Property(x => x.RemitoNumber).HasMaxLength(32);
             b.HasIndex(x => new { x.TenantId, x.Number }).IsUnique();
             b.HasIndex(x => new { x.TenantId, x.StartUtc });
+        });
+
+        modelBuilder.Entity<ServiceOrderEvent>(b =>
+        {
+            b.ToTable("ServiceOrderEvents");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.By).HasMaxLength(140);
+            b.Property(x => x.Text).HasMaxLength(4000);
         });
 
         modelBuilder.Entity<ServiceOrderItem>(b =>
@@ -353,6 +362,35 @@ public sealed class FleetDbContext(DbContextOptions<FleetDbContext> options) : D
                 ""SerialNumbers"" character varying(300),
                 ""Position"" integer NOT NULL DEFAULT 0
             );
+
+            ALTER TABLE fleet.""ServiceOrders"" ADD COLUMN IF NOT EXISTS ""RemitoGenerated"" boolean NOT NULL DEFAULT false;
+            ALTER TABLE fleet.""ServiceOrders"" ADD COLUMN IF NOT EXISTS ""ClosedBy"" character varying(140);
+            ALTER TABLE fleet.""ServiceOrders"" ADD COLUMN IF NOT EXISTS ""SignedFileKey"" character varying(300);
+            ALTER TABLE fleet.""ServiceOrders"" ADD COLUMN IF NOT EXISTS ""SignedFileName"" character varying(200);
+            ALTER TABLE fleet.""ServiceOrders"" ADD COLUMN IF NOT EXISTS ""SignedFileType"" character varying(100);
+            -- Hasta acá, una orden con remito y stock aplicado lo había generado ella; las garantías vinculadas no tienen stock aplicado.
+            UPDATE fleet.""ServiceOrders"" SET ""RemitoGenerated"" = true WHERE ""RemitoId"" IS NOT NULL AND ""StockAppliedAtUtc"" IS NOT NULL AND NOT ""RemitoGenerated"";
+            DO $$ BEGIN
+                IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'fleet' AND table_name = 'ServiceOrderItems' AND column_name = 'Billable') THEN
+                    ALTER TABLE fleet.""ServiceOrderItems""
+                        ADD COLUMN ""Billable"" boolean NOT NULL DEFAULT true,
+                        ADD COLUMN ""UnitPrice"" numeric(18,4),
+                        ADD COLUMN ""DiscountPercent"" numeric(8,4) NOT NULL DEFAULT 0,
+                        ADD COLUMN ""TaxRate"" numeric(8,4),
+                        ADD COLUMN ""Quoted"" boolean NOT NULL DEFAULT false;
+                    UPDATE fleet.""ServiceOrderItems"" i SET ""Billable"" = false
+                        FROM fleet.""ServiceOrders"" o WHERE o.""Id"" = i.""ServiceOrderId"" AND o.""SalesOrderId"" IS NULL;
+                END IF;
+            END $$;
+            CREATE TABLE IF NOT EXISTS fleet.""ServiceOrderEvents"" (
+                ""Id"" uuid PRIMARY KEY,
+                ""TenantId"" uuid NOT NULL,
+                ""ServiceOrderId"" uuid NOT NULL REFERENCES fleet.""ServiceOrders""(""Id"") ON DELETE CASCADE,
+                ""AtUtc"" timestamp with time zone NOT NULL,
+                ""By"" character varying(140) NOT NULL DEFAULT '',
+                ""Text"" character varying(4000) NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS ""IX_ServiceOrderEvents_Order"" ON fleet.""ServiceOrderEvents"" (""ServiceOrderId"", ""AtUtc"");
             CREATE INDEX IF NOT EXISTS ""IX_ServiceOrderItems_Order"" ON fleet.""ServiceOrderItems"" (""TenantId"", ""ServiceOrderId"");
         ", ct);
 

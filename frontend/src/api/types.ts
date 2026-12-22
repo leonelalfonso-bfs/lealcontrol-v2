@@ -626,6 +626,7 @@ export const labels: Record<string, string> = {
   InPreparation: "En Preparación",
   Dispatched: "Despachado",
   Delivered: "Entregado",
+  InService: "En servicio",
   Invoiced: "Facturado",
   Cancelled: "Cancelado",
   Note: "Nota",
@@ -875,6 +876,13 @@ export type RemitoItem = {
   description: string;
   quantity: number;
   unitMeasure: string;
+  /** Falso en lo entregado sin cargo: no va a la factura. */
+  billable: boolean;
+  /** Repuesto cargado al cerrar la orden de servicio, con su precio. */
+  usedInService: boolean;
+  unitPrice?: number | null;
+  discountPercent: number;
+  taxRate?: number | null;
 };
 
 export type Remito = {
@@ -966,6 +974,8 @@ export type Invoice = {
   formattedNumber: string;
   orderId?: string | null;
   remitoId?: string | null;
+  /** Todos sus remitos; solo viene al abrir una factura. */
+  remitoIds?: string[] | null;
   customerId: string;
   customerName: string;
   customerDocument: string;
@@ -1012,7 +1022,7 @@ export type InvoiceWrite = {
   pointOfSale: number;
   issueDate?: string | null;
   orderId?: string | null;
-  remitoId?: string | null;
+  remitoIds?: string[];
   customerId: string;
   customerName: string;
   customerDocument: string;
@@ -2122,18 +2132,31 @@ export type ServiceOrder = {
   remitoId?: string | null;
   remitoNumber?: string | null;
   stockAppliedAt?: string | null;
+  /** El remito salió de esta orden (falso si es uno vinculado a una garantía). */
+  remitoGenerated: boolean;
+  closedBy?: string | null;
+  signedFileName?: string | null;
 };
 
-export type ServiceOrderItem = { id: string; productId?: string | null; code: string; description: string; quantity: number; unit: string; serialNumbers?: string | null };
-export type ServiceOrderItemWrite = { productId?: string | null; code?: string; description?: string; quantity: number; unit?: string; serialNumbers?: string };
-export type ServiceOrderProduct = { id: string; code: string; name: string; unit: string; type: string; trackStock: boolean; hasSerialNumber: boolean; stock: number };
+export type ServiceOrderItem = { id: string; productId?: string | null; code: string; description: string; quantity: number; unit: string; serialNumbers?: string | null; billable: boolean };
+export type ServiceOrderItemWrite = { productId?: string | null; code?: string; description?: string; quantity: number; unit?: string; serialNumbers?: string;
+  billable?: boolean; unitPrice?: number | null; discountPercent?: number; taxRate?: number | null; quoted?: boolean };
+/** Repuestos con precios (solo Ventas) y el neto del pedido, para avisar si se pasa. */
+export type ServiceOrderClosing = {
+  currency: string;
+  orderNet?: number | null;
+  customerPurchaseOrder?: string | null;
+  partsEditable: boolean;
+  items: (ServiceOrderItem & { unitPrice?: number | null; discountPercent: number; taxRate?: number | null; quoted: boolean; agreedPrice?: number | null })[];
+};
+export type ServiceOrderEvent = { id: string; at: string; by: string; text: string };
+export type ServiceOrderProduct = { id: string; code: string; name: string; unit: string; type: string; trackStock: boolean; hasSerialNumber: boolean; stock: number; taxRate: number };
 export type ServiceOrderRemitoPreview = {
   ready: boolean;
   problem?: string | null;
   salesOrderId?: string | null;
   salesOrderNumber?: string | null;
   orderLines: { id: string; productId?: string | null; description: string; ordered: number; delivered: number; pending: number }[];
-  items: { id: string; productId?: string | null; description: string; quantity: number; serialNumbers?: string | null; destination: "remito" | "consumption" | "none" }[];
 };
 
 export type ServiceOrderWrite = {

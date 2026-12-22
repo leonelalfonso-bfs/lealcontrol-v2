@@ -434,9 +434,9 @@ export function InvoicePrintPage() {
                       del {fiscalDate(associated.issueDate)}
                     </div>
                   )}
-                  {invoice.remitoId && (
+                  {Boolean(invoice.remitoId || invoice.remitoIds?.length) && (
                     <div style={{ fontSize: "10px", color: "#64748b", marginTop: "3px" }}>
-                      <strong>Remito(s) Vinculado(s):</strong> Ref. Remito de Entrega
+                      <strong>Remito(s) Vinculado(s):</strong> {(invoice.remitoIds?.length ?? 1) > 1 ? `Ref. ${invoice.remitoIds!.length} remitos de entrega` : "Ref. Remito de Entrega"}
                     </div>
                   )}
                 </td>

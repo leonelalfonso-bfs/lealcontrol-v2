@@ -461,7 +461,7 @@ export const QuoteFormPage: React.FC = () => {
 
       if (acceptImmediately) {
         const hasOptional = (saved.lines || []).some((line) => line.isOptional);
-        if (hasOptional && !confirm("Hay ítems opcionales. El pedido se arma con los obligatorios. Si preferís elegirlos, cancelá y usá Convertir a Pedido en el listado.")) {
+        if (hasOptional && !confirm("Hay ítems opcionales. El pedido se arma con los obligatorios y los opcionales quedan como repuestos posibles, sin sumar al total. Si preferís elegirlos, cancelá y usá Convertir a Pedido en el listado.")) {
           navigate("/presupuestos");
           return;
         }

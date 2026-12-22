@@ -70,7 +70,13 @@ public sealed class Remito : Entity<Guid>
 
     public string? DriverLicense { get; private set; }
 
-    public string Status { get; private set; } = "Delivered"; // Delivered, Draft, Cancelled
+    public const string DeliveredStatus = "Delivered";
+
+    /// <summary>Emitido antes de un servicio, para que el cliente lo firme al terminar. No se factura hasta cerrar la orden.</summary>
+    public const string InService = "InService";
+
+    /// <summary>Delivered, InService, Draft o Cancelled.</summary>
+    public string Status { get; private set; } = DeliveredStatus;
 
     public Guid? InvoiceId { get; private set; }
 
@@ -106,7 +112,8 @@ public sealed class Remito : Entity<Guid>
         DateTime deliveryDate,
         string? carrierName,
         string? driverLicense,
-        string? notes)
+        string? notes,
+        bool forService = false)
     {
         var utcDeliveryDate = deliveryDate.Kind == DateTimeKind.Unspecified
             ? DateTime.SpecifyKind(deliveryDate, DateTimeKind.Utc)
@@ -125,12 +132,12 @@ public sealed class Remito : Entity<Guid>
             utcDeliveryDate,
             carrierName,
             driverLicense,
-            "Delivered",
+            forService ? InService : DeliveredStatus,
             notes,
             DateTime.UtcNow);
     }
 
-    public void AddItem(Guid? productId, string code, string description, decimal quantity, string unitMeasure = "u")
+    public void AddItem(Guid? productId, string code, string description, decimal quantity, string unitMeasure = "u", bool billable = true)
     {
         var item = new RemitoItem(
             Guid.NewGuid(),
@@ -139,10 +146,17 @@ public sealed class Remito : Entity<Guid>
             code,
             description,
             quantity,
-            unitMeasure);
+            unitMeasure,
+            billable);
 
         _items.Add(item);
     }
+
+    /// <summary>Se cerró la orden de servicio: el remito queda para facturar.</summary>
+    public void CloseService() => Status = DeliveredStatus;
+
+    /// <summary>Se reabrió la orden de servicio para corregirla.</summary>
+    public void ReopenService() => Status = InService;
 
     public void Cancel()
     {
@@ -163,9 +177,11 @@ public sealed class RemitoItem : Entity<Guid>
         string code,
         string description,
         decimal quantity,
-        string unitMeasure)
+        string unitMeasure,
+        bool billable = true)
         : base(id)
     {
+        Billable = billable;
         RemitoId = remitoId;
         ProductId = productId;
         Code = code;
@@ -185,4 +201,28 @@ public sealed class RemitoItem : Entity<Guid>
     public decimal Quantity { get; private set; }
 
     public string UnitMeasure { get; private set; } = "u";
+
+    /// <summary>Falso en lo que se entrega sin cargo (garantía, cortesía): no va a la factura.</summary>
+    public bool Billable { get; private set; } = true;
+
+    /// <summary>Repuesto cargado al cerrar la orden de servicio.</summary>
+    public bool UsedInService { get; private set; }
+
+    /// <summary>Precio de un repuesto usado, en la moneda del pedido (pesos si no hay). Los demás ítems toman el del pedido.</summary>
+    public decimal? UnitPrice { get; private set; }
+
+    /// <summary>Descuento del repuesto, con el general del pedido ya combinado.</summary>
+    public decimal DiscountPercent { get; private set; }
+
+    public decimal? TaxRate { get; private set; }
+
+    public static RemitoItem ForUsedPart(Guid remitoId, Guid? productId, string code, string description, decimal quantity,
+        string unitMeasure, bool billable, decimal? unitPrice, decimal discountPercent, decimal? taxRate) =>
+        new(Guid.NewGuid(), remitoId, productId, code, description, quantity, unitMeasure, billable)
+        {
+            UsedInService = true,
+            UnitPrice = billable ? unitPrice : null,
+            DiscountPercent = billable ? discountPercent : 0m,
+            TaxRate = billable ? taxRate : null
+        };
 }

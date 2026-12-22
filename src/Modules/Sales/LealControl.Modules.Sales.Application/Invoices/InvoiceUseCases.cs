@@ -64,7 +64,9 @@ public sealed record InvoiceDto(
     // Saldo calculado en el servidor, en la moneda del comprobante.
     decimal? Collected = null,
     decimal? Credited = null,
-    decimal? Pending = null);
+    decimal? Pending = null,
+    /// <summary>Todos los remitos facturados (RemitoId solo se completa cuando es uno). Se informa al pedir una factura.</summary>
+    IReadOnlyList<Guid>? RemitoIds = null);
 
 public sealed record InvoiceItemWriteDto(
     Guid? ProductId,
@@ -108,7 +110,9 @@ public sealed record CreateInvoiceCommand(
     string? FceTransferMode = null,
     bool? FceCancellation = null,
     // Borrador rechazado por ARCA que este comprobante corrige: se anula al crear el nuevo.
-    Guid? ReplacesInvoiceId = null) : IRequest<Result<InvoiceDto>>;
+    Guid? ReplacesInvoiceId = null,
+    /// <summary>Varios remitos del mismo cliente en una factura. Con uno solo alcanza RemitoId.</summary>
+    IReadOnlyList<Guid>? RemitoIds = null) : IRequest<Result<InvoiceDto>>;
 
 public sealed record AuthorizeInvoiceArcaCommand(Guid Id) : IRequest<Result<InvoiceDto>>;
 

@@ -50,6 +50,9 @@ internal sealed class RemitoItemConfiguration : IEntityTypeConfiguration<RemitoI
         builder.Property(i => i.Code).HasMaxLength(80).IsRequired();
         builder.Property(i => i.Description).HasMaxLength(512).IsRequired();
         builder.Property(i => i.UnitMeasure).HasMaxLength(32).IsRequired();
+        builder.Property(i => i.UnitPrice).HasPrecision(18, 4);
+        builder.Property(i => i.DiscountPercent).HasPrecision(8, 4);
+        builder.Property(i => i.TaxRate).HasPrecision(8, 4);
     }
 }
 
@@ -145,11 +148,12 @@ internal sealed class RemitoQueryHandlers
                 .AsNoTracking()
                 .Where(r => r.TenantId == tenantId && r.OrderId == orderId && r.Status != "Cancelled")
                 .ToListAsync(cancellationToken);
-            var ordered = order.Lines
+            // Los opcionales son repuestos posibles: no se entregan con el pedido, se cargan al cerrar el servicio.
+            var ordered = order.Lines.Where(line => !line.IsOptional)
                 .GroupBy(line => DeliveryKey(line.ProductId, line.Description))
                 .ToDictionary(group => group.Key, group => group.Sum(line => line.Quantity));
             var delivered = previousRemitos
-                .SelectMany(remito => remito.Items)
+                .SelectMany(remito => remito.Items).Where(item => !item.UsedInService)
                 .GroupBy(item => DeliveryKey(item.ProductId, item.Description))
                 .ToDictionary(group => group.Key, group => group.Sum(item => item.Quantity));
             var requested = request.Items
@@ -199,7 +203,8 @@ internal sealed class RemitoQueryHandlers
             request.DeliveryDate,
             request.CarrierName,
             request.DriverLicense,
-            request.Notes);
+            request.Notes,
+            request.ForService);
 
         foreach (var item in request.Items)
         {
@@ -208,7 +213,8 @@ internal sealed class RemitoQueryHandlers
                 item.Code,
                 item.Description,
                 item.Quantity,
-                item.UnitMeasure);
+                item.UnitMeasure,
+                item.Billable);
         }
 
         _dbContext.Remitos.Add(remito);
@@ -233,39 +239,8 @@ internal sealed class RemitoQueryHandlers
 
             if (prodId.HasValue && prodId.Value != Guid.Empty)
             {
-                var stock = await _dbContext.StockItems.FirstOrDefaultAsync(s => s.ProductId == prodId.Value && s.TenantId == tenantId && (warehouse == null || s.WarehouseId == warehouse.Id || s.WarehouseId == null), cancellationToken);
-                if (stock == null)
-                {
-                    stock = StockItem.Create(tenantId, prodId.Value, 0, 0, "Depósito Central", warehouse?.Id, warehouse?.Name);
-                    _dbContext.StockItems.Add(stock);
-                }
-
-                var previous = stock.PhysicalStock;
-                stock.AdjustStock(previous - item.Quantity, stock.MinimumStock, warehouse?.Name ?? "Depósito Central");
-
-                if (product != null && product.TrackStock)
-                {
-                    product.AdjustStock(-item.Quantity);
-                }
-
-                _dbContext.StockMovements.Add(StockMovement.Create(
-                    tenantId,
-                    prodId.Value,
-                    "SaleDelivery",
-                    -item.Quantity,
-                    previous,
-                    stock.PhysicalStock,
-                    warehouse?.Id,
-                    warehouse?.Name,
-                    null,
-                    null,
-                    null,
-                    null,
-                    remito.Id,
-                    "Remito",
-                    remito.RemitoNumber,
-                    "Despacho",
-                    $"Salida por remito {remito.RemitoNumber} para {remito.CustomerName}"));
+                await RemitoStock.MoveAsync(_dbContext, remito, prodId.Value, product, warehouse, "SaleDelivery", -item.Quantity, null, "Despacho",
+                    $"Salida por remito {remito.RemitoNumber} para {remito.CustomerName}", cancellationToken);
             }
         }
 
@@ -281,7 +256,7 @@ internal sealed class RemitoQueryHandlers
         return "D:" + clean.ToUpperInvariant();
     }
 
-    private static RemitoDto MapToDto(Remito r)
+    internal static RemitoDto MapToDto(Remito r)
     {
         return new RemitoDto(
             r.Id,
@@ -305,7 +280,12 @@ internal sealed class RemitoQueryHandlers
                 i.Code,
                 i.Description,
                 i.Quantity,
-                i.UnitMeasure)).ToList(),
+                i.UnitMeasure,
+                i.Billable,
+                i.UsedInService,
+                i.UnitPrice,
+                i.DiscountPercent,
+                i.TaxRate)).ToList(),
             r.CreatedAtUtc);
     }
 }

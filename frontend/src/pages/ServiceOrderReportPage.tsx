@@ -21,7 +21,7 @@ export function ServiceOrderReportPage() {
   useEffect(() => {
     if (!id) return;
     Promise.all([api.getServiceOrder(id), api.listServiceOrderItems(id), api.getCompanySettings().catch(() => null)])
-      .then(([o, i, c]) => { setOrder(o); setItems(i); setCompany(c); })
+      .then(([o, i, c]) => { setOrder(o); setItems(o.status === "Completed" ? i.filter((x) => x.quantity > 0) : i); setCompany(c); })
       .catch((e: Error) => setError(e.message));
   }, [id]);
 
@@ -121,8 +121,8 @@ export function ServiceOrderReportPage() {
                   <tr key={i.id}>
                     <td style={cell}>{i.code || "—"}</td>
                     <td style={cell}>{i.description}</td>
-                    <td className="t-right" style={{ ...cell }}>{num(i.quantity, 3)} {i.unit}</td>
-                    <td style={cell}>{i.serialNumbers || "—"}</td>
+                    <td className="t-right" style={{ ...cell }}>{i.quantity > 0 ? `${num(i.quantity, 3)} ${i.unit}` : ""}</td>
+                    <td style={cell}>{i.serialNumbers || (i.quantity > 0 ? "—" : "")}</td>
                   </tr>
                 ))}
               </tbody>

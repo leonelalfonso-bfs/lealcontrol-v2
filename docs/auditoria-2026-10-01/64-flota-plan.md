@@ -164,6 +164,19 @@ Proceso nocturno por empresa. Manda el resumen de lo vencido y por vencer a los 
 
 - **Manual de Ayuda** de Flota reescrito como manual de instrucciones del circuito completo (`components/help/HelpManual.tsx`, piezas comunes para los manuales de todos los módulos).
 
+### 4a bis. Cierre de servicio (22/12/2026; reemplaza el remito y el stock de 4a)
+
+Circuito acordado: presupuesto con repuestos opcionales → pedido apenas se confirma el servicio → orden → **remito antes del servicio**, para firmar → cierre en la oficina con lo usado → factura.
+
+- **Pedido:** los opcionales no confirmados quedan con `IsOptional = true` ("repuestos posibles"): con precio, sin sumar al total y fuera del saldo a entregar.
+- **Orden:** al vincular el pedido copia esos repuestos con cantidad 0 y el precio pactado (`ServiceOrderItems.Quoted`). `GET /items` no lleva precios porque lo ven los técnicos; `GET /closing` sí, y es solo de Ventas.
+- **Remito previo:** un solo remito, con los servicios elegidos, en estado `InService`. Imprime los repuestos con la cantidad en blanco. No se factura.
+- **Cierre (`POST /complete`):** controla y revisa la misma persona. En el host (`ServiceOrderClosing`) guarda los repuestos y llama a `CloseServiceRemitoCommand`, que los agrega al remito (`UsedInService`, precio, descuento, IVA y `Billable`), descuenta el stock (`ServiceParts`) y deja el remito en `Delivered`.
+- **Sin cargo:** sale del stock y no va a la factura. Lo no cotizado necesita precio, que pone la oficina.
+- **Reabrir / cancelar:** piden motivo, devuelven el stock (`RemitoReverted`) y quedan en `fleet."ServiceOrderEvents"`. No se reabre lo facturado ni lo cerrado con el circuito anterior.
+- **Trabajo interno:** sin remito; los repuestos salen como `Consumption`.
+- **Factura:** acepta varios remitos (`RemitoIds`) del mismo cliente. `Invoice.RemitoId` se completa solo si es uno; el vínculo de siempre es `Remito.InvoiceId`. Un pedido con órdenes sin cerrar no se factura directo.
+
 ### 4b. Firmas desde el celular (al final, con la app móvil)
 
 - Pantalla para el técnico en el celular: sus órdenes del día, iniciar, terminar con el trabajo realizado, y firma del técnico y del cliente (aclaración y DNI). Las firmas salen en el informe.

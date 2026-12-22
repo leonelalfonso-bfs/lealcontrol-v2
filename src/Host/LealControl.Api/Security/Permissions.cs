@@ -101,7 +101,9 @@ public static class PermissionRules
             var catalogRead = path.StartsWith("/api/v1/sales/products", StringComparison.OrdinalIgnoreCase)
                 || path.StartsWith("/api/v1/sales/warehouses", StringComparison.OrdinalIgnoreCase);
             // Las órdenes de servicio son de Ventas; las consultan quienes hacen el trabajo o rinden sus gastos (no llevan importes).
+            // El cierre sí los lleva, y queda solo para Ventas.
             var serviceOrderRead = path.StartsWith("/api/v1/sales/service-orders", StringComparison.OrdinalIgnoreCase)
+                    && !path.TrimEnd('/').EndsWith("/closing", StringComparison.OrdinalIgnoreCase)
                 || path.StartsWith("/api/v1/sales/agenda", StringComparison.OrdinalIgnoreCase);
             var peopleRead = path.StartsWith("/api/v1/people", StringComparison.OrdinalIgnoreCase);
             var fleetPeopleRead = path.StartsWith("/api/v1/fleet/people", StringComparison.OrdinalIgnoreCase);

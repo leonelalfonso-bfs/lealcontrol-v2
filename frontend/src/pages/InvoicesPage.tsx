@@ -282,7 +282,7 @@ export function InvoicesPage() {
                       <div className="muted t-mono t-strong">
                         {inv.formattedNumber}
                       </div>
-                      {inv.remitoId ? (
+                      {inv.remitoId || inv.items.some((i) => i.remitoItemId) ? (
                         <div className="t-small t-accent t-strong" style={{ marginTop: 2 }}>
                           🚚 Desde Remito
                         </div>

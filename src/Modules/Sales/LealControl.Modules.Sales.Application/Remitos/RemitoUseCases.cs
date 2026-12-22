@@ -11,7 +11,12 @@ public sealed record RemitoItemDto(
     string Code,
     string Description,
     decimal Quantity,
-    string UnitMeasure);
+    string UnitMeasure,
+    bool Billable = true,
+    bool UsedInService = false,
+    decimal? UnitPrice = null,
+    decimal DiscountPercent = 0m,
+    decimal? TaxRate = null);
 
 public sealed record RemitoDto(
     Guid Id,
@@ -37,7 +42,8 @@ public sealed record RemitoItemWriteDto(
     string Code,
     string Description,
     decimal Quantity,
-    string UnitMeasure);
+    string UnitMeasure,
+    bool Billable = true);
 
 public sealed record CreateRemitoCommand(
     Guid? OrderId,
@@ -49,7 +55,9 @@ public sealed record CreateRemitoCommand(
     string? CarrierName,
     string? DriverLicense,
     string? Notes,
-    IReadOnlyList<RemitoItemWriteDto> Items) : IRequest<Result<RemitoDto>>;
+    IReadOnlyList<RemitoItemWriteDto> Items,
+    /// <summary>Remito previo a un servicio: queda "En servicio" hasta cerrar la orden.</summary>
+    bool ForService = false) : IRequest<Result<RemitoDto>>;
 
 public sealed record ListRemitosQuery(string? Search, string? Status) : IRequest<Result<IReadOnlyList<RemitoDto>>>;
 

@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace LealControl.Modules.Fleet.Infrastructure;
 
 /// <summary>
-/// Archivos escaneados de los vencimientos de las unidades y de las credenciales de las personas. El legajo para ingreso a
+/// Archivos escaneados de los vencimientos de las unidades. El legajo para ingreso a
 /// planta, que los junta con los de RRHH, está en RRHH.
 /// </summary>
 public static class FleetFiles

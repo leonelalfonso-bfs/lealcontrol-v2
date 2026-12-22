@@ -1,4 +1,4 @@
-import { currencyMeta, label, provinceLabel, type CompanySettings, type CustomerDetail, type Order, type PurchaseOrder, type Remito, type Supplier } from "../api/types";
+import { currencyMeta, label, provinceLabel, type CompanySettings, type CustomerDetail, type Order, type PurchaseOrder, type Remito, type ServiceOrderItem, type Supplier } from "../api/types";
 import { DEFAULT_DOCUMENT_TEMPLATES, useDocumentTemplate } from "../context/DocumentTemplateContext";
 import { CommercialDocument, CommercialSection, documentCuit, documentDate, documentMoney } from "./CommercialDocumentParts";
 
@@ -51,7 +51,8 @@ export function OrderDocument({ order, customer, company }: { order: Order; cust
   </CommercialDocument>;
 }
 
-export function RemitoDocument({ remito, customer, company }: { remito: Remito; customer: CustomerDetail | null; company: CompanySettings | null }) {
+/** `parts`: repuestos posibles de un remito que va a un servicio; salen con la cantidad en blanco, para completar y firmar. */
+export function RemitoDocument({ remito, parts, customer, company }: { remito: Remito; parts?: ServiceOrderItem[] | null; customer: CustomerDetail | null; company: CompanySettings | null }) {
   const { settings } = useDocumentTemplate();
   return <CommercialDocument id="remito-pdf-sheet" company={company} title="Remito" eyebrow={settings.remito.headerTitle} number={remito.remitoNumber} badge="R · COD. 91"
     meta={<Recipient heading="DESTINATARIO" name={remito.customerName || customer?.legalName || "Cliente"} document={remito.customerDocument || customer?.documentNumber}
@@ -60,7 +61,11 @@ export function RemitoDocument({ remito, customer, company }: { remito: Remito; 
     <CommercialSection index="01" title="Detalle de entrega" description="Mercadería y cantidades despachadas"><table className="quote-document__items commercial-document__delivery-items"><thead><tr><th>ÍTEM / DESCRIPCIÓN</th><th>CÓDIGO</th><th>CANT.</th><th>UNIDAD</th></tr></thead><tbody>
       {remito.items.map((item, index) => <tr key={item.id}><td><span className="quote-document__item-index">{String(index + 1).padStart(2, "0")}</span><strong>{item.description}</strong></td><td>{item.code || "—"}</td><td>{item.quantity.toLocaleString("es-AR")}</td><td>{item.unitMeasure || "u"}</td></tr>)}
     </tbody></table></CommercialSection>
-    <CommercialSection index="02" title="Entrega y recepción" description="Destino y datos de traslado"><Conditions entries={[
+    {parts && <CommercialSection index="02" title="Repuestos y materiales utilizados" description="Completar en el lugar al terminar el trabajo"><table className="quote-document__items commercial-document__delivery-items"><thead><tr><th>REPUESTO / MATERIAL</th><th>CÓDIGO</th><th>CANT. USADA</th><th>N° DE SERIE</th></tr></thead><tbody>
+      {parts.map((part) => <tr key={part.id}><td><strong>{part.description}</strong></td><td>{part.code || "—"}</td><td>&nbsp;</td><td>&nbsp;</td></tr>)}
+      {[1, 2, 3, 4].map((row) => <tr key={row}><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr>)}
+    </tbody></table></CommercialSection>}
+    <CommercialSection index={parts ? "03" : "02"} title="Entrega y recepción" description="Destino y datos de traslado"><Conditions entries={[
       { label: "LUGAR DE ENTREGA", value: remito.deliveryAddress || "Domicilio fiscal del cliente" },
       ...(settings.remito.showCarrierInfo ? [{ label: "TRANSPORTE / CHOFER", value: remito.carrierName }, { label: "LICENCIA / DOMINIO", value: remito.driverLicense }] : []),
       { label: "PEDIDO DE ORIGEN", value: remito.orderId ? "Pedido asociado" : undefined }, { label: "FACTURA", value: remito.invoiceNumber }

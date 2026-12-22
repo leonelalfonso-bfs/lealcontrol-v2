@@ -133,13 +133,20 @@ internal sealed class InvoiceQueryHandlers
         }
 
         var balances = await ReceivableBalances.ComputeAsync(_dbContext, tenantId, cancellationToken);
-        return Result<InvoiceDto>.Success(WithBalance(MapToDto(invoice), balances));
+        var remitoIds = await _dbContext.Remitos.AsNoTracking().Where(r => r.TenantId == tenantId && r.InvoiceId == invoice.Id).Select(r => r.Id).ToListAsync(cancellationToken);
+        return Result<InvoiceDto>.Success(WithBalance(MapToDto(invoice), balances) with { RemitoIds = remitoIds });
     }
 
     private static InvoiceDto WithBalance(InvoiceDto dto, IReadOnlyDictionary<Guid, ReceivableBalance> balances) =>
         balances.TryGetValue(dto.Id, out var b)
             ? dto with { Collected = b.Collected, Credited = b.Credited, Pending = b.Pending }
             : dto;
+
+    /// <summary>Las órdenes de servicio están en Flota, en la misma base. Pendiente, programada o en curso: 0, 1 y 2.</summary>
+    private async Task<bool> HasOpenServiceOrdersAsync(Guid orderId, CancellationToken ct) =>
+        await _dbContext.Database.SqlQuery<bool>($"""SELECT to_regclass('fleet."ServiceOrders"') IS NOT NULL AS "Value" """).SingleAsync(ct)
+        && await _dbContext.Database.SqlQuery<bool>(
+            $"""SELECT EXISTS (SELECT 1 FROM fleet."ServiceOrders" WHERE "SalesOrderId" = {orderId} AND "Status" IN (0, 1, 2)) AS "Value" """).SingleAsync(ct);
 
     public async Task<Result<InvoiceDto>> Handle(CreateInvoiceCommand request, CancellationToken cancellationToken)
     {
@@ -156,13 +163,14 @@ internal sealed class InvoiceQueryHandlers
             return Result<InvoiceDto>.Failure(Error.Validation("Sales.Invoice.FiscalConcept",
                 "Revisá el concepto, el período del servicio y el vencimiento de pago."));
 
+        var remitoIds = (request.RemitoIds ?? []).Concat(request.RemitoId is { } only ? [only] : []).Distinct().Order().ToList();
         var isNote = request.InvoiceType is "NC_A" or "NC_B" or "ND_A" or "ND_B"
             or "NC_FCE_A" or "NC_FCE_B" or "ND_FCE_A" or "ND_FCE_B";
         var isCreditNoteType = request.InvoiceType.StartsWith("NC_", StringComparison.Ordinal);
         if (!isNote && request.AssociatedInvoiceId.HasValue)
             return Result<InvoiceDto>.Failure(Error.Validation("Sales.Invoice.UnexpectedAssociation",
                 "Solo las notas de crédito o débito se asocian a una factura."));
-        if (isNote && (request.AssociatedInvoiceId is null || request.RemitoId.HasValue || request.OrderId.HasValue))
+        if (isNote && (request.AssociatedInvoiceId is null || remitoIds.Count > 0 || request.OrderId.HasValue))
             return Result<InvoiceDto>.Failure(Error.Validation("Sales.Invoice.AssociationRequired",
                 "Una nota de crédito o débito se genera desde la factura original autorizada."));
 
@@ -211,45 +219,58 @@ internal sealed class InvoiceQueryHandlers
                 return Result<InvoiceDto>.Failure(Error.Validation("Sales.Invoice.InvalidAssociation",
                     "La nota debe asociarse a una factura vigente del mismo cliente, moneda y letra."));
         }
-        LealControl.Modules.Sales.Domain.Remitos.Remito? linkedRemito = null;
-        if (request.RemitoId is Guid remitoId)
+        var linkedRemitos = new List<LealControl.Modules.Sales.Domain.Remitos.Remito>();
+        if (remitoIds.Count > 0)
         {
-            await _dbContext.Database.ExecuteSqlInterpolatedAsync(
-                $@"SELECT 1 FROM sales.remitos WHERE ""Id"" = {remitoId} AND ""TenantId"" = {tenantId.Value} FOR UPDATE",
-                cancellationToken);
-            linkedRemito = await _dbContext.Remitos.Include(r => r.Items)
-                .FirstOrDefaultAsync(r => r.Id == remitoId && r.TenantId == tenantId, cancellationToken);
-            if (linkedRemito is null || linkedRemito.Status != "Delivered" ||
-                (linkedRemito.InvoiceId.HasValue && linkedRemito.InvoiceId != replaced?.Id) ||
-                linkedRemito.CustomerId != request.CustomerId ||
-                (request.OrderId.HasValue && request.OrderId != linkedRemito.OrderId) ||
-                await _dbContext.Invoices.AnyAsync(i => i.TenantId == tenantId && i.RemitoId == remitoId &&
-                    i.Status != "Cancelled", cancellationToken))
-                return Result<InvoiceDto>.Failure(
-                    Error.Validation("Sales.Invoice.InvalidRemito", "El remito no existe, ya fue facturado o no corresponde al cliente y pedido."));
+            // Siempre en el mismo orden (por id): dos facturas a la vez no se bloquean entre sí.
+            foreach (var remitoId in remitoIds)
+            {
+                await _dbContext.Database.ExecuteSqlInterpolatedAsync(
+                    $@"SELECT 1 FROM sales.remitos WHERE ""Id"" = {remitoId} AND ""TenantId"" = {tenantId.Value} FOR UPDATE",
+                    cancellationToken);
+                var remito = await _dbContext.Remitos.Include(r => r.Items)
+                    .FirstOrDefaultAsync(r => r.Id == remitoId && r.TenantId == tenantId, cancellationToken);
+                if (remito?.Status == LealControl.Modules.Sales.Domain.Remitos.Remito.InService)
+                    return Result<InvoiceDto>.Failure(Error.Validation("Sales.Invoice.ServiceOpen",
+                        $"El remito {remito.RemitoNumber} está en servicio: cerrá la orden de servicio con los repuestos usados antes de facturar."));
+                if (remito is null || remito.Status != "Delivered" ||
+                    (remito.InvoiceId.HasValue && remito.InvoiceId != replaced?.Id) ||
+                    remito.CustomerId != request.CustomerId ||
+                    (request.OrderId.HasValue && request.OrderId != remito.OrderId) ||
+                    await _dbContext.Invoices.AnyAsync(i => i.TenantId == tenantId && i.RemitoId == remitoId &&
+                        i.Status != "Cancelled", cancellationToken))
+                    return Result<InvoiceDto>.Failure(
+                        Error.Validation("Sales.Invoice.InvalidRemito", "El remito no existe, ya fue facturado o no corresponde al cliente y pedido."));
+                linkedRemitos.Add(remito);
+            }
 
-            var returns = await _dbContext.RemitoReturns.Include(r => r.Items)
-                .Where(r => r.TenantId == tenantId && r.RemitoId == remitoId)
-                .ToListAsync(cancellationToken);
-            var returned = returns.SelectMany(r => r.Items).GroupBy(i => i.RemitoItemId)
+            var returned = (await _dbContext.RemitoReturns.Include(r => r.Items)
+                    .Where(r => r.TenantId == tenantId && remitoIds.Contains(r.RemitoId))
+                    .ToListAsync(cancellationToken))
+                .SelectMany(r => r.Items).GroupBy(i => i.RemitoItemId)
                 .ToDictionary(g => g.Key, g => g.Sum(i => i.Quantity));
             if (request.Items.Any(i => i.RemitoItemId is null || i.Quantity <= 0))
                 return Result<InvoiceDto>.Failure(
                     Error.Validation("Sales.Invoice.RemitoItems", "Cada ítem a facturar debe provenir del remito y tener cantidad positiva."));
             var invoiced = request.Items.GroupBy(i => i.RemitoItemId!.Value)
                 .ToDictionary(g => g.Key, g => g.Sum(i => i.Quantity));
-            if (linkedRemito.Items.Any(line =>
-                    line.Quantity - returned.GetValueOrDefault(line.Id) != invoiced.GetValueOrDefault(line.Id)) ||
-                invoiced.Keys.Any(id => linkedRemito.Items.All(line => line.Id != id)))
+            var billable = linkedRemitos.SelectMany(r => r.Items).Where(i => i.Billable).ToList();
+            if (billable.Any(line => line.Quantity - returned.GetValueOrDefault(line.Id) != invoiced.GetValueOrDefault(line.Id)) ||
+                invoiced.Keys.Any(id => billable.All(line => line.Id != id)))
                 return Result<InvoiceDto>.Failure(
-                    Error.Validation("Sales.Invoice.RemitoBalance", "La factura debe contener exactamente lo enviado menos lo devuelto en cada renglón del remito."));
+                    Error.Validation("Sales.Invoice.RemitoBalance", "La factura debe contener exactamente lo que se cobra de cada remito: lo enviado menos lo devuelto, sin lo entregado sin cargo."));
+        }
+        else if (!isNote && request.OrderId is Guid servicedOrderId && await HasOpenServiceOrdersAsync(servicedOrderId, cancellationToken))
+        {
+            return Result<InvoiceDto>.Failure(Error.Validation("Sales.Invoice.ServiceOpen",
+                "El pedido tiene una orden de servicio sin cerrar: cerrala con los repuestos usados antes de facturar."));
         }
         else if (request.OrderId is Guid directOrderId &&
             await _dbContext.Remitos.AnyAsync(r => r.TenantId == tenantId &&
-                r.OrderId == directOrderId && r.Status == "Delivered", cancellationToken))
+                r.OrderId == directOrderId && r.Status != "Cancelled", cancellationToken))
         {
             return Result<InvoiceDto>.Failure(
-                Error.Validation("Sales.Invoice.UseRemito", "El pedido tiene remitos entregados. Facturá desde el remito para respetar las devoluciones."));
+                Error.Validation("Sales.Invoice.UseRemito", "El pedido tiene remitos entregados o en servicio. Facturá desde el remito."));
         }
 
         // Auto calculate next sequential invoice number for PointOfSale & InvoiceType
@@ -266,7 +287,7 @@ internal sealed class InvoiceQueryHandlers
             request.PointOfSale,
             nextNum,
             request.OrderId,
-            request.RemitoId,
+            remitoIds.Count == 1 ? remitoIds[0] : null,
             request.CustomerId,
             // Una nota repite el receptor de la factura original tal como se informó a ARCA.
             original?.CustomerName ?? request.CustomerName,
@@ -342,11 +363,15 @@ internal sealed class InvoiceQueryHandlers
 
         _dbContext.Invoices.Add(invoice);
 
-        // 1. Si la factura proviene de un Remito existente (request.RemitoId != null):
-        // Vincula el Remito y lo marca como facturado. NO descuenta stock (el remito ya lo egresó).
-        if (linkedRemito is not null)
+        // 1. Si la factura proviene de un Remito existente (uno o varios):
+        // Vincula cada remito y lo marca como facturado. NO descuenta stock (el remito ya lo egresó).
+        if (linkedRemitos.Count > 0)
         {
-            linkedRemito.MarkAsInvoiced(invoice.Id, invoice.FormattedNumber);
+            foreach (var remito in linkedRemitos) remito.MarkAsInvoiced(invoice.Id, invoice.FormattedNumber);
+            // Si el borrador corregido tenía otros remitos, vuelven a quedar pendientes de facturar.
+            if (replaced is not null)
+                foreach (var left in await _dbContext.Remitos.Where(r => r.TenantId == tenantId && r.InvoiceId == replaced.Id && !remitoIds.Contains(r.Id)).ToListAsync(cancellationToken))
+                    left.ClearInvoice();
         }
         // Las notas de débito no mueven mercadería; una nota de crédito solo reingresa stock si es devolución.
         // Un comprobante que reemplaza a un borrador rechazado no vuelve a mover stock: ya lo movió el original.

@@ -90,6 +90,10 @@ export function SalesHelpPage() {
         <ul style={{ margin: 0, display: "grid", gap: 6 }}>
           <li>Se crean desde el presupuesto o con “+ Nuevo Pedido” en <Link to="/pedidos">Pedidos de venta</Link>.</li>
           <li>En la ficha (“Ver Ficha ➔”) está el progreso: qué se entregó y qué falta. “✏️ Editar”, “🖨️ Imprimir / PDF”, “✉ Enviar por email” y “Cancelar pedido”.</li>
+          <li>
+            Los opcionales que el cliente todavía no confirmó quedan como <strong>repuestos posibles</strong>: con su precio, sin sumar al total y sin entregarse con el remito.
+            Al convertir el presupuesto podés destildar esa opción; en un pedido a mano, marcá “Posible” en el renglón.
+          </li>
           <li>La sección <em>Órdenes de servicio</em> del pedido muestra cuántos servicios se vendieron, cuántas órdenes hay, cuántas se terminaron y cuántos faltan coordinar, con el remito de cada una.</li>
         </ul>
       </ManualPart>
@@ -111,27 +115,32 @@ export function SalesHelpPage() {
             Si después de programar algo vence o la unidad entra al taller, la orden se marca en rojo y llega el aviso “Órdenes de servicio con problemas”.
           </Step>
           <Step title="Si la planta pide papeles: “🏭 Documentación para el cliente”.">Abre RRHH → Ingresos a planta con las personas y unidades de la orden.</Step>
-          <Step title="Cuando vuelven, la oficina carga los repuestos y toca “Terminar…”.">
-            Buscá cada producto por código o nombre. Lo que no tiene código va como “+ Material sin código”. En “Terminar…” contá qué se hizo.
+          <Step title="Antes de salir: “Generar remito para llevar…”.">
+            Elegí qué servicio del pedido va en el remito. Se imprime con la lista de repuestos posibles y la <strong>cantidad en blanco</strong>, más renglones vacíos,
+            para que el técnico complete lo que usó y el cliente firme. Queda <em>En servicio</em>: los repuestos todavía no salen del stock y no se puede facturar.
           </Step>
-          <Step title="“Generar remito…”.">
-            Elegí cuánto de cada línea del pedido entregás. El sistema muestra a dónde va cada repuesto:
-            <ul style={{ margin: "4px 0 0" }}>
-              <li><strong>va en el remito</strong>: está en el pedido; sale del stock con el remito;</li>
-              <li><strong>se descuenta como consumo</strong>: no está en el pedido; sale del stock como “consumo en servicio”;</li>
-              <li><strong>solo queda anotado</strong>: material sin código; no mueve stock.</li>
-            </ul>
+          <Step title="Al volver, completá lo usado en “Repuestos y materiales”.">
+            Los cotizados aparecen solos, con su precio. Poné la cantidad que se usó (dos celdas en vez de una, por ejemplo); lo que queda vacío no se usó.
+            Lo imprevisto se agrega buscándolo, o con “+ Material sin código”, y se le pone precio.
           </Step>
-          <Step title="“📄 Informe” y factura.">El informe se imprime para firmar. La factura sale del remito, como siempre.</Step>
+          <Step title="Revisá “Se cobra” y el precio.">
+            Lo que va en garantía o de cortesía se destilda: sale igual del stock, pero no va a la factura. El sistema avisa si algo no estaba cotizado,
+            si cambió el precio pactado, y si el cliente compró con una orden de compra que puede quedar corta.
+          </Step>
+          <Step title="Subí el remito firmado, contá qué se hizo y tocá “Cerrar orden”.">
+            Ahí los repuestos se suman al remito, salen del stock y el remito queda para facturar. En “Historial de la orden” queda quién la cerró y con qué precios.
+          </Step>
+          <Step title="Factura.">Desde Remitos, “📄 Facturar Remito”: trae el servicio y los repuestos con los precios confirmados.</Step>
         </Steps>
-        <Tip warn>El stock se descuenta <strong>una sola vez</strong>, al generar el remito. Después los repuestos de la orden ya no se pueden cambiar.</Tip>
+        <Tip warn>Sin cerrar la orden no se puede facturar. Si te equivocaste al cerrar, “Reabrir para corregir…” devuelve los repuestos al stock y pide el motivo; ya facturada, no se reabre.</Tip>
+        <Tip>Si el trabajo no se hace, “Cancelar orden…” pide el motivo y anula también el remito que se había emitido.</Tip>
         <h3 style={{ margin: "8px 0 0", fontSize: "1.05rem" }}>Trabajos sin pedido</h3>
         <p style={{ margin: 0 }}>Toda orden sale de un pedido. Si no lo tiene, elegí “Sin pedido…” y el motivo:</p>
         <ul style={{ margin: 0, display: "grid", gap: 6 }}>
-          <li><strong>Garantía</strong>: va con su remito. Si el remito ya está hecho, buscalo y elegilo (sus repuestos ya salieron del stock). Si no, dejalo vacío, cargá los repuestos y generalo desde la orden. Sin remito no se puede terminar.</li>
+          <li><strong>Garantía</strong>: va con su remito. Si el remito ya está hecho, buscalo y elegilo (sus repuestos ya salieron del stock). Si no, dejalo vacío y generalo desde la orden. Sin remito no se puede cerrar.</li>
           <li><strong>Visita previa</strong>: un relevamiento antes de presupuestar. Puede ser alguien que todavía no es cliente.</li>
-          <li><strong>Cortesía</strong>: un trabajo que no se cobra.</li>
-          <li><strong>Trabajo interno</strong>: para la propia empresa.</li>
+          <li><strong>Cortesía</strong>: un trabajo que no se cobra. Como en la garantía, el remito sale sin cargo.</li>
+          <li><strong>Trabajo interno</strong>: para la propia empresa. No lleva remito; los repuestos salen del stock al cerrar.</li>
         </ul>
       </ManualPart>
 
@@ -146,6 +155,10 @@ export function SalesHelpPage() {
           </Step>
         </Steps>
         <Tip>En <Link to="/remitos">Remitos oficiales</Link> filtrá “⏳ Solo Pendientes de Facturar” para ver lo que falta facturar.</Tip>
+        <h3 style={{ margin: "8px 0 0", fontSize: "1.05rem" }}>Facturar varios remitos juntos</h3>
+        <p style={{ margin: 0 }}>
+          En el listado, tildá los remitos y tocá “📄 Facturar juntos”. Tienen que ser del mismo cliente y de pedidos en la misma moneda. También podés facturarlos de a uno.
+        </p>
       </ManualPart>
 
       <ManualPart id="facturas" title="8. Facturas y autorización en ARCA">
@@ -200,14 +213,18 @@ export function SalesHelpPage() {
           [<>“La cotización del borrador no coincide con la oficial de ARCA”</>, <>Usá “Usar cotización ARCA”.</>],
           [<>“Desde $10.000.000 el consumidor final debe identificarse con DNI o CUIT”</>, <>Cargá el documento del cliente.</>],
           [<>“La cantidad a remitir supera el saldo pendiente del pedido”</>, <>Bajá la cantidad: ya se remitió parte.</>],
-          [<>“El pedido tiene remitos entregados. Facturá desde el remito…”</>, <>Facturá con “📄 Facturar Remito” desde Remitos oficiales.</>],
+          [<>“El pedido tiene remitos entregados o en servicio. Facturá desde el remito”</>, <>Facturá con “📄 Facturar Remito” desde Remitos oficiales.</>],
           [<>“La devolución debe confirmarse antes de facturar el remito”</>, <>Terminá la devolución en “↩ Devoluciones”.</>],
           [<>“… <strong>ocupada</strong> en OS-…”</>, <>Esa persona o unidad ya está en otra orden en ese horario: cambiá el horario o elegí otra.</>],
           [<>“Para generar el remito, la orden tiene que tener un cliente de la base o un pedido de venta”</>, <>Editá la orden y elegí el cliente buscándolo en la base (no como texto suelto), o vinculala a un pedido.</>],
           [<>“… quedan X por entregar”</>, <>Estás remitiendo más de lo que falta entregar del pedido: bajá la cantidad.</>],
-          [<>“Ya se generó el remito … los repuestos no se cambian”</>, <>El stock ya se descontó. Si hubo un error, registrá una devolución del remito en Ventas o corregí el stock con un ajuste en Inventario.</>],
+          [<>“El remito … está en servicio” / “El pedido tiene una orden de servicio sin cerrar”</>, <>Cerrá la orden de servicio con los repuestos usados. En Remitos, “🛠️ Cerrar la orden” te lleva.</>],
+          [<>“Se usaron repuestos: generá primero el remito”</>, <>Tocá “Generar remito para llevar…” y después cerrá la orden.</>],
+          [<>“… no tiene precio: cargalo, o marcá que no se cobra”</>, <>Ese repuesto no estaba cotizado: poné el precio, o destildá “Se cobra”.</>],
+          [<>“Ya se descontó el stock: los repuestos no se cambian”</>, <>La orden está cerrada. Usá “Reabrir para corregir…”, si todavía no se facturó.</>],
+          [<>“Los remitos elegidos son de pedidos en monedas distintas”</>, <>Facturalos por separado.</>],
           [<>“Elegí el pedido de venta. Si el trabajo no tiene, indicá el motivo…”</>, <>Elegí el pedido, o “Sin pedido…” y el motivo. Las órdenes viejas sin pedido también lo piden al guardarlas.</>],
-          [<>“Una garantía se termina con su remito”</>, <>Elegí el remito en la orden o generalo desde “Generar remito…”.</>],
+          [<>“Una garantía se termina con su remito”</>, <>Elegí el remito en la orden o generalo desde “Generar remito para llevar…”.</>],
           [<>“La orden tiene repuestos cargados y el remito ya descontó los suyos”</>, <>Quitá los repuestos de la orden, o no vincules el remito y generá uno desde la orden.</>],
           [<>“Emisión ARCA deshabilitada”</>, <>La empresa todavía no tiene habilitada la emisión real. Consultá al administrador del sistema.</>],
           [<>“El certificado de ARCA está vencido”</>, <>Generá y cargá un certificado nuevo en Configuración → Facturación ARCA.</>]
@@ -219,7 +236,7 @@ export function SalesHelpPage() {
           <li><strong>Presupuestos:</strong> Borrador, Enviado, Aceptado, Rechazado, Anulado, Pedido de Venta (ya convertido).</li>
           <li><strong>Pedidos:</strong> Borrador, Confirmado, En Preparación, Despachado, Entregado, Facturado, Cancelado.</li>
           <li><strong>Órdenes de servicio:</strong> <em>Sin fecha</em> (para coordinar) → <em>Programada</em> → <em>En curso</em> → <em>Terminada</em>; o <em>Cancelada</em> (libera a las personas y unidades).</li>
-          <li><strong>Remitos:</strong> Borrador, Entregado, Anulado; y en facturación: Pendiente de facturar o Facturado.</li>
+          <li><strong>Remitos:</strong> Borrador, <em>En servicio</em> (salió con el técnico; falta cerrar la orden), Entregado, Anulado; y en facturación: Pendiente de facturar, Facturado o Sin cargo.</li>
           <li><strong>Facturas (ARCA):</strong> Borrador (sin CAE), Autorizada (con CAE y QR), Rechazado ARCA; un borrador puede mostrar “Reserva sin enviar” o “Envío sin confirmar · consultar ARCA”.</li>
           <li><strong>Cobro:</strong> Pendiente, Cobro Parcial, Cobrada.</li>
         </ul>
