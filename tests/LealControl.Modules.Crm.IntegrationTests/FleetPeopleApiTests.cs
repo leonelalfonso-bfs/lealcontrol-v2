@@ -1,5 +1,3 @@
-using Microsoft.Extensions.DependencyInjection;
-using LealControl.BuildingBlocks.Persistence;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
