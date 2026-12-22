@@ -70,7 +70,8 @@ export function RemitoDocument({ remito, parts, customer, company }: { remito: R
       ...(settings.remito.showCarrierInfo ? [{ label: "TRANSPORTE / CHOFER", value: remito.carrierName }, { label: "LICENCIA / DOMINIO", value: remito.driverLicense }] : []),
       { label: "PEDIDO DE ORIGEN", value: remito.orderId ? "Pedido asociado" : undefined }, { label: "FACTURA", value: remito.invoiceNumber }
     ]} /></CommercialSection>
-    <Notes text={remito.notes} />
+    {/* La orden de servicio deja su identificador interno entre corchetes: no se imprime. */}
+    <Notes text={remito.notes?.replace(/\s*\[[0-9a-f-]{36}\]/gi, "")} />
     <div className="commercial-document__legal quote-document__keep"><p>{settings.remito.carrierLegalText}</p><p>{settings.remito.receptionClause}</p></div>
     {settings.remito.showSignaturesBox && <Signatures left="Entregó · firma y aclaración" right="Recibió conforme · firma, aclaración y fecha" />}
     <p className="commercial-document__notice quote-document__keep">{settings.remito.customFooterText}</p>

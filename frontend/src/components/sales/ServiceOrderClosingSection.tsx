@@ -239,7 +239,7 @@ export function ServiceOrderClosingSection({ order, onChanged }: { order: Servic
                           : <input aria-label="Descripción del material" value={r.description} maxLength={300} placeholder="Material sin código (no mueve stock)" onChange={(e) => update(i, { description: e.target.value })} />}
                         {showPrices && quantity > 0 && r.billable && (
                           r.agreedPrice == null
-                            ? <div className="t-warn t-small">No estaba cotizado: revisá el precio.</div>
+                            ? <div className="t-warn t-small">No estaba cotizado{locked ? "." : ": revisá el precio."}</div>
                             : Math.abs(netPrice(r) - r.agreedPrice) >= 0.01 && <div className="t-warn t-small">Precio pactado en el pedido: {money(r.agreedPrice)}</div>
                         )}
                       </td>
@@ -302,7 +302,7 @@ export function ServiceOrderClosingSection({ order, onChanged }: { order: Servic
         )}
 
         {showPrices && partsNet > 0 && (
-          <div className={open ? "alert" : "muted"} style={{ margin: 0 }}>
+          <div className={open ? "card pad" : "muted"} style={{ margin: 0, background: open ? "var(--lc-warn-bg)" : undefined }}>
             Repuestos que se cobran: <strong>{money(partsNet)}</strong> neto.
             {closing?.orderNet != null && <> El pedido era de {money(closing.orderNet)} neto.</>}
             {open && closing?.customerPurchaseOrder && <> El cliente compró con la orden de compra <strong>{closing.customerPurchaseOrder}</strong>: puede hacer falta que la amplíe antes de facturar.</>}

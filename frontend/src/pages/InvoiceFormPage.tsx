@@ -1169,11 +1169,11 @@ export function InvoiceFormPage() {
                   <thead>
                     <tr>
                       <th style={{ width: "30%" }}>Descripción / Producto</th>
-                      <th className="t-center" style={{ width: "9%" }}>Cant.</th>
-                      <th className="t-right" style={{ width: "16%" }}>Precio Unit.</th>
+                      <th className="t-center" style={{ width: "9%", minWidth: 104 }}>Cant.</th>
+                      <th className="t-right" style={{ width: "16%", minWidth: 150 }}>Precio Unit.</th>
                       <th className="t-center" style={{ width: "10%" }}>Desc. %</th>
                       <th className="t-right" style={{ width: "14%" }}>Subtotal Neto</th>
-                      <th className="t-center" style={{ width: "14%" }}>Alícuota IVA</th>
+                      <th className="t-center" style={{ width: "14%", minWidth: 110 }}>Alícuota IVA</th>
                       <th className="t-right" style={{ width: "7%" }}></th>
                     </tr>
                   </thead>

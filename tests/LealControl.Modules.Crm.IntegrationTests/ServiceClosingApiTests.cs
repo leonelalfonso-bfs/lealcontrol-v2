@@ -129,7 +129,9 @@ public sealed class ServiceClosingApiTests : IAsyncLifetime
         Assert.Contains("generá primero el remito", await RejectedAsync(await CloseAsync(client, os, new { productId = cell, quantity = 1m, unitPrice = 500m, discountPercent = 28m, taxRate = 21m })));
         Assert.Contains("orden de servicio sin cerrar", await (await InvoiceAsync(client, customer, [], order: saleId)).Content.ReadAsStringAsync());
         var remito = await RemitoAsync(client, os, LineOf(sale, calibration));
-        Assert.Equal("InService", (await Json(await client.GetAsync($"/api/v1/sales/remitos/{remito}"))).GetProperty("status").GetString());
+        var issued = await Json(await client.GetAsync($"/api/v1/sales/remitos/{remito}"));
+        Assert.Equal("InService", issued.GetProperty("status").GetString());
+        Assert.Equal(new DateTime(2026, 10, 5, 12, 0, 0, DateTimeKind.Utc), issued.GetProperty("deliveryDate").GetDateTime().ToUniversalTime());
         Assert.Equal(5m, await StockAsync(client, cell));
         Assert.Contains("está en servicio", await (await InvoiceAsync(client, customer, [remito])).Content.ReadAsStringAsync());
 

@@ -118,6 +118,8 @@ public sealed class Remito : Entity<Guid>
         var utcDeliveryDate = deliveryDate.Kind == DateTimeKind.Unspecified
             ? DateTime.SpecifyKind(deliveryDate, DateTimeKind.Utc)
             : deliveryDate.ToUniversalTime();
+        // Una fecha sin hora se guarda al mediodía: a medianoche UTC, en Argentina se imprimía el día anterior.
+        if (utcDeliveryDate.TimeOfDay == TimeSpan.Zero) utcDeliveryDate = utcDeliveryDate.AddHours(12);
 
         return new Remito(
             Guid.NewGuid(),

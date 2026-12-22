@@ -164,7 +164,8 @@ public static class ServiceOrderClosingEndpoints
                     .FirstOrDefaultAsync(ct) ?? "";
                 var vehicles = o.VehicleIds.Length == 0 ? null : await fleet.Vehicles.AsNoTracking()
                     .Where(v => o.VehicleIds.Contains(v.Id)).Select(v => v.Plate != "" ? v.Plate : v.InternalCode ?? "").ToListAsync(ct);
-                var deliveryDate = DateTime.SpecifyKind((o.EndUtc ?? clock.GetUtcNow().UtcDateTime).Date, DateTimeKind.Utc);
+                // Día civil de Argentina (UTC-3).
+                var deliveryDate = DateTime.SpecifyKind((o.EndUtc ?? clock.GetUtcNow().UtcDateTime).AddHours(-3).Date, DateTimeKind.Utc);
                 var created = await sender.Send(new CreateRemitoCommand(
                     o.SalesOrderId, o.CustomerId.Value, o.CustomerName, document, o.Location, deliveryDate,
                     vehicles is { Count: > 0 } ? "Unidades: " + string.Join(", ", vehicles) : null, null,
