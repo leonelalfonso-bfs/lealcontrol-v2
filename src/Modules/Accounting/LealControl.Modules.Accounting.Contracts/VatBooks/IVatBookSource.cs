@@ -43,7 +43,9 @@ public sealed record VatBookVoucher(
     string Categories,
     decimal PerceptionGanancias = 0,
     decimal InternalTaxes = 0,
-    decimal MunicipalTaxes = 0);
+    decimal MunicipalTaxes = 0,
+    /// <summary>Compras: el nombre con que se cargó cada renglón de la factura.</summary>
+    string Products = "");
 
 /// <summary>Neto gravado e IVA de una alícuota (21, 10,5, 27, 5 o 2,5 %).</summary>
 public sealed record VatBookRate(decimal Rate, decimal Net, decimal Vat);

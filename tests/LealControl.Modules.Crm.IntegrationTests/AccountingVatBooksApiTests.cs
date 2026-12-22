@@ -304,6 +304,7 @@ public sealed class AccountingVatBooksApiTests : IAsyncLifetime
         var row = (await Json(await client.GetAsync("/api/v1/accounting/vat-books?year=2026&month=9")))
             .GetProperty("purchases").GetProperty("rows")[0];
         Assert.Equal("[FLE] FLETES; Celdas de carga", row.GetProperty("categories").GetString());
+        Assert.Equal("Celda X; Flete", row.GetProperty("products").GetString());
     }
 
     [Fact]

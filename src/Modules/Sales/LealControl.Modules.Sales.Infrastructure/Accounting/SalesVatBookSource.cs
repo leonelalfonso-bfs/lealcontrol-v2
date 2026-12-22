@@ -77,7 +77,8 @@ internal sealed class SalesVatBookSource(SalesDbContext db, ITenantContext tenan
             AccountingDate = i.AccountingDate,
             CounterpartyTaxCondition = i.SupplierTaxCondition,
             Jurisdiction = Jurisdiction(i.SupplierProvince),
-            Categories = string.Join("; ", i.Items.Select(Label).OfType<string>().Distinct().Order())
+            Categories = string.Join("; ", i.Items.Select(Label).OfType<string>().Distinct().Order()),
+            Products = string.Join("; ", i.Items.Select(x => x.Description.Trim()).Where(d => d != "").Distinct(StringComparer.OrdinalIgnoreCase))
         }).ToList();
     }
 
