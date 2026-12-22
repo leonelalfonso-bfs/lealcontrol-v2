@@ -965,8 +965,6 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
         // Copiar antes del ALTER tiraba "column does not exist" y el bootstrap apagaba la API.
         await Database.ExecuteSqlRawAsync(MoveFleetCredentialsSql, ct);
         await Payroll.PayrollLegalSeed.EnsureAsync(this, ct);
-        // Al final: necesita las columnas que se agregan arriba.
-        await Database.ExecuteSqlRawAsync(MoveFleetCredentialsSql, ct);
     }
 }
 

@@ -146,22 +146,32 @@ public sealed class ChequeLifecycleTests : IClassFixture<FinanceWebApplicationFa
                 Amount = 8000m,
                 OperationDateUtc = DateTime.UtcNow,
                 Description = "Debito cheque EMI-1",
+                Origin = FinancialMovementOrigin.Imported,
                 ExternalReference = "EMI-1",
                 CreatedAtUtc = DateTime.UtcNow
             });
             await db.SaveChangesAsync();
         });
 
-        object Link() => new { accountId = bankAccountId, movementId, isCredit = false };
+        object Link() => new { accountId = bankAccountId, movementId };
         // La orden de pago manda: sin orden, el débito no se concilia con el cheque.
         var loose = await client.PostAsJsonAsync($"/api/v1/finance/echeqs/{chequeId}/link-movement", Link());
         loose.StatusCode.Should().Be(System.Net.HttpStatusCode.Conflict);
         (await loose.Content.ReadAsStringAsync()).Should().Contain("orden de pago");
+        var orderId = Guid.NewGuid();
         await _factory.WithDbAsync(async db =>
         {
-            (await db.ReceivedCheques.SingleAsync(x => x.Id == chequeId)).PaymentOrderId = Guid.NewGuid();
+            db.PaymentOrders.Add(new PaymentOrder { Id = orderId, TenantId = tenantId, SupplierName = "Proveedor Emitidos SA", OrderNumber = $"OP-{orderId:N}"[..20], Amount = 8000m, Currency = "ARS", PaymentDateUtc = DateTime.UtcNow, Status = "Confirmed", CreatedAtUtc = DateTime.UtcNow });
+            (await db.ReceivedCheques.SingleAsync(x => x.Id == chequeId)).PaymentOrderId = orderId;
             await db.SaveChangesAsync();
         });
+
+        // La pantalla del banco lo ofrece con su orden, aunque el cheque no tenga un movimiento propio.
+        var options = await client.GetFromJsonAsync<JsonElement>($"/api/v1/finance/reconciliation/pending-for/{movementId}?accountId={bankAccountId}");
+        options.GetProperty("pending").GetArrayLength().Should().Be(0);
+        var option = options.GetProperty("cheques").EnumerateArray().Single(c => c.GetProperty("id").GetGuid() == chequeId);
+        option.GetProperty("party").GetString().Should().Be("Proveedor Emitidos SA");
+        option.GetProperty("blocked").ValueKind.Should().Be(JsonValueKind.Null);
 
         var linkRes = await client.PostAsJsonAsync($"/api/v1/finance/echeqs/{chequeId}/link-movement", Link());
         linkRes.EnsureSuccessStatusCode();
@@ -170,7 +180,40 @@ public sealed class ChequeLifecycleTests : IClassFixture<FinanceWebApplicationFa
         {
             var cheque = await db.ReceivedCheques.SingleAsync(x => x.Id == chequeId);
             cheque.Status.Should().Be(ReceivedChequeStatus.Debited);
+            cheque.BankMovementId.Should().Be(movementId);
+            // El movimiento queda conciliado con la orden que ya existía: no pide otra.
+            var movement = await db.Movements.SingleAsync(x => x.Id == movementId);
+            movement.ReconciliationStatus.Should().Be(FinancialReconciliationStatus.Reconciled);
+            movement.LinkedEntityType.Should().Be("PaymentOrder");
+            movement.LinkedEntityId.Should().Be(orderId);
         });
+        // Un movimiento ya vinculado no se usa dos veces.
+        (await client.PostAsJsonAsync($"/api/v1/finance/echeqs/{chequeId}/link-movement", Link())).StatusCode.Should().Be(System.Net.HttpStatusCode.Conflict);
+
+        // Anular la orden libera las dos puntas: el cheque vuelve a emitido y el débito queda disponible.
+        (await client.PostAsJsonAsync($"/api/v1/finance/payments/{orderId}/void", new { reason = "Error de carga" })).EnsureSuccessStatusCode();
+        await _factory.WithDbAsync(async db =>
+        {
+            var cheque = await db.ReceivedCheques.SingleAsync(x => x.Id == chequeId);
+            cheque.Status.Should().Be(ReceivedChequeStatus.Issued);
+            cheque.BankMovementId.Should().BeNull();
+            cheque.PaymentOrderId.Should().BeNull();
+            (await db.Movements.SingleAsync(x => x.Id == movementId)).ReconciliationStatus.Should().Be(FinancialReconciliationStatus.Available);
+        });
+    }
+
+    [Theory]
+    [InlineData("Echeq 48 Hs. Nro. 345", null, "345")]
+    [InlineData("Echeq 48 Hs. Nro. 999", null, null)] // nombra otro: no se adivina
+    [InlineData("Pago de cheque por clearing", "00000346", "346")]
+    [InlineData("Pago de cheque por clearing", "1", null)] // dos del mismo importe: se elige a mano
+    [InlineData("Transferencia a terceros", "345", null)]
+    public void Issued_cheque_is_recognized_in_the_bank_row(string description, string? reference, string? expected)
+    {
+        ReceivedCheque[] sameAmount = [new() { CheckNumber = "00000345" }, new() { CheckNumber = "346" }];
+        FinanceReconciliationTray.IssuedChequeFor(new FinancialMovement { Description = description, ExternalReference = reference }, sameAmount)
+            ?.CheckNumber.TrimStart('0').Should().Be(expected);
+        if (expected is null) FinanceReconciliationTray.IssuedChequeFor(new FinancialMovement { Description = description, ExternalReference = reference }, sameAmount).Should().BeNull();
     }
 
     [Fact]

@@ -10,7 +10,7 @@ namespace LealControl.Modules.Finance.Infrastructure;
 public sealed record CreateReceivedChequeRequest(string CheckNumber, decimal Amount, string Currency, DateTime? IssueDateUtc, DateTime? DueDateUtc, string? IssuerName, string? IssuerTaxId, string? BankName, string? Notes, ChequeDirection Direction = ChequeDirection.Received, Guid? SupplierId = null, Guid? CustomerId = null);
 public sealed record ImportReceivedChequesRequest(string CsvContent);
 public sealed record ImportIssuedChequesRequest(string CsvContent);
-public sealed record LinkChequeMovementRequest(Guid AccountId, Guid MovementId, bool IsCredit);
+public sealed record LinkChequeMovementRequest(Guid AccountId, Guid MovementId);
 public sealed record DepositChequeRequest(Guid BankAccountId, DateTime DepositDateUtc);
 public sealed record RejectChequeRequest(DateTime RejectDateUtc, decimal? Fees, string? Note);
 public sealed record CancelChequeRequest(string Reason);
@@ -30,6 +30,46 @@ public static class ChequeWorkflow
         : cheque.PaymentOrderId is null
             ? $"El cheque N° {cheque.CheckNumber} no está en ninguna orden de pago: primero hacé la orden de pago al proveedor."
             : null;
+
+    /// <summary>Emitidos sin debitar o recibidos en cartera: los que pueden ser un movimiento del banco.</summary>
+    public static IQueryable<ReceivedCheque> AwaitingBank(FinanceDbContext db, Guid tenantId, ChequeDirection direction) =>
+        db.ReceivedCheques.Where(x => x.TenantId == tenantId && x.Direction == direction && x.BankMovementId == null
+            && x.Status == (direction == ChequeDirection.Issued ? ReceivedChequeStatus.Issued : ReceivedChequeStatus.Available));
+
+    /// <summary>
+    /// Cierra el circuito del cheque con su renglón del banco: el emitido pasa a Debitado y el recibido a Acreditado; el
+    /// movimiento queda conciliado con la orden de pago (o el cheque recibido). Devuelve el motivo si no se puede.
+    /// </summary>
+    public static string? LinkToBank(ReceivedCheque cheque, FinancialMovement movement, Guid? conceptId)
+    {
+        var issued = movement.Kind == FinancialMovementKind.Debit;
+        if (cheque.Direction != (issued ? ChequeDirection.Issued : ChequeDirection.Received) || cheque.BankMovementId is not null
+            || cheque.Status != (issued ? ReceivedChequeStatus.Issued : ReceivedChequeStatus.Available)
+            || cheque.Amount != movement.Amount || cheque.Currency != movement.Currency)
+            return $"No se pudo vincular el cheque N° {cheque.CheckNumber} con el movimiento del {movement.OperationDateUtc:dd/MM}: ya no está pendiente o no coincide.";
+        if (MissingDocument(cheque) is { } missing) return missing;
+
+        cheque.BankAccountId = movement.AccountId;
+        cheque.BankMovementId = movement.Id;
+        cheque.Status = issued ? ReceivedChequeStatus.Debited : ReceivedChequeStatus.Credited;
+        if (!issued) cheque.DepositedAtUtc = movement.OperationDateUtc;
+        cheque.CreditedAtUtc = movement.OperationDateUtc;
+        movement.ReconciliationStatus = FinancialReconciliationStatus.Reconciled;
+        movement.LinkedEntityType = issued ? "PaymentOrder" : "ReceivedCheque";
+        movement.LinkedEntityId = issued ? cheque.PaymentOrderId : cheque.Id;
+        if (conceptId is not null) movement.ConceptId = conceptId;
+        movement.ClassificationStatus = FinancialClassificationStatus.Confirmed;
+        movement.ClassifiedAtUtc = DateTime.UtcNow;
+        return null;
+    }
+
+    /// <summary>Conceptos con los que queda el movimiento: cheque emitido (débito) y cheque depositado (crédito).</summary>
+    public static async Task<Dictionary<FinancialMovementKind, Guid>> ConceptsAsync(FinanceDbContext db, Guid tenantId, CancellationToken ct)
+    {
+        await FinanceConcepts.EnsureBaseConceptsAsync(db, tenantId, ct);
+        return await db.FinancialConcepts.AsNoTracking().Where(x => x.TenantId == tenantId && (x.Code == "CHEQUE_EMITIDO" || x.Code == "CHEQUE_DEPOSITADO"))
+            .ToDictionaryAsync(x => x.Code == "CHEQUE_EMITIDO" ? FinancialMovementKind.Debit : FinancialMovementKind.Credit, x => x.Id, ct);
+    }
 }
 
 public static class FinanceEcheqs
@@ -119,14 +159,15 @@ public static class FinanceEcheqs
         });
         group.MapPost("/{id:guid}/link-movement", async (Guid id, LinkChequeMovementRequest body, FinanceDbContext db, LealControl.BuildingBlocks.Tenancy.ITenantContext tenant, CancellationToken ct) =>
         {
-            var cheque = await db.ReceivedCheques.SingleOrDefaultAsync(x => x.Id == id && x.TenantId == tenant.TenantId.Value, ct); var movement = await db.Movements.SingleOrDefaultAsync(x => x.Id == body.MovementId && x.AccountId == body.AccountId && x.TenantId == tenant.TenantId.Value, ct);
-            if (cheque is null || movement is null) return Results.NotFound("Cheque o movimiento inexistente.");
-            if (ChequeWorkflow.MissingDocument(cheque) is { } missing) return Results.Conflict(missing);
-            cheque.BankAccountId = body.AccountId; cheque.BankMovementId = movement.Id;
-            if (body.IsCredit) { cheque.Status = ReceivedChequeStatus.Credited; cheque.CreditedAtUtc = movement.OperationDateUtc; }
-            else if (cheque.Direction == ChequeDirection.Issued) { cheque.Status = ReceivedChequeStatus.Debited; cheque.CreditedAtUtc = movement.OperationDateUtc; }
-            else { cheque.Status = ReceivedChequeStatus.Presented; cheque.DepositedAtUtc = movement.OperationDateUtc; }
-            await db.SaveChangesAsync(ct); return Results.Ok(cheque);
+            var tenantId = tenant.TenantId.Value;
+            var cheque = await db.ReceivedCheques.SingleOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, ct);
+            if (cheque is null) return Results.NotFound("Cheque inexistente.");
+            var movement = (await FinanceAutoMatch.FreeImportedAsync(db, tenantId, body.AccountId, ct)).FirstOrDefault(x => x.Id == body.MovementId);
+            if (movement is null) return Results.Conflict("El movimiento del banco no existe o ya está vinculado a un documento.");
+            var concepts = await ChequeWorkflow.ConceptsAsync(db, tenantId, ct);
+            if (ChequeWorkflow.LinkToBank(cheque, movement, concepts.TryGetValue(movement.Kind, out var concept) ? concept : null) is { } error) return Results.Conflict(error);
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(cheque);
         });
         group.MapPost("/{id:guid}/deposit", async (Guid id, DepositChequeRequest body, FinanceDbContext db, LealControl.BuildingBlocks.Tenancy.ITenantContext tenant, CancellationToken ct) =>
         {

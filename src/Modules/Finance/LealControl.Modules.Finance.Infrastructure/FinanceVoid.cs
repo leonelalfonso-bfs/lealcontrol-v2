@@ -101,11 +101,14 @@ internal static class FinanceVoid
         await ReleaseMovementsAsync(db, tenantId, "PaymentOrder", id, lines.Where(x => x.BankMovementId.HasValue).Select(x => x.BankMovementId!.Value).ToList(), ct);
 
         var chequeIds = lines.Where(x => x.ChequeId.HasValue).Select(x => x.ChequeId!.Value).ToList();
-        var cheques = await db.ReceivedCheques.Where(x => x.TenantId == tenantId && chequeIds.Contains(x.Id)).ToListAsync(ct);
+        var cheques = await db.ReceivedCheques.Where(x => x.TenantId == tenantId && (chequeIds.Contains(x.Id) || x.PaymentOrderId == id)).ToListAsync(ct);
         foreach (var ch in cheques)
         {
             if (ch.Status == ReceivedChequeStatus.UsedForPayment && ch.Direction == ChequeDirection.Received)
                 ch.Status = ReceivedChequeStatus.Available;
+            // El débito del banco ya se liberó arriba: el cheque propio vuelve a emitido, para otra orden y otro vínculo.
+            if (ch.Status == ReceivedChequeStatus.Debited)
+                (ch.Status, ch.BankMovementId, ch.CreditedAtUtc) = (ReceivedChequeStatus.Issued, null, null);
             ch.PaymentOrderId = null;
         }
 
