@@ -83,7 +83,8 @@ export function VatBooksPage() {
       ...(kind === "purchases"
         ? ([
             { key: "jurisdiction", header: "Jurisdicción" },
-            { key: "categories", header: "Producto/Gasto" }
+            { key: "categories", header: "Producto/Gasto" },
+            { key: "products", header: "Producto" }
           ] as ExcelColumn<VatBookRow>[])
         : []),
       ...(foreign ? ([{ key: "currency", header: "Moneda" }, { key: "exchangeRate", header: "Cotización" }] as ExcelColumn<VatBookRow>[]) : []),
@@ -152,6 +153,7 @@ export function VatBooksPage() {
                 <th>Comprobante</th>
                 <th>{kind === "sales" ? "Cliente" : "Proveedor"}</th>
                 {kind === "purchases" && <th>Producto/Gasto</th>}
+                {kind === "purchases" && <th>Producto</th>}
                 {columns.map((c) => <th className="t-right" key={c.key}>{c.header}</th>)}
                 <th className="t-right">Total</th>
               </tr>
@@ -176,6 +178,11 @@ export function VatBooksPage() {
                     </div>
                   </td>
                   {kind === "purchases" && <td style={{ whiteSpace: "normal", maxWidth: 220 }}>{r.categories || <span className="muted">—</span>}</td>}
+                  {kind === "purchases" && (
+                    <td style={{ whiteSpace: "normal", minWidth: 180, maxWidth: 280 }} title={r.products}>
+                      <div style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 3, overflow: "hidden" }}>{r.products}</div>
+                    </td>
+                  )}
                   {columns.map((c) => <td className="t-right" key={c.key}>{money(r[c.key] as number)}</td>)}
                   <td className="t-right t-strong">{money(r.total)}</td>
                 </tr>
@@ -183,7 +190,7 @@ export function VatBooksPage() {
             </tbody>
             <tfoot>
               <tr className="t-strong">
-                <td colSpan={kind === "purchases" ? 4 : 3}>Totales del mes</td>
+                <td colSpan={kind === "purchases" ? 5 : 3}>Totales del mes</td>
                 {columns.map((c) => <td className="t-right" key={c.key}>{money(book.totals[c.key] as number)}</td>)}
                 <td className="t-right">{money(book.totals.total)}</td>
               </tr>

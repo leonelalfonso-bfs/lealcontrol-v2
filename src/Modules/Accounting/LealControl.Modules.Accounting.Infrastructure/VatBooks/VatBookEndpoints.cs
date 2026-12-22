@@ -70,6 +70,7 @@ internal static class VatBookEndpoints
                 TaxCondition = TaxConditionLabel(v.CounterpartyTaxCondition),
                 Jurisdiction = v.Jurisdiction,
                 Categories = v.Categories,
+                Products = v.Products,
                 Net25 = Net(2.5m), Vat25 = Vat(2.5m),
                 PerceptionGanancias = Ars(v.PerceptionGanancias),
                 InternalTaxes = Ars(v.InternalTaxes),
@@ -128,6 +129,7 @@ public sealed record VatBookRow(
     public string TaxCondition { get; init; } = "";
     public string Jurisdiction { get; init; } = "";
     public string Categories { get; init; } = "";
+    public string Products { get; init; } = "";
     public decimal Net25 { get; init; }
     public decimal Vat25 { get; init; }
     public decimal PerceptionGanancias { get; init; }

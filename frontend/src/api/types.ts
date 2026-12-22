@@ -2606,6 +2606,8 @@ export type VatBookRow = {
   taxCondition: string;
   jurisdiction: string;
   categories: string;
+  /** Compras: el nombre con que se cargó cada renglón. */
+  products: string;
   net25: number;
   vat25: number;
   perceptionGanancias: number;

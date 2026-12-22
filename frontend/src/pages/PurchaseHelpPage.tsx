@@ -82,6 +82,7 @@ export function PurchaseHelpPage() {
             impuestos) se carga en dos renglones. A una factura ya cargada se le asigna con “🏷 Rubro” en el listado (muestra ✓ cuando
             todos sus renglones tienen rubro); no cambia importes ni el asiento. Si el renglón es un producto del catálogo, en el
             libro sale la categoría de ese producto (la que tiene cargada en Productos); el rubro queda para los gastos sin producto.
+            La descripción que escribas en cada renglón sale en la columna “Producto” del libro.
           </Step>
           <Step title="Tributos, cada uno en su casilla: Percepción IVA, IIBB, Ganancias, impuestos internos, municipales y otros.">
             Así salen en su columna del Libro IVA Compras y en su campo del Libro IVA Digital. La jurisdicción del libro es la provincia
