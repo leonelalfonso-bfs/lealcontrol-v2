@@ -28,7 +28,7 @@ public static partial class FinanceAutoMatch
     private static readonly TimeSpan ChequeCreditWindow = TimeSpan.FromDays(60);
 
     /// <summary>Renglones del extracto que todavía pueden recibir un movimiento del sistema.</summary>
-    private static async Task<List<FinancialMovement>> FreeImportedAsync(FinanceDbContext db, Guid tenantId, Guid accountId, CancellationToken ct)
+    internal static async Task<List<FinancialMovement>> FreeImportedAsync(FinanceDbContext db, Guid tenantId, Guid accountId, CancellationToken ct)
     {
         var taken = await db.Movements.Where(x => x.TenantId == tenantId && x.AccountId == accountId && x.MatchedMovementId != null)
             .Select(x => x.MatchedMovementId!.Value).ToListAsync(ct);
@@ -191,7 +191,8 @@ public static partial class FinanceAutoMatch
             return Results.Ok(new { joined = applied.Count, pairs = applied });
         });
 
-        // Pendientes que se pueden unir a mano con un renglón del banco: mismo tipo, primero los de igual importe.
+        // Con qué se puede unir a mano un renglón del banco: los pendientes del mismo tipo (primero los de igual importe) y los
+        // cheques del mismo importe. Un cheque emitido no genera movimiento: se debita recién acá.
         group.MapGet("/pending-for/{importedId:guid}", async (Guid importedId, Guid accountId, FinanceDbContext db, ITenantContext tenant, CancellationToken ct) =>
         {
             var tenantId = tenant.TenantId.Value;
@@ -201,11 +202,24 @@ public static partial class FinanceAutoMatch
                     && x.Origin == FinancialMovementOrigin.System && x.ReconciliationStatus == FinancialReconciliationStatus.PendingBank
                     && x.Kind == imported.Kind && x.Amount <= imported.Amount)
                 .ToListAsync(ct);
-            return Results.Ok(pending
+            var cheques = await ChequeWorkflow.AwaitingBank(db, tenantId, imported.Kind == FinancialMovementKind.Debit ? ChequeDirection.Issued : ChequeDirection.Received)
+                .AsNoTracking().Where(x => x.Amount == imported.Amount && x.Currency == imported.Currency).OrderBy(x => x.DueDateUtc).ToListAsync(ct);
+            var orderIds = cheques.Where(x => x.PaymentOrderId != null).Select(x => x.PaymentOrderId!.Value).ToList();
+            var orders = await db.PaymentOrders.AsNoTracking().Where(x => x.TenantId == tenantId && orderIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
+            var pendingRows = pending
                 .OrderBy(x => x.Amount == imported.Amount ? 0 : 1)
                 .ThenBy(x => Math.Abs((x.OperationDateUtc - imported.OperationDateUtc).TotalDays))
                 .Take(50)
-                .Select(x => new { x.Id, x.OperationDateUtc, x.Description, x.Amount, x.ExternalReference }));
+                .Select(x => new { x.Id, x.OperationDateUtc, x.Description, x.Amount, x.ExternalReference });
+            return Results.Ok(new
+            {
+                Pending = pendingRows,
+                Cheques = cheques.Select(x =>
+                {
+                    var order = x.PaymentOrderId is { } orderId ? orders.GetValueOrDefault(orderId) : null;
+                    return new { x.Id, x.CheckNumber, x.DueDateUtc, x.Amount, Party = order?.SupplierName ?? x.IssuerName ?? x.ReceivedFrom, order?.OrderNumber, Blocked = ChequeWorkflow.MissingDocument(x) };
+                })
+            });
         });
 
         group.MapPost("/link-pending", async (LinkPendingRequest body, FinanceDbContext db, ITenantContext tenant, CancellationToken ct) =>

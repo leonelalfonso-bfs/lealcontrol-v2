@@ -142,6 +142,8 @@ export type ReceivedCheque = {
   notes?: string;
   supplierId?: string | null;
   paymentOrderId?: string | null;
+  collectionReceiptId?: string | null;
+  bankMovementId?: string | null;
 };
 
 export type CollectionReceiptDetail = {

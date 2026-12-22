@@ -18,7 +18,7 @@ public sealed record ConfirmTrayRequest(Guid AccountId, List<TrayMatch>? Matches
 /// Bandeja de conciliación (nota 69, F1b): para cada movimiento del extracto sin conciliar, la acción sugerida, en este orden:
 /// 1) conciliar con un cobro o pago del sistema (mismo importe, ±5 días; entre varios, el del mismo CUIT y la fecha más cercana),
 ///    o con varios del mismo CUIT que suman el importe (una transferencia que paga varias órdenes);
-/// 2) un eCheq emitido por su número; 3) crear la orden de pago o el recibo del proveedor o cliente del CUIT;
+/// 2) un cheque emitido (por su número, o el único de ese importe si el banco solo dice que es un cheque); 3) crear la orden de pago o el recibo del proveedor o cliente del CUIT;
 /// 4) una transferencia a la billetera de viáticos del empleado del CUIT; 5) un gasto, impuesto o inversión ya clasificado; 6) sin identificar.
 /// Cualquier movimiento sin conciliar se puede marcar a mano como transferencia con otra cuenta propia (banco, caja o billetera). Las sugerencias se confirman todas juntas.
 /// </summary>
@@ -32,6 +32,21 @@ public static partial class FinanceReconciliationTray
     /// <summary>Número de cheque que nombra el banco ("Echeq 48 Hs. Nro. 345", "Echeq Galicia Nro: 345", "Cheque pagado Nro 345").</summary>
     public static long? ChequeNumberIn(string description) =>
         EcheqNumber().Match(description ?? "") is { Success: true } m && long.TryParse(m.Groups[1].Value, out var n) ? n : null;
+
+    [GeneratedRegex(@"\b(?:e-?)?(?:cheque|cheq|chq)", RegexOptions.IgnoreCase)]
+    private static partial Regex ChequeWord();
+
+    /// <summary>
+    /// El cheque emitido de un débito, entre los del mismo importe: por el número que nombra el banco o, si solo dice que es un
+    /// cheque, por el número de comprobante; sin comprobante que coincida, el único que haya de ese importe.
+    /// </summary>
+    internal static ReceivedCheque? IssuedChequeFor(FinancialMovement debit, IReadOnlyList<ReceivedCheque> sameAmount)
+    {
+        if (ChequeNumberIn(debit.Description) is { } number) return sameAmount.FirstOrDefault(c => Numeric(c.CheckNumber) == number);
+        if (!ChequeWord().IsMatch(debit.Description ?? "")) return null;
+        return (Numeric(debit.ExternalReference) is { } reference ? sameAmount.FirstOrDefault(c => Numeric(c.CheckNumber) == reference) : null)
+            ?? (sameAmount.Count == 1 ? sameAmount[0] : null);
+    }
 
     private static long? Numeric(string? number) =>
         long.TryParse(new string((number ?? "").Where(char.IsDigit).ToArray()), out var n) ? n : null;
@@ -56,14 +71,8 @@ public static partial class FinanceReconciliationTray
                 .ToListAsync(ct);
             var systemTaxIds = await SystemTaxIdsAsync(db, tenantId, system, ct);
             var labels = await SystemLabelsAsync(db, tenantId, system, ct);
-            var cheques = await db.ReceivedCheques.AsNoTracking()
-                .Where(x => x.TenantId == tenantId && x.Direction == ChequeDirection.Issued && x.BankMovementId == null && x.PaymentOrderId != null
-                    && x.Status != ReceivedChequeStatus.Cancelled && x.Status != ReceivedChequeStatus.Rejected)
-                .ToListAsync(ct);
-            var portfolio = await db.ReceivedCheques.AsNoTracking()
-                .Where(x => x.TenantId == tenantId && x.Direction == ChequeDirection.Received && x.Status == ReceivedChequeStatus.Available
-                    && x.CollectionReceiptId != null)
-                .ToListAsync(ct);
+            var cheques = await ChequeWorkflow.AwaitingBank(db, tenantId, ChequeDirection.Issued).AsNoTracking().Where(x => x.PaymentOrderId != null).ToListAsync(ct);
+            var portfolio = await ChequeWorkflow.AwaitingBank(db, tenantId, ChequeDirection.Received).AsNoTracking().Where(x => x.CollectionReceiptId != null).ToListAsync(ct);
             var concepts = await db.FinancialConcepts.AsNoTracking().Where(x => x.TenantId == tenantId).ToDictionaryAsync(x => x.Id, ct);
             var batches = await PaymentBatches.ConsolidatedPendingAsync(db, tenantId, accountId, ct);
             var wallets = await WalletsByCuilAsync(db, tenantId, ct);
@@ -109,11 +118,11 @@ public static partial class FinanceReconciliationTray
                     foreach (var s in group) usedSystem.Add(s.Id);
                     suggestion = new { Type = "MatchMany", SystemIds = group.Select(s => s.Id), Label = string.Join(" + ", group.Select(s => labels.GetValueOrDefault(s.Id, s.Description))) };
                 }
-                else if (m.Kind == FinancialMovementKind.Debit && ChequeNumberIn(m.Description) is { } number
-                    && cheques.FirstOrDefault(c => !usedCheques.Contains(c.Id) && Numeric(c.CheckNumber) == number && c.Amount == m.Amount) is { } cheque)
+                else if (m.Kind == FinancialMovementKind.Debit
+                    && IssuedChequeFor(m, cheques.Where(c => !usedCheques.Contains(c.Id) && c.Amount == m.Amount && c.Currency == m.Currency).ToList()) is { } cheque)
                 {
                     usedCheques.Add(cheque.Id);
-                    suggestion = new { Type = "Cheque", ChequeId = cheque.Id, Label = $"eCheq {cheque.CheckNumber} a {cheque.ReceivedFrom ?? cheque.IssuerName}", cheque.PaymentOrderId };
+                    suggestion = new { Type = "Cheque", ChequeId = cheque.Id, Label = $"cheque {cheque.CheckNumber} a {cheque.ReceivedFrom ?? cheque.IssuerName}", cheque.PaymentOrderId };
                 }
                 else if (m.Kind == FinancialMovementKind.Debit && m.CounterpartyTaxId is { } employeeCuil
                     && wallets.TryGetValue(Digits(employeeCuil), out var wallet) && wallet.Id != accountId)
@@ -227,52 +236,16 @@ public static partial class FinanceReconciliationTray
             {
                 var chequeIds = body.Cheques!.Select(x => x.ChequeId).ToList();
                 var cheques = await db.ReceivedCheques.Where(x => x.TenantId == tenantId && chequeIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
-                var issuedConcept = await db.FinancialConcepts.AsNoTracking().FirstOrDefaultAsync(x => x.TenantId == tenantId && x.Code == "CHEQUE_EMITIDO", ct);
-                await FinanceConcepts.EnsureBaseConceptsAsync(db, tenantId, ct);
-                var depositedConcept = await db.FinancialConcepts.AsNoTracking().FirstOrDefaultAsync(x => x.TenantId == tenantId && x.Code == "CHEQUE_DEPOSITADO", ct);
+                var chequeConcepts = await ChequeWorkflow.ConceptsAsync(db, tenantId, ct);
                 foreach (var pair in body.Cheques!)
                 {
-                    // Crédito del banco = cheque recibido de la cartera que se depositó sin registrarlo antes en el sistema.
-                    if (movements.TryGetValue(pair.ImportedId, out var credit) && credit.Kind == FinancialMovementKind.Credit
-                        && cheques.TryGetValue(pair.ChequeId, out var received))
-                    {
-                        if (received.Direction != ChequeDirection.Received || received.Status != ReceivedChequeStatus.Available || received.Amount != credit.Amount)
-                        {
-                            errors.Add($"No se pudo vincular el cheque del {credit.OperationDateUtc:dd/MM}: ya no está en cartera o no coincide.");
-                            continue;
-                        }
-                        if (ChequeWorkflow.MissingDocument(received) is { } noReceipt) { errors.Add(noReceipt); continue; }
-                        received.BankAccountId = body.AccountId;
-                        received.BankMovementId = credit.Id;
-                        received.Status = ReceivedChequeStatus.Credited;
-                        received.DepositedAtUtc = credit.OperationDateUtc;
-                        received.CreditedAtUtc = credit.OperationDateUtc;
-                        credit.ReconciliationStatus = FinancialReconciliationStatus.Reconciled;
-                        credit.LinkedEntityType = "ReceivedCheque";
-                        credit.LinkedEntityId = received.Id;
-                        if (depositedConcept is not null) credit.ConceptId = depositedConcept.Id;
-                        credit.ClassificationStatus = FinancialClassificationStatus.Confirmed;
-                        credit.ClassifiedAtUtc = DateTime.UtcNow;
-                        chequesLinked++;
-                        continue;
-                    }
                     if (!movements.TryGetValue(pair.ImportedId, out var imp) || !cheques.TryGetValue(pair.ChequeId, out var cheque)
-                        || cheque.BankMovementId is not null || cheque.Amount != imp.Amount || imp.Kind != FinancialMovementKind.Debit)
+                        || imp.Origin != FinancialMovementOrigin.Imported || imp.ReconciliationStatus == FinancialReconciliationStatus.Reconciled)
                     {
-                        errors.Add($"No se pudo vincular el eCheq del {imp?.OperationDateUtc:dd/MM}: cambió o no coincide.");
+                        errors.Add($"No se pudo vincular el cheque del {imp?.OperationDateUtc:dd/MM}: cambió o no coincide.");
                         continue;
                     }
-                    if (ChequeWorkflow.MissingDocument(cheque) is { } noOrder) { errors.Add(noOrder); continue; }
-                    cheque.BankAccountId = body.AccountId;
-                    cheque.BankMovementId = imp.Id;
-                    cheque.Status = ReceivedChequeStatus.Debited;
-                    cheque.CreditedAtUtc = imp.OperationDateUtc;
-                    imp.ReconciliationStatus = FinancialReconciliationStatus.Reconciled;
-                    imp.LinkedEntityType = cheque.PaymentOrderId is null ? "Cheque" : "PaymentOrder";
-                    imp.LinkedEntityId = cheque.PaymentOrderId ?? cheque.Id;
-                    if (issuedConcept is not null) imp.ConceptId = issuedConcept.Id;
-                    imp.ClassificationStatus = FinancialClassificationStatus.Confirmed;
-                    imp.ClassifiedAtUtc = DateTime.UtcNow;
+                    if (ChequeWorkflow.LinkToBank(cheque, imp, chequeConcepts.TryGetValue(imp.Kind, out var chequeConcept) ? chequeConcept : null) is { } linkError) { errors.Add(linkError); continue; }
                     chequesLinked++;
                 }
             }

@@ -133,7 +133,7 @@ public sealed class PendingBankAutoMatchTests : IClassFixture<FinanceWebApplicat
 
         // A mano: elige el pendiente y lo une con el primer renglón.
         var options = await client.GetFromJsonAsync<JsonElement>($"/api/v1/finance/reconciliation/pending-for/{first}?accountId={account}");
-        var pendingId = options[0].GetProperty("id").GetGuid();
+        var pendingId = options.GetProperty("pending")[0].GetProperty("id").GetGuid();
         (await client.PostAsJsonAsync("/api/v1/finance/reconciliation/link-pending", new LinkPendingRequest(account, first, [pendingId]))).EnsureSuccessStatusCode();
 
         await _factory.WithDbAsync(async db =>

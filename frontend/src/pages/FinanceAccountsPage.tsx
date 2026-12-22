@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import { Modal } from "../components/ui/Modal";
 import { ResetStatementModal } from "../components/finance/ResetStatementModal";
 import { TreasuryResetModal } from "../components/finance/TreasuryResetModal";
+import type { ReceivedCheque } from "../api/types/finance";
 import { LinkPendingModal } from "../components/finance/LinkPendingModal";
 import { useAuth } from "../context/AuthContext";
 import { exportToExcel, type ExcelColumn } from "../components/ExcelTools";
@@ -155,6 +156,7 @@ export function FinanceAccountsPage() {
 
   const [showManualMovement, setShowManualMovement] = useState(false);
   const [linkTarget, setLinkTarget] = useState<Movement | null>(null);
+  const [cheques, setCheques] = useState<ReceivedCheque[]>([]);
   const [manualBusy, setManualBusy] = useState(false);
   const [manualForm, setManualForm] = useState({
     kind: "Credit" as "Credit" | "Debit",
@@ -347,8 +349,10 @@ export function FinanceAccountsPage() {
     setSearchQuery("");
     setConceptFilter("all");
     try {
-      const list = await api.listFinanceMovementDetails(account.id);
+      // Sin los cheques la cuenta se ve igual; solo no se ofrece vincularlos desde el renglón.
+      const [list, chequeList] = await Promise.all([api.listFinanceMovementDetails(account.id), api.listReceivedCheques().catch(() => [])]);
       setMovements(list);
+      setCheques(chequeList);
       // Initialize inline concept selection
       const initConcepts: Record<string, string> = {};
       list.forEach((m: Movement) => {
@@ -361,6 +365,12 @@ export function FinanceAccountsPage() {
       setLoadingMovements(false);
     }
   };
+
+  /** El renglón del banco puede ser un cheque ya entregado (débito) o en cartera (crédito) del mismo importe. */
+  const mayBeCheque = (m: Movement) => m.origin === "Imported" && !m.linkedEntityId && !m.transferId && cheques.some((c) =>
+    !c.bankMovementId && c.amount === m.amount && c.currency === m.currency && (isCreditKind(m.kind)
+      ? c.direction === "Received" && c.status === "Available" && !!c.collectionReceiptId
+      : c.direction === "Issued" && c.status === "Issued" && !!c.paymentOrderId));
 
   const handleClassifyInline = async (movementId: string) => {
     const movement = movements.find((m) => m.id === movementId);
@@ -385,6 +395,12 @@ export function FinanceAccountsPage() {
       const selectedConceptObj = concepts.find((c) => c.id === conceptId);
       const usable = selectedConceptObj?.usableIn || "";
 
+      // Si hay un cheque de ese importe, el recibo o la orden ya existen: se vincula en lugar de crear otro.
+      if (movement && (usable === "Receipt" || usable === "PaymentOrder") && mayBeCheque(movement)) {
+        if (selectedAccount) await openAccount(selectedAccount);
+        setLinkTarget(movement);
+        return;
+      }
       // Recibo / OP: abrir el formulario con el movimiento precargado.
       if (usable === "Receipt" && selectedAccount) {
         navigate(
@@ -473,6 +489,11 @@ export function FinanceAccountsPage() {
       const movementId = modalMovement.id;
       const amount = modalMovement.amount;
       setModalMovement(null);
+      if ((usable === "Receipt" || usable === "PaymentOrder") && mayBeCheque(modalMovement)) {
+        if (selectedAccount) await openAccount(selectedAccount);
+        setLinkTarget(modalMovement);
+        return;
+      }
 
       if (usable === "Receipt" && selectedAccount) {
         navigate(`/finanzas/cobranzas?movementId=${movementId}&accountId=${selectedAccount.id}&amount=${amount}`);
@@ -1257,7 +1278,12 @@ export function FinanceAccountsPage() {
                               </button>
                             </div>
                           )}
-                          {x.origin === "Imported" && !x.linkedEntityId && !x.transferId && pendingBankCount > 0 && (
+                          {mayBeCheque(x) ? (
+                            <button type="button" className="btn compact" style={{ marginLeft: 4 }} onClick={() => setLinkTarget(x)}
+                              title={isCreditKind(x.kind) ? "Hay un cheque en cartera de este importe: vincularlo lo deja Acreditado" : "Hay un cheque emitido de este importe, ya en una orden de pago: vincularlo lo deja Debitado"}>
+                              🎫 Es un cheque
+                            </button>
+                          ) : x.origin === "Imported" && !x.linkedEntityId && !x.transferId && pendingBankCount > 0 && (
                             <button
                               type="button"
                               className="btn ghost compact"
