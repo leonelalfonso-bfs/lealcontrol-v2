@@ -1386,41 +1386,47 @@ export const api = {
   getFleetCosts: (from: string, to: string) =>
     request<import("./types").FleetCosts>(`/api/v1/fleet/costs?from=${from}&to=${to}`),
 
-  listServiceOrders: (params: { status?: string; search?: string } = {}) => {
+  listServiceOrders: (params: { status?: string; search?: string; salesOrderId?: string; vehicleId?: string } = {}) => {
     const p = new URLSearchParams();
     if (params.status) p.set("status", params.status);
     if (params.search) p.set("search", params.search);
-    return request<import("./types").ServiceOrder[]>(`/api/v1/fleet/service-orders${p.size ? `?${p}` : ""}`);
+    if (params.salesOrderId) p.set("salesOrderId", params.salesOrderId);
+    if (params.vehicleId) p.set("vehicleId", params.vehicleId);
+    return request<import("./types").ServiceOrder[]>(`/api/v1/sales/service-orders${p.size ? `?${p}` : ""}`);
   },
-  getServiceOrder: (id: string) => request<import("./types").ServiceOrder>(`/api/v1/fleet/service-orders/${id}`),
+  getServiceOrder: (id: string) => request<import("./types").ServiceOrder>(`/api/v1/sales/service-orders/${id}`),
   createServiceOrder: (body: import("./types").ServiceOrderWrite) =>
-    request<import("./types").ServiceOrder>("/api/v1/fleet/service-orders", { method: "POST", body: JSON.stringify(body) }),
+    request<import("./types").ServiceOrder>("/api/v1/sales/service-orders", { method: "POST", body: JSON.stringify(body) }),
   updateServiceOrder: (id: string, body: import("./types").ServiceOrderWrite) =>
-    request<import("./types").ServiceOrder>(`/api/v1/fleet/service-orders/${id}`, { method: "PUT", body: JSON.stringify(body) }),
-  startServiceOrder: (id: string) => request<import("./types").ServiceOrder>(`/api/v1/fleet/service-orders/${id}/start`, { method: "POST" }),
+    request<import("./types").ServiceOrder>(`/api/v1/sales/service-orders/${id}`, { method: "PUT", body: JSON.stringify(body) }),
+  startServiceOrder: (id: string) => request<import("./types").ServiceOrder>(`/api/v1/sales/service-orders/${id}/start`, { method: "POST" }),
   completeServiceOrder: (id: string, body: { workPerformed: string; observations?: string }) =>
-    request<import("./types").ServiceOrder>(`/api/v1/fleet/service-orders/${id}/complete`, { method: "POST", body: JSON.stringify(body) }),
-  cancelServiceOrder: (id: string) => request<import("./types").ServiceOrder>(`/api/v1/fleet/service-orders/${id}/cancel`, { method: "POST" }),
+    request<import("./types").ServiceOrder>(`/api/v1/sales/service-orders/${id}/complete`, { method: "POST", body: JSON.stringify(body) }),
+  cancelServiceOrder: (id: string) => request<import("./types").ServiceOrder>(`/api/v1/sales/service-orders/${id}/cancel`, { method: "POST" }),
   getServiceOrderAvailability: (start: string, end: string, excludeId?: string) => {
     const p = new URLSearchParams({ start, end });
     if (excludeId) p.set("excludeId", excludeId);
-    return request<{ people: import("./types").ResourceStatus[]; vehicles: import("./types").ResourceStatus[] }>(`/api/v1/fleet/service-orders/availability?${p}`);
+    return request<{ people: import("./types").ResourceStatus[]; vehicles: import("./types").ResourceStatus[] }>(`/api/v1/sales/service-orders/availability?${p}`);
   },
   searchServiceOrderCustomers: (search: string) =>
-    request<{ id: string; name: string }[]>(`/api/v1/fleet/service-orders/customers?search=${encodeURIComponent(search)}`),
+    request<{ id: string; name: string }[]>(`/api/v1/sales/service-orders/customers?search=${encodeURIComponent(search)}`),
   listSalesOrdersToCoordinate: (search = "") =>
-    request<import("./types").SalesOrderToCoordinate[]>(`/api/v1/fleet/service-orders/sales-orders?search=${encodeURIComponent(search)}`),
-  listServiceOrderItems: (id: string) => request<import("./types").ServiceOrderItem[]>(`/api/v1/fleet/service-orders/${id}/items`),
+    request<import("./types").SalesOrderToCoordinate[]>(`/api/v1/sales/service-orders/sales-orders?search=${encodeURIComponent(search)}`),
+  getSalesOrderToCoordinate: (id: string) =>
+    request<import("./types").SalesOrderToCoordinate>(`/api/v1/sales/service-orders/sales-orders/${id}`),
+  searchServiceOrderRemitos: (search: string) =>
+    request<import("./types").RemitoOption[]>(`/api/v1/sales/service-orders/remitos?search=${encodeURIComponent(search)}`),
+  listServiceOrderItems: (id: string) => request<import("./types").ServiceOrderItem[]>(`/api/v1/sales/service-orders/${id}/items`),
   saveServiceOrderItems: (id: string, items: import("./types").ServiceOrderItemWrite[]) =>
-    request<import("./types").ServiceOrderItem[]>(`/api/v1/fleet/service-orders/${id}/items`, { method: "PUT", body: JSON.stringify({ items }) }),
+    request<import("./types").ServiceOrderItem[]>(`/api/v1/sales/service-orders/${id}/items`, { method: "PUT", body: JSON.stringify({ items }) }),
   searchServiceOrderProducts: (search: string) =>
-    request<import("./types").ServiceOrderProduct[]>(`/api/v1/fleet/service-orders/products?search=${encodeURIComponent(search)}`),
+    request<import("./types").ServiceOrderProduct[]>(`/api/v1/sales/service-orders/products?search=${encodeURIComponent(search)}`),
   getServiceOrderRemitoPreview: (id: string) =>
-    request<import("./types").ServiceOrderRemitoPreview>(`/api/v1/fleet/service-orders/${id}/remito-preview`),
+    request<import("./types").ServiceOrderRemitoPreview>(`/api/v1/sales/service-orders/${id}/remito-preview`),
   createServiceOrderRemito: (id: string, lines: { orderLineId: string; quantity: number }[]) =>
-    request<{ remitoId: string; remitoNumber: string; consumed: number }>(`/api/v1/fleet/service-orders/${id}/remito`, { method: "POST", body: JSON.stringify({ lines }) }),
-  getFleetAgenda: (from?: string, days = 7) =>
-    request<import("./types").FleetAgenda>(`/api/v1/fleet/agenda?days=${days}${from ? `&from=${from}` : ""}`),
+    request<{ remitoId: string; remitoNumber: string; consumed: number }>(`/api/v1/sales/service-orders/${id}/remito`, { method: "POST", body: JSON.stringify({ lines }) }),
+  getServiceAgenda: (from?: string, days = 7) =>
+    request<import("./types").ServiceAgenda>(`/api/v1/sales/agenda?days=${days}${from ? `&from=${from}` : ""}`),
 
   // Authentication & Multi-Tenancy
   login: (body: { email: string; password: string; tenantId?: string }) =>

@@ -47,7 +47,7 @@ public sealed class FleetServiceOrderRemitoApiTests : IAsyncLifetime
         }))).GetProperty("id").GetGuid();
 
     private static async Task<Guid> ServiceOrderAsync(HttpClient client, object body) =>
-        (await Json(await client.PostAsJsonAsync("/api/v1/fleet/service-orders", body))).GetProperty("id").GetGuid();
+        (await Json(await client.PostAsJsonAsync("/api/v1/sales/service-orders", body))).GetProperty("id").GetGuid();
 
     [Fact]
     public async Task Order_parts_go_in_the_remito_and_the_rest_is_consumed_once()
@@ -74,7 +74,7 @@ public sealed class FleetServiceOrderRemitoApiTests : IAsyncLifetime
         {
             salesOrderId = orderId, description = "Calibración en planta", start = "2026-10-05T08:00:00-03:00", end = "2026-10-05T18:00:00-03:00"
         });
-        var items = $"/api/v1/fleet/service-orders/{os}/items";
+        var items = $"/api/v1/sales/service-orders/{os}/items";
         await Json(await client.PutAsJsonAsync(items, new
         {
             items = new object[]
@@ -86,16 +86,16 @@ public sealed class FleetServiceOrderRemitoApiTests : IAsyncLifetime
         }));
         Assert.Equal("Celda de carga", (await Json(await client.GetAsync(items)))[0].GetProperty("description").GetString());
 
-        var preview = await Json(await client.GetAsync($"/api/v1/fleet/service-orders/{os}/remito-preview"));
+        var preview = await Json(await client.GetAsync($"/api/v1/sales/service-orders/{os}/remito-preview"));
         Assert.True(preview.GetProperty("ready").GetBoolean());
         var destinations = preview.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("destination").GetString()!).ToArray();
         Assert.Equal(["remito", "consumption", "none"], destinations);
         Assert.Equal(2m, preview.GetProperty("orderLines").EnumerateArray().Single(l => l.GetProperty("id").GetGuid() == calibrationLine).GetProperty("pending").GetDecimal());
 
-        using (var tooMuch = await client.PostAsJsonAsync($"/api/v1/fleet/service-orders/{os}/remito", new { lines = new[] { new { orderLineId = calibrationLine, quantity = 3m } } }))
+        using (var tooMuch = await client.PostAsJsonAsync($"/api/v1/sales/service-orders/{os}/remito", new { lines = new[] { new { orderLineId = calibrationLine, quantity = 3m } } }))
             Assert.Equal(HttpStatusCode.BadRequest, tooMuch.StatusCode);
 
-        var remito = await Json(await client.PostAsJsonAsync($"/api/v1/fleet/service-orders/{os}/remito", new { lines = new[] { new { orderLineId = calibrationLine, quantity = 1m } } }));
+        var remito = await Json(await client.PostAsJsonAsync($"/api/v1/sales/service-orders/{os}/remito", new { lines = new[] { new { orderLineId = calibrationLine, quantity = 1m } } }));
         var remitoId = remito.GetProperty("remitoId").GetGuid();
         Assert.Equal(1, remito.GetProperty("consumed").GetInt32());
 
@@ -113,12 +113,12 @@ public sealed class FleetServiceOrderRemitoApiTests : IAsyncLifetime
         Assert.Contains(kardex.EnumerateArray(), m => m.GetProperty("movementType").GetString() == "Consumption" && m.GetProperty("quantity").GetDecimal() == -2m);
 
         // Ya no se puede repetir ni cambiar los repuestos.
-        using (var again = await client.PostAsJsonAsync($"/api/v1/fleet/service-orders/{os}/remito", new { lines = new[] { new { orderLineId = calibrationLine, quantity = 1m } } }))
+        using (var again = await client.PostAsJsonAsync($"/api/v1/sales/service-orders/{os}/remito", new { lines = new[] { new { orderLineId = calibrationLine, quantity = 1m } } }))
             Assert.Equal(HttpStatusCode.BadRequest, again.StatusCode);
         using (var edit = await client.PutAsJsonAsync(items, new { items = Array.Empty<object>() }))
             Assert.Equal(HttpStatusCode.BadRequest, edit.StatusCode);
         Assert.Equal(8m, await StockAsync(client, filter));
-        var view = await Json(await client.GetAsync($"/api/v1/fleet/service-orders/{os}"));
+        var view = await Json(await client.GetAsync($"/api/v1/sales/service-orders/{os}"));
         Assert.Equal(saved.GetProperty("remitoNumber").GetString(), view.GetProperty("remitoNumber").GetString());
     }
 
@@ -130,12 +130,12 @@ public sealed class FleetServiceOrderRemitoApiTests : IAsyncLifetime
         var filter = await ProductAsync(client, "FIL", "Filtro", "Product", true, 10);
 
         // Sin cliente de la base no hay remito.
-        var loose = await ServiceOrderAsync(client, new { customerName = "Cliente suelto", description = "Visita", start = "2026-10-05T08:00:00-03:00", end = "2026-10-05T10:00:00-03:00" });
-        Assert.False((await Json(await client.GetAsync($"/api/v1/fleet/service-orders/{loose}/remito-preview"))).GetProperty("ready").GetBoolean());
+        var loose = await ServiceOrderAsync(client, new { customerName = "Cliente suelto", noOrderReason = "Visit", description = "Visita", start = "2026-10-05T08:00:00-03:00", end = "2026-10-05T10:00:00-03:00" });
+        Assert.False((await Json(await client.GetAsync($"/api/v1/sales/service-orders/{loose}/remito-preview"))).GetProperty("ready").GetBoolean());
 
-        var os = await ServiceOrderAsync(client, new { customerId = customer, description = "Cambio de filtros", start = "2026-10-05T08:00:00-03:00", end = "2026-10-05T10:00:00-03:00" });
-        await Json(await client.PutAsJsonAsync($"/api/v1/fleet/service-orders/{os}/items", new { items = new[] { new { productId = filter, quantity = 3m } } }));
-        var remito = await Json(await client.PostAsJsonAsync($"/api/v1/fleet/service-orders/{os}/remito", new { lines = Array.Empty<object>() }));
+        var os = await ServiceOrderAsync(client, new { customerId = customer, noOrderReason = "Courtesy", description = "Cambio de filtros", start = "2026-10-05T08:00:00-03:00", end = "2026-10-05T10:00:00-03:00" });
+        await Json(await client.PutAsJsonAsync($"/api/v1/sales/service-orders/{os}/items", new { items = new[] { new { productId = filter, quantity = 3m } } }));
+        var remito = await Json(await client.PostAsJsonAsync($"/api/v1/sales/service-orders/{os}/remito", new { lines = Array.Empty<object>() }));
         Assert.Equal(0, remito.GetProperty("consumed").GetInt32());
 
         var saved = await Json(await client.GetAsync($"/api/v1/sales/remitos/{remito.GetProperty("remitoId").GetGuid()}"));

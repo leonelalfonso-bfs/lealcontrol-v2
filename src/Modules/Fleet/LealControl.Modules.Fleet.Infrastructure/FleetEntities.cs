@@ -192,7 +192,13 @@ public sealed class FleetMember
 public sealed record PersonCredential(Guid Id, Guid EmployeeId, CredentialType Type, DateOnly Expiration, int AlertDaysBefore);
 
 /// <summary>
-/// Orden de servicio: un trabajo en el cliente, suelto o de un pedido de venta, con fecha y hora,
+/// Por qué una orden de servicio no tiene pedido de venta. La garantía va con su remito: el que ya se hizo o el que
+/// se genera desde la orden.
+/// </summary>
+public enum NoSalesOrderReason { Warranty = 1, Visit = 2, Courtesy = 3, Internal = 4 }
+
+/// <summary>
+/// Orden de servicio (de Ventas): un trabajo de un pedido de venta, o con el motivo por el que no lo tiene, con fecha y hora,
 /// técnicos (empleados de RRHH) y unidades. Sin fecha queda pendiente de coordinar.
 /// </summary>
 public sealed class ServiceOrder
@@ -205,6 +211,8 @@ public sealed class ServiceOrder
     public string CustomerName { get; set; } = "";
     public Guid? SalesOrderId { get; set; }
     public string? SalesOrderNumber { get; set; }
+    /// <summary>Sin pedido: el motivo. Vacío también en las órdenes sin pedido anteriores a pedirlo.</summary>
+    public NoSalesOrderReason? NoOrderReason { get; set; }
     public string? Location { get; set; }
     public string Description { get; set; } = "";
     public DateTime? StartUtc { get; set; }
@@ -215,7 +223,10 @@ public sealed class ServiceOrder
     public string? WorkPerformed { get; set; }
     public string? Observations { get; set; }
     public DateTime? CompletedAtUtc { get; set; }
-    /// <summary>Remito de Ventas generado desde la orden (lleva el servicio y los repuestos del pedido).</summary>
+    /// <summary>
+    /// Remito de Ventas: el generado desde la orden o, en una garantía, uno que ya existía (ese ya movió su stock y
+    /// StockAppliedAtUtc queda vacío).
+    /// </summary>
     public Guid? RemitoId { get; set; }
     public string? RemitoNumber { get; set; }
     /// <summary>Cuándo se descontó el stock de los repuestos (remito y consumo). Después ya no se editan.</summary>

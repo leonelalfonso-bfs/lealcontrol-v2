@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import type { ServiceOrder } from "../api/types";
+import { useCan } from "../context/PermissionsContext";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
-import { rangeText, serviceOrderStatusBadge, serviceOrderStatusLabel } from "../lib/fleet";
+import { rangeText, serviceOrderOrigin, serviceOrderStatusBadge, serviceOrderStatusLabel } from "../lib/fleet";
 
 const FILTERS = [
   { value: "open", label: "Abiertas" },
@@ -14,9 +15,10 @@ const FILTERS = [
   { value: "", label: "Todas" }
 ];
 
-/** Flota → Órdenes de servicio: trabajos en el cliente con técnicos y unidades. */
-export function FleetServiceOrdersPage() {
+/** Ventas → Órdenes de servicio: trabajos en el cliente con técnicos y unidades. */
+export function ServiceOrdersPage() {
   const navigate = useNavigate();
+  const canEdit = useCan("sales", "Edit");
   const [status, setStatus] = useState("open");
   const [search, setSearch] = useState("");
   const debounced = useDebouncedValue(search, 300);
@@ -31,13 +33,13 @@ export function FleetServiceOrdersPage() {
     <div className="workspace-page">
       <div className="page-head">
         <div>
-          <span className="eyebrow">FLOTA</span>
+          <span className="eyebrow">VENTAS</span>
           <h1>Órdenes de servicio</h1>
-          <p className="muted">Cada trabajo en el cliente con fecha, técnicos y unidades. No deja asignar a nadie ni nada vencido, en taller u ocupado.</p>
+          <p className="muted">Cada trabajo de un pedido con su fecha, técnicos y unidades: con ellas se arma la agenda. No deja asignar a nadie ni nada vencido, en taller u ocupado.</p>
         </div>
         <div className="toolbar">
-          <Link to="/flota/agenda" className="btn btn-outline">Agenda</Link>
-          <Link to="/flota/ordenes/nueva" className="btn">+ Nueva orden</Link>
+          <Link to="/ventas/agenda" className="btn btn-outline">Agenda</Link>
+          {canEdit && <Link to="/ventas/ordenes-servicio/nueva" className="btn">+ Nueva orden</Link>}
         </div>
       </div>
 
@@ -58,17 +60,17 @@ export function FleetServiceOrdersPage() {
 
       <section className="card pad">
         {!orders ? <p className="muted" style={{ margin: 0 }}>Cargando…</p> : orders.length === 0 ? (
-          <p className="muted" style={{ margin: 0 }}>No hay órdenes. Creá una con "+ Nueva orden" o desde un pedido sin coordinar en la Agenda.</p>
+          <p className="muted" style={{ margin: 0 }}>No hay órdenes. Se crean con "Coordinar servicio" en el pedido de venta.</p>
         ) : (
           <div className="table-wrap">
             <table>
               <thead><tr><th>Orden</th><th>Cliente</th><th>Cuándo</th><th>Técnicos y unidades</th><th>Estado</th></tr></thead>
               <tbody>
                 {orders.map((o) => (
-                  <tr key={o.id} style={{ cursor: "pointer" }} onClick={() => navigate(`/flota/ordenes/${o.id}`)}>
+                  <tr key={o.id} style={{ cursor: "pointer" }} onClick={() => navigate(`/ventas/ordenes-servicio/${o.id}`)}>
                     <td>
                       <strong>{o.code}</strong>
-                      {o.salesOrderNumber && <div className="muted t-small">pedido {o.salesOrderNumber}</div>}
+                      <div className="muted t-small">{serviceOrderOrigin(o)}</div>
                     </td>
                     <td>
                       {o.customerName}

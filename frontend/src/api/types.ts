@@ -2094,6 +2094,9 @@ export type ServiceOrderStatus = "Pending" | "Scheduled" | "InProgress" | "Compl
 export type ResourceRef = { id: string; label: string };
 export type ResourceStatus = { id: string; label: string; detail?: string | null; blockers: string[]; warnings: string[] };
 
+export type NoSalesOrderReason = "Warranty" | "Visit" | "Courtesy" | "Internal";
+export type RemitoOption = { id: string; number: string; customerId: string; customerName: string; date: string };
+
 export type ServiceOrder = {
   id: string;
   number: number;
@@ -2103,6 +2106,8 @@ export type ServiceOrder = {
   customerName: string;
   salesOrderId?: string | null;
   salesOrderNumber?: string | null;
+  /** Sin pedido: el motivo (vacío en las órdenes anteriores a pedirlo). */
+  noOrderReason?: NoSalesOrderReason | null;
   location?: string | null;
   description: string;
   start?: string | null;
@@ -2136,6 +2141,8 @@ export type ServiceOrderWrite = {
   customerId?: string | null;
   customerName?: string;
   salesOrderId?: string | null;
+  noOrderReason?: NoSalesOrderReason | null;
+  remitoId?: string | null;
   location?: string;
   start?: string | null;
   end?: string | null;
@@ -2143,9 +2150,9 @@ export type ServiceOrderWrite = {
   vehicleIds: string[];
 };
 
-export type SalesOrderToCoordinate = { id: string; orderNumber: string; customerId: string; customerName: string; status: string; createdAtUtc: string; serviceOrders: number };
+export type SalesOrderToCoordinate = { id: string; orderNumber: string; customerId: string; customerName: string; status: string; createdAtUtc: string; serviceOrders: number; services: number };
 export type AgendaEvent = { date: string; kind: "expiration" | "shop"; title: string; detail?: string | null; link: string };
-export type FleetAgenda = {
+export type ServiceAgenda = {
   from: string;
   to: string;
   orders: ServiceOrder[];

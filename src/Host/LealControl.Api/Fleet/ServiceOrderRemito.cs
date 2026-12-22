@@ -1,7 +1,5 @@
 using System.Text.RegularExpressions;
-using LealControl.Api.Security;
 using LealControl.BuildingBlocks.Tenancy;
-using LealControl.Modules.Crm.Domain.Settings;
 using LealControl.Modules.Fleet.Infrastructure;
 using LealControl.Modules.Sales.Application.Inventory;
 using LealControl.Modules.Sales.Application.Orders;
@@ -94,7 +92,7 @@ public static class ServiceOrderRemitoEndpoints
 
     public static void MapServiceOrderRemito(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/v1/fleet/service-orders").WithTags("Fleet").RequireAuthorization();
+        var group = app.MapGroup("/api/v1/sales/service-orders").WithTags("Service orders").RequireAuthorization();
 
         group.MapGet("/{id:guid}/remito-preview", async (Guid id, FleetDbContext fleet, SalesDbContext sales, ISender sender, ITenantContext tenant, CancellationToken ct) =>
         {
@@ -103,13 +101,8 @@ public static class ServiceOrderRemitoEndpoints
         });
 
         group.MapPost("/{id:guid}/remito", async (Guid id, CreateServiceOrderRemitoRequest req, HttpContext http, FleetDbContext fleet, SalesDbContext sales,
-            ISender sender, ITenantContext tenant, PermissionResolver permissions, TimeProvider clock, CancellationToken ct) =>
+            ISender sender, ITenantContext tenant, TimeProvider clock, CancellationToken ct) =>
         {
-            // El remito es un documento de Ventas: además de Flota, hace falta poder cargar en Ventas.
-            var perms = await permissions.ResolveAsync(http, ct);
-            if (!perms.Allows("sales", PermissionLevel.Edit))
-                return Results.Json(new { detail = "Para generar el remito necesitás permiso para cargar en Ventas." }, statusCode: StatusCodes.Status403Forbidden);
-
             var tenantId = tenant.TenantId.Value;
             var (preview, o, items) = await PreviewAsync(id, fleet, sales, sender, tenantId, ct);
             if (o is null) return Results.NotFound(new { detail = "Orden no encontrada." });

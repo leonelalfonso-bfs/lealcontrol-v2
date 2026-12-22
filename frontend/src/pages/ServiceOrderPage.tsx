@@ -1,13 +1,17 @@
 import { FormEvent, ReactNode, useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
-import type { ResourceStatus, SalesOrderToCoordinate, ServiceOrder } from "../api/types";
-import { ServiceOrderPartsSection } from "../components/fleet/ServiceOrderPartsSection";
+import type { NoSalesOrderReason, RemitoOption, ResourceStatus, SalesOrderToCoordinate, ServiceOrder } from "../api/types";
+import { ServiceOrderPartsSection } from "../components/sales/ServiceOrderPartsSection";
+import { useCan } from "../context/PermissionsContext";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
-import { fromArLocalInput, rangeText, serviceOrderStatusBadge, serviceOrderStatusLabel, toArLocalInput } from "../lib/fleet";
+import { NO_ORDER_REASONS, civilDate, fromArLocalInput, rangeText, serviceOrderOrigin, serviceOrderStatusBadge, serviceOrderStatusLabel, toArLocalInput } from "../lib/fleet";
 
 type Form = {
-  mode: "customer" | "sales";
+  mode: "sales" | "none";
+  reason: NoSalesOrderReason | "";
+  remitoId: string;
+  remitoLabel: string;
   customerId: string;
   customerName: string;
   salesOrderId: string;
@@ -21,7 +25,10 @@ type Form = {
 };
 
 const fromOrder = (o: ServiceOrder): Form => ({
-  mode: o.salesOrderId ? "sales" : "customer",
+  mode: o.salesOrderId ? "sales" : "none",
+  reason: o.noOrderReason ?? "",
+  remitoId: o.remitoId ?? "",
+  remitoLabel: o.remitoId ? `${o.remitoNumber} · ${o.customerName}` : "",
   customerId: o.customerId ?? "",
   customerName: o.customerName,
   salesOrderId: o.salesOrderId ?? "",
@@ -34,17 +41,20 @@ const fromOrder = (o: ServiceOrder): Form => ({
   vehicleIds: o.vehicles.map((v) => v.id)
 });
 
-/** Orden de servicio: cliente o pedido, horario, técnicos y unidades (con su disponibilidad), y cierre. */
-export function FleetServiceOrderPage() {
+/** Orden de servicio: pedido de venta (o el motivo por el que no tiene), horario, técnicos y unidades (con su disponibilidad), y cierre. */
+export function ServiceOrderPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const seesSales = useCan("sales", "View");
+  const canEdit = useCan("sales", "Edit");
+  const canCancel = useCan("sales", "Approve");
   const [params] = useSearchParams();
   const [order, setOrder] = useState<ServiceOrder | null>(null);
   const [form, setForm] = useState<Form>(() => {
     const day = params.get("day");
     return {
-      mode: params.get("salesOrderId") ? "sales" : "customer",
-      customerId: "", customerName: params.get("customerName") ?? "",
+      mode: "sales", reason: "", remitoId: "", remitoLabel: "",
+      customerId: "", customerName: "",
       salesOrderId: params.get("salesOrderId") ?? "", salesOrderLabel: params.get("salesOrderLabel") ?? "",
       location: "", description: "",
       start: day ? `${day}T08:00` : "", end: day ? `${day}T17:00` : "",
@@ -54,6 +64,9 @@ export function FleetServiceOrderPage() {
   const [lookup, setLookup] = useState("");
   const debouncedLookup = useDebouncedValue(lookup, 300);
   const [customers, setCustomers] = useState<{ id: string; name: string }[]>([]);
+  const [remitos, setRemitos] = useState<RemitoOption[]>([]);
+  const [remitoSearch, setRemitoSearch] = useState("");
+  const debouncedRemito = useDebouncedValue(remitoSearch, 300);
   const [salesOrders, setSalesOrders] = useState<SalesOrderToCoordinate[]>([]);
   const [availability, setAvailability] = useState<{ people: ResourceStatus[]; vehicles: ResourceStatus[] } | null>(null);
   const [complete, setComplete] = useState<{ workPerformed: string; observations: string } | null>(null);
@@ -61,7 +74,9 @@ export function FleetServiceOrderPage() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
-  const editable = !order || order.status === "Pending" || order.status === "Scheduled" || order.status === "InProgress";
+  const editable = canEdit && (!order || order.status === "Pending" || order.status === "Scheduled" || order.status === "InProgress");
+  // El remito que se generó desde la orden ya no se cambia; el que se vinculó a una garantía, sí.
+  const remitoFixed = Boolean(order?.stockAppliedAt);
 
   useEffect(() => {
     if (!id) return;
@@ -71,13 +86,19 @@ export function FleetServiceOrderPage() {
   // Buscador de cliente o de pedido de venta.
   useEffect(() => {
     if (!editable) return;
-    if (form.mode === "customer") {
+    if (form.mode === "none") {
       if (debouncedLookup.trim().length < 2) { setCustomers([]); return; }
       api.searchServiceOrderCustomers(debouncedLookup.trim()).then(setCustomers).catch(() => setCustomers([]));
     } else {
       api.listSalesOrdersToCoordinate(debouncedLookup.trim()).then(setSalesOrders).catch(() => setSalesOrders([]));
     }
   }, [debouncedLookup, form.mode, editable]);
+
+  // Garantía: el remito que ya se hizo.
+  useEffect(() => {
+    if (!editable || form.reason !== "Warranty" || form.remitoId || debouncedRemito.trim().length < 2) { setRemitos([]); return; }
+    api.searchServiceOrderRemitos(debouncedRemito.trim()).then(setRemitos).catch(() => setRemitos([]));
+  }, [debouncedRemito, form.reason, form.remitoId, editable]);
 
   // Disponibilidad de personas y unidades para el horario elegido.
   const start = fromArLocalInput(form.start);
@@ -112,8 +133,10 @@ export function FleetServiceOrderPage() {
     event.preventDefault();
     const body = {
       description: form.description,
-      customerId: form.mode === "customer" && form.customerId ? form.customerId : null,
-      customerName: form.mode === "customer" ? form.customerName : undefined,
+      customerId: form.mode === "none" && form.customerId ? form.customerId : null,
+      customerName: form.mode === "none" ? form.customerName : undefined,
+      noOrderReason: form.mode === "none" && form.reason ? form.reason : null,
+      remitoId: form.mode === "none" && form.reason === "Warranty" && form.remitoId ? form.remitoId : null,
       salesOrderId: form.mode === "sales" && form.salesOrderId ? form.salesOrderId : null,
       location: form.location,
       start, end,
@@ -121,7 +144,7 @@ export function FleetServiceOrderPage() {
       vehicleIds: form.vehicleIds
     };
     const saved = await run(() => (order ? api.updateServiceOrder(order.id, body) : api.createServiceOrder(body)), "Orden guardada.");
-    if (saved && !order) navigate(`/flota/ordenes/${saved.id}`, { replace: true });
+    if (saved && !order) navigate(`/ventas/ordenes-servicio/${saved.id}`, { replace: true });
   };
 
   const resourceList = (title: string, list: ResourceStatus[] | undefined, key: "employeeIds" | "vehicleIds", empty: ReactNode) => (
@@ -154,19 +177,20 @@ export function FleetServiceOrderPage() {
     <div className="workspace-page">
       <div className="page-head">
         <div>
-          <span className="eyebrow">FLOTA · ORDEN DE SERVICIO</span>
+          <span className="eyebrow">VENTAS · ORDEN DE SERVICIO</span>
           <h1>{order ? `${order.code} · ${order.customerName}` : "Nueva orden de servicio"}</h1>
           {order && (
             <p className="muted">
               <span className={`badge ${serviceOrderStatusBadge[order.status]}`}>{serviceOrderStatusLabel(order.status)}</span>{" "}
-              {rangeText(order.start, order.end)}{order.salesOrderNumber ? ` · pedido ${order.salesOrderNumber}` : ""}{order.createdBy ? ` · cargó ${order.createdBy}` : ""}
+              {rangeText(order.start, order.end)}{` · ${serviceOrderOrigin(order)}`}{order.createdBy ? ` · cargó ${order.createdBy}` : ""}
             </p>
           )}
         </div>
         <div className="toolbar">
-          <Link to="/flota/ordenes" className="btn btn-outline">← Órdenes</Link>
-          <Link to="/flota/agenda" className="btn btn-outline">Agenda</Link>
-          {order && <Link to={`/flota/ordenes/${order.id}/informe`} className="btn btn-outline">📄 Informe</Link>}
+          <Link to="/ventas/ordenes-servicio" className="btn btn-outline">← Órdenes</Link>
+          <Link to="/ventas/agenda" className="btn btn-outline">Agenda</Link>
+          {order?.salesOrderId && seesSales && <Link to={`/pedidos/${order.salesOrderId}`} className="btn btn-outline">Pedido</Link>}
+          {order && <Link to={`/ventas/ordenes-servicio/${order.id}/informe`} className="btn btn-outline">📄 Informe</Link>}
           {order && (order.people.length > 0 || order.vehicles.length > 0) && (
             <Link to={`/rrhh/ingresos-planta/${order.id}`} className="btn btn-outline">🏭 Documentación para el cliente</Link>
           )}
@@ -184,16 +208,48 @@ export function FleetServiceOrderPage() {
 
       <form className="card pad stack" style={{ gap: 14, marginBottom: 20 }} onSubmit={(e) => void save(e)}>
         <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-          <button type="button" disabled={!editable} className={`btn compact ${form.mode === "customer" ? "" : "btn-outline"}`} onClick={() => { setForm({ ...form, mode: "customer" }); setLookup(""); }}>Cliente</button>
-          <button type="button" disabled={!editable} className={`btn compact ${form.mode === "sales" ? "" : "btn-outline"}`} onClick={() => { setForm({ ...form, mode: "sales" }); setLookup(""); }}>Desde un pedido de venta</button>
+          <button type="button" disabled={!editable} className={`btn compact ${form.mode === "sales" ? "" : "btn-outline"}`} onClick={() => { setForm({ ...form, mode: "sales" }); setLookup(""); }}>De un pedido de venta</button>
+          <button type="button" disabled={!editable} className={`btn compact ${form.mode === "none" ? "" : "btn-outline"}`} onClick={() => { setForm({ ...form, mode: "none" }); setLookup(""); }}>Sin pedido…</button>
         </div>
 
-        {form.mode === "customer" ? (
+        {form.mode === "none" ? (
           <div className="grid-3">
-            <label style={{ gridColumn: "span 2" }}>Cliente *
-              <input required disabled={!editable} value={form.customerName}
+            <label>Por qué no tiene pedido *
+              <select required disabled={!editable} value={form.reason}
+                onChange={(e) => setForm({ ...form, reason: e.target.value as Form["reason"], ...(remitoFixed ? {} : { remitoId: "", remitoLabel: "" }) })}>
+                <option value="">Elegí el motivo…</option>
+                {NO_ORDER_REASONS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+              </select>
+              {form.reason && <span className="muted t-small">{NO_ORDER_REASONS.find((r) => r.value === form.reason)?.hint}</span>}
+            </label>
+            {form.reason === "Warranty" && (
+              <label style={{ gridColumn: "span 2" }}>Remito de la garantía
+                {form.remitoId ? (
+                  <div className="row" style={{ gap: 8, alignItems: "center" }}>
+                    <strong>{form.remitoLabel}</strong>
+                    {editable && !remitoFixed && <button type="button" className="btn btn-outline compact" onClick={() => setForm({ ...form, remitoId: "", remitoLabel: "" })}>Cambiar</button>}
+                  </div>
+                ) : (
+                  <>
+                    <input disabled={!editable} value={remitoSearch} onChange={(e) => setRemitoSearch(e.target.value)} placeholder="Buscar por número o cliente (o dejalo vacío y generalo desde la orden)" />
+                    {remitos.length > 0 && (
+                      <div className="card" style={{ marginTop: 4, padding: 4, maxHeight: 220, overflow: "auto" }}>
+                        {remitos.map((r) => (
+                          <button key={r.id} type="button" className="btn btn-outline compact" style={{ display: "block", width: "100%", marginBottom: 2 }}
+                            onClick={() => { setForm({ ...form, remitoId: r.id, remitoLabel: `${r.number} · ${r.customerName}`, customerId: r.customerId, customerName: r.customerName }); setRemitoSearch(""); }}>
+                            {r.number} · {r.customerName} <span className="muted">· {civilDate(r.date)}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+              </label>
+            )}
+            <label style={{ gridColumn: "span 2" }}>Cliente {form.reason === "Internal" ? "" : "*"}
+              <input required={form.reason !== "Internal"} disabled={!editable || (form.reason === "Warranty" && Boolean(form.remitoId))} value={form.customerName}
                 onChange={(e) => { setForm({ ...form, customerName: e.target.value, customerId: "" }); setLookup(e.target.value); }}
-                placeholder="Escribí para buscar en Clientes (o dejalo como texto)" />
+                placeholder="Escribí para buscar en Clientes (si todavía no es cliente, dejalo como texto)" />
               {customers.length > 0 && !form.customerId && (
                 <div className="card" style={{ marginTop: 4, padding: 4 }}>
                   {customers.map((c) => (
@@ -289,14 +345,14 @@ export function FleetServiceOrderPage() {
                   onClick={() => void run(() => api.completeServiceOrder(order.id, complete), "Orden terminada.").then((r) => r && setComplete(null))}>Terminar orden</button>
               </div>
             </div>
-          ) : (
+          ) : !canEdit ? <p className="muted" style={{ margin: 0 }}>Todavía no se terminó. La cierra la oficina, desde Ventas.</p> : (
             <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
               {order.status === "Scheduled" && <button type="button" className="btn btn-outline" disabled={busy} onClick={() => void run(() => api.startServiceOrder(order.id), "Orden en curso.")}>Iniciar</button>}
               {(order.status === "Scheduled" || order.status === "InProgress") && <button type="button" className="btn" onClick={() => setComplete({ workPerformed: "", observations: "" })}>Terminar…</button>}
-              <button type="button" className="btn btn-outline" disabled={busy} onClick={() => {
+              {canCancel && <button type="button" className="btn btn-outline" disabled={busy} onClick={() => {
                 if (!window.confirm(`¿Cancelar ${order.code}? Libera a las personas y unidades asignadas.`)) return;
                 void run(() => api.cancelServiceOrder(order.id), "Orden cancelada.");
-              }}>Cancelar orden</button>
+              }}>Cancelar orden</button>}
               {order.status === "Pending" && <span className="muted t-small" style={{ alignSelf: "center" }}>Poné inicio y fin para programarla.</span>}
             </div>
           )}

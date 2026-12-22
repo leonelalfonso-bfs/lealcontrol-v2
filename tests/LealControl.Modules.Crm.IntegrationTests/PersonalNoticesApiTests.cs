@@ -51,11 +51,11 @@ public sealed class PersonalNoticesApiTests : IAsyncLifetime
             Codes(await Json(await admin.GetAsync("/api/v1/notices/settings"))));
 
         using var seller = await UserAsync(admin, "Vendedor", new Dictionary<string, string> { ["sales"] = "Edit" }, amounts: true);
-        Assert.Equal(["crm.activities-due", "crm.stale-opportunities", "sales.ai-briefing", "sales.overdue-invoices", "sales.quotes-expiring", "sales.quotes-unanswered"], Codes(await Json(await seller.GetAsync("/api/v1/notices/settings"))));
+        Assert.Equal(["crm.activities-due", "crm.stale-opportunities", "fleet.service-orders", "sales.ai-briefing", "sales.overdue-invoices", "sales.quotes-expiring", "sales.quotes-unanswered"], Codes(await Json(await seller.GetAsync("/api/v1/notices/settings"))));
 
         // Sin "importes", tampoco las facturas vencidas (muestran saldos).
         using var clerk = await UserAsync(admin, "Recepcion", new Dictionary<string, string> { ["sales"] = "View" }, amounts: false);
-        Assert.Equal(["crm.activities-due", "crm.stale-opportunities", "sales.ai-briefing", "sales.quotes-expiring"], Codes(await Json(await clerk.GetAsync("/api/v1/notices/settings"))));
+        Assert.Equal(["crm.activities-due", "crm.stale-opportunities", "fleet.service-orders", "sales.ai-briefing", "sales.quotes-expiring"], Codes(await Json(await clerk.GetAsync("/api/v1/notices/settings"))));
         using (var forbidden = await clerk.PutAsJsonAsync("/api/v1/notices/settings", new { code = "fleet.expirations", enabled = true }))
             Assert.Equal(HttpStatusCode.BadRequest, forbidden.StatusCode);
     }

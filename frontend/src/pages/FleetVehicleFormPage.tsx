@@ -5,6 +5,7 @@ import type {
   FleetDocType, Vehicle, VehicleDocument, VehicleDocumentWrite, VehicleMeterReading, VehicleType, VehicleWrite
 } from "../api/types";
 import { FileAttachment } from "../components/FileAttachment";
+import { VehicleJobsSection } from "../components/fleet/VehicleJobsSection";
 import { VehicleMaintenanceSection } from "../components/fleet/VehicleMaintenanceSection";
 import { todayAr } from "../lib/dates";
 import {
@@ -232,6 +233,8 @@ export function FleetVehicleFormPage() {
 
       {vehicle && (
         <>
+          <VehicleJobsSection vehicleId={vehicle.id} />
+
           <section className="card pad stack" style={{ gap: 14, marginBottom: 20 }}>
             <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
               <h3 style={{ margin: 0 }}>Vencimientos</h3>

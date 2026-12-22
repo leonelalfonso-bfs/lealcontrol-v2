@@ -68,10 +68,10 @@ import {
   CompanyDocumentsPage,
   FleetMaintenancePage,
   FleetCostsPage,
-  FleetServiceOrdersPage,
-  FleetServiceOrderPage,
-  FleetAgendaPage,
-  FleetServiceOrderReportPage,
+  ServiceOrdersPage,
+  ServiceOrderPage,
+  ServiceAgendaPage,
+  ServiceOrderReportPage,
   ConfigurationHelpPage,
   FleetVehicleFormPage,
   FleetVehiclesListPage,
@@ -223,6 +223,9 @@ import { AppShell } from "./components/shell/AppShell";
 import { RedirectKeepingQuery } from "./components/RedirectKeepingQuery";
 import { DEVELOPMENT_ACCESS, resolveActiveModule, resolveAllowedModuleIds, visibleModules } from "./app/moduleRegistry";
 
+/** Pantallas de Ventas que también consulta quien hace el trabajo. */
+const SERVICE_WORK_PATHS = ["/ventas/agenda", "/ventas/ordenes-servicio"];
+
 function PageFallback() {
   return (
     <div style={{ padding: 40, textAlign: "center", color: "var(--lc-ink-2, #64748b)" }}>
@@ -235,6 +238,11 @@ function PageFallback() {
 function FleetPersonRedirect() {
   const { id } = useParams();
   return <Navigate to={`/rrhh/choferes-tecnicos/${id ?? ""}`} replace />;
+}
+
+function ServiceOrderRedirect() {
+  const rest = useParams()["*"];
+  return <RedirectKeepingQuery to={`/ventas/ordenes-servicio${rest ? `/${rest}` : ""}`} />;
 }
 
 function QuoteSavedRedirect() {
@@ -308,6 +316,9 @@ export function App() {
     communicationsEnabled
   ).filter((id) => id !== "administracion" || !permissions || permissions.isSuperAdmin || permissions.modules.administration !== "None");
 
+  // Quien no vende pero hace el trabajo (Flota o Metrología) ve de Ventas solo la agenda y las órdenes, para consultar.
+  const seesOnlyServiceWork = !allowedModuleIds.includes("ventas") && (allowedModuleIds.includes("flota") || allowedModuleIds.includes("metrologia"));
+
   const allMods = visibleModules(DEVELOPMENT_ACCESS);
   // Datos sensibles: sin "importes" no hay Finanzas ni Contabilidad; sin "costos", ni Compras ni
   // costos de fabricación; sin "sueldos", no hay liquidaciones (el servidor igual los rechaza).
@@ -321,7 +332,10 @@ export function App() {
     ...(sensitive && !sensitive.salaries ? ["/rrhh/liquidaciones", "/rrhh/sueldos/configuracion", "/rrhh/sueldos/conceptos", "/rrhh/convenios"] : [])
   ]);
   const modules = allMods
-    .filter((m) => m.id === "inicio" || allowedModuleIds.includes(m.id))
+    .filter((m) => m.id === "inicio" || allowedModuleIds.includes(m.id) || (m.id === "ventas" && seesOnlyServiceWork))
+    .map((m) => (m.id === "ventas" && seesOnlyServiceWork
+      ? { ...m, defaultPath: SERVICE_WORK_PATHS[0], items: m.items.filter((item) => SERVICE_WORK_PATHS.includes(item.path)) }
+      : m))
     .filter((m) => !hiddenModules.has(m.id))
     .map((m) => (m.items.some((item) => hiddenItems.has(item.path)) ? { ...m, items: m.items.filter((item) => !hiddenItems.has(item.path)) } : m))
     .filter((m) => !presentationActive || m.id === "inicio" || m.id === "calidad" || m.id === "metrologia");
@@ -554,11 +568,14 @@ export function App() {
               <Route path="/flota/mantenimiento" element={<FleetMaintenancePage />} />
               <Route path="/flota/combustible" element={<FleetFuelLogsPage />} />
               <Route path="/flota/costos" element={<FleetCostsPage />} />
-              <Route path="/flota/agenda" element={<FleetAgendaPage />} />
-              <Route path="/flota/ordenes" element={<FleetServiceOrdersPage />} />
-              <Route path="/flota/ordenes/nueva" element={<FleetServiceOrderPage />} />
-              <Route path="/flota/ordenes/:id" element={<FleetServiceOrderPage />} />
-              <Route path="/flota/ordenes/:id/informe" element={<FleetServiceOrderReportPage />} />
+              <Route path="/ventas/agenda" element={<ServiceAgendaPage />} />
+              <Route path="/ventas/ordenes-servicio" element={<ServiceOrdersPage />} />
+              <Route path="/ventas/ordenes-servicio/nueva" element={<ServiceOrderPage />} />
+              <Route path="/ventas/ordenes-servicio/:id" element={<ServiceOrderPage />} />
+              <Route path="/ventas/ordenes-servicio/:id/informe" element={<ServiceOrderReportPage />} />
+              {/* Hasta diciembre de 2026 eran de Flota: los enlaces viejos siguen andando. */}
+              <Route path="/flota/agenda" element={<RedirectKeepingQuery to="/ventas/agenda" />} />
+              <Route path="/flota/ordenes/*" element={<ServiceOrderRedirect />} />
               <Route path="/flota/ayuda" element={<FleetHelpPage />} />
               <Route path="/rrhh/legajo-ingreso-planta" element={<PlantAccessPacketPage />} />
               <Route path="/rrhh/documentacion-empresa" element={<CompanyDocumentsPage />} />

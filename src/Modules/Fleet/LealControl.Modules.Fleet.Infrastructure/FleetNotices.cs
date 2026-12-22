@@ -68,8 +68,9 @@ public sealed class FleetServiceNotices : INoticeProvider
 /// <summary>Aviso: órdenes de servicio de los próximos días con una persona o unidad vencida, en taller u ocupada.</summary>
 public sealed class FleetServiceOrderNotices : INoticeProvider
 {
+    // El código es de cuando eran de Flota: se mantiene para conservar lo que eligió cada usuario.
     public string Code => "fleet.service-orders";
-    public string Module => "fleet";
+    public string Module => "sales";
     public int MinimumLevel => 1;
     public NoticeSensitivity Sensitivity => NoticeSensitivity.None;
     public string Label => "Órdenes de servicio con problemas";
@@ -83,7 +84,7 @@ public sealed class FleetServiceOrderNotices : INoticeProvider
         return items.Select(i => new NoticeItem(
             $"{FleetServiceOrders.Code(i.Order.Number)} — {i.Order.CustomerName}",
             string.Join(" · ", i.Problems),
-            $"/flota/ordenes/{i.Order.Id}",
+            $"/ventas/ordenes-servicio/{i.Order.Id}",
             NoticeSeverity.Critical)).ToList();
     }
 }

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import { EmailComposer } from "../components/EmailComposer";
+import { OrderServiceOrdersSection } from "../components/sales/OrderServiceOrdersSection";
 import { currencyLabels, label, type CustomerDetail, type Order, type OrderStatus } from "../api/types";
 
 export function OrderDetailPage() {
@@ -269,6 +270,8 @@ export function OrderDetailPage() {
           </table>
         </div>
       </section>
+
+      <OrderServiceOrdersSection order={order} customerName={customer?.legalName ?? ""} />
 
       {/* Totals & Financial Summary */}
       <div className="split">

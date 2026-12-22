@@ -335,6 +335,7 @@ public sealed class FleetDbContext(DbContextOptions<FleetDbContext> options) : D
             ALTER TABLE fleet.""ServiceOrders"" ADD COLUMN IF NOT EXISTS ""RemitoId"" uuid;
             ALTER TABLE fleet.""ServiceOrders"" ADD COLUMN IF NOT EXISTS ""RemitoNumber"" character varying(32);
             ALTER TABLE fleet.""ServiceOrders"" ADD COLUMN IF NOT EXISTS ""StockAppliedAtUtc"" timestamp with time zone;
+            ALTER TABLE fleet.""ServiceOrders"" ADD COLUMN IF NOT EXISTS ""NoOrderReason"" integer;
             ALTER TABLE fleet.""VehicleDocuments"" ADD COLUMN IF NOT EXISTS ""FileStorageKey"" character varying(300);
             ALTER TABLE fleet.""VehicleDocuments"" ADD COLUMN IF NOT EXISTS ""FileName"" character varying(200);
             ALTER TABLE fleet.""VehicleDocuments"" ADD COLUMN IF NOT EXISTS ""FileContentType"" character varying(100);
