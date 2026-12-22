@@ -192,6 +192,9 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
     public DbSet<PositionRequirement> PositionRequirements => Set<PositionRequirement>();
     public DbSet<RequirementOverride> RequirementOverrides => Set<RequirementOverride>();
     public DbSet<CompanyDocument> CompanyDocuments => Set<CompanyDocument>();
+    public DbSet<PlantAccessSettings> PlantAccessSettings => Set<PlantAccessSettings>();
+    public DbSet<PlantAccessRule> PlantAccessRules => Set<PlantAccessRule>();
+    public DbSet<PlantAccessDelivery> PlantAccessDeliveries => Set<PlantAccessDelivery>();
     public DbSet<HrArea> Areas => Set<HrArea>();
     public DbSet<ProcedureManual> ProcedureManuals => Set<ProcedureManual>();
     public DbSet<Payroll.PayrollEmployerSettings> PayrollEmployerSettings => Set<Payroll.PayrollEmployerSettings>();
@@ -246,6 +249,9 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
             b.Property(x => x.Name).HasMaxLength(80).IsRequired();
             b.HasIndex(x => new { x.TenantId, x.Name }).IsUnique();
         });
+        modelBuilder.Entity<PlantAccessSettings>(b => { b.ToTable("PlantAccessSettings"); b.HasKey(x => x.TenantId); });
+        modelBuilder.Entity<PlantAccessRule>(b => { b.ToTable("PlantAccessRules"); b.HasKey(x => x.Id); b.HasIndex(x => new { x.TenantId, x.CustomerId }).IsUnique(); });
+        modelBuilder.Entity<PlantAccessDelivery>(b => { b.ToTable("PlantAccessDeliveries"); b.HasKey(x => x.Id); b.HasIndex(x => new { x.TenantId, x.ServiceOrderId }); });
         modelBuilder.Entity<CompanyDocument>(b =>
         {
             b.ToTable("CompanyDocuments");
@@ -663,6 +669,41 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
                 ""CreatedAtUtc"" timestamp with time zone NOT NULL
             );
             CREATE INDEX IF NOT EXISTS ""IX_CompanyDocuments_Tenant"" ON hr.""CompanyDocuments"" (""TenantId"");
+            -- Plan 71, L2.3: qué documentación pide cada planta y qué se le mandó.
+            CREATE TABLE IF NOT EXISTS hr.""PlantAccessSettings"" (
+                ""TenantId"" uuid PRIMARY KEY,
+                ""Basics"" text NOT NULL DEFAULT '',
+                ""SenderAddress"" character varying(200)
+            );
+            CREATE TABLE IF NOT EXISTS hr.""PlantAccessRules"" (
+                ""Id"" uuid PRIMARY KEY,
+                ""TenantId"" uuid NOT NULL,
+                ""CustomerId"" uuid NOT NULL,
+                ""CustomerName"" character varying(256) NOT NULL DEFAULT '',
+                ""Mode"" character varying(20) NOT NULL,
+                ""ContactName"" character varying(120),
+                ""ContactEmails"" character varying(500),
+                ""Extras"" text NOT NULL DEFAULT '',
+                ""Notes"" character varying(1000),
+                ""UpdatedBy"" character varying(140),
+                ""UpdatedAtUtc"" timestamp with time zone NOT NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS ""UX_PlantAccessRules_Customer"" ON hr.""PlantAccessRules"" (""TenantId"", ""CustomerId"");
+            CREATE TABLE IF NOT EXISTS hr.""PlantAccessDeliveries"" (
+                ""Id"" uuid PRIMARY KEY,
+                ""TenantId"" uuid NOT NULL,
+                ""ServiceOrderId"" uuid NOT NULL,
+                ""CustomerId"" uuid NOT NULL,
+                ""Mode"" character varying(20) NOT NULL,
+                ""Recipients"" character varying(500),
+                ""Subject"" character varying(300),
+                ""Documents"" text NOT NULL DEFAULT '',
+                ""EmployeeIds"" uuid[] NOT NULL DEFAULT ARRAY[]::uuid[],
+                ""VehicleIds"" uuid[] NOT NULL DEFAULT ARRAY[]::uuid[],
+                ""DoneBy"" character varying(140) NOT NULL DEFAULT '',
+                ""DoneAtUtc"" timestamp with time zone NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS ""IX_PlantAccessDeliveries_Order"" ON hr.""PlantAccessDeliveries"" (""TenantId"", ""ServiceOrderId"");
             CREATE TABLE IF NOT EXISTS hr.""Areas"" (
                 ""Id"" uuid PRIMARY KEY, ""TenantId"" uuid NOT NULL, ""Name"" character varying(80) NOT NULL, ""SortOrder"" integer NOT NULL DEFAULT 0
             );
@@ -984,6 +1025,7 @@ public static class HumanResourcesModule
         services.AddSingleton<LealControl.BuildingBlocks.Notices.INoticeProvider, CompanyDocumentNotices>();
         services.AddSingleton<LealControl.BuildingBlocks.Notices.INoticeProvider, HrDocumentNotices>();
         services.AddSingleton<LealControl.BuildingBlocks.Notices.INoticeProvider, EppNotices>();
+        services.AddSingleton<LealControl.BuildingBlocks.Notices.INoticeProvider, PlantAccessNotices>();
         services.AddScoped<LealControl.Modules.Accounting.Contracts.Posting.IAccountingDocumentSource, Payroll.PayrollAccountingSource>();
 
         return services;
@@ -1011,6 +1053,7 @@ public static class HumanResourcesModule
         group.MapCompanyDocuments();
         group.MapHrAreas();
         group.MapPlantAccessPacket();
+        group.MapPlantAccess();
         group.MapHrDossier();
         group.MapHrTrainings();
         group.MapEpp();

@@ -184,7 +184,7 @@ export function FleetHelpPage() {
             Se aceptan PDF, JPG o PNG de hasta 15 MB. “📎 Ver” lo abre; “Cambiar” lo reemplaza. Al renovar, el nuevo vencimiento lleva su propio archivo
             y el anterior queda en el historial.
           </Step>
-          <Step title="Estos archivos van al legajo para ingreso a planta, que se arma en RRHH → Legajo para ingreso a planta. Desde una orden de servicio, “📦 Legajo para el cliente” lo abre con las personas y unidades asignadas." />
+          <Step title="Estos archivos van al legajo para ingreso a planta, que se arma en RRHH → Ingresos a planta. Desde una orden de servicio, “🏭 Documentación para el cliente” la abre con las personas y unidades asignadas, lista para mandar por mail o bajar." />
         </Steps>
       </ManualPart>
 

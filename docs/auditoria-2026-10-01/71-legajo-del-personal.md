@@ -100,6 +100,8 @@ Hecho: categoría "Capacitacion" en el catálogo; RRHH → Capacitaciones (`/hr/
 
 ### PR L2.3: ingresos a planta
 
+Hecho: RRHH → Ingresos a planta (`/hr/plant-access`), con lo básico de la empresa, lo que pide cada cliente y las órdenes de Flota que faltan avisar. El mail se arma en el servidor, sale solo desde rrhh@ (o la casilla que se elija) y solo al contacto de ingresos (`IOutgoingMail`, implementado por Comunicaciones); la bandeja guarda el mensaje sin los archivos. Constancia en `hr.PlantAccessDeliveries` y aviso `hr.plant-access`. El apto médico no va entre lo básico de arranque por ser un dato de salud: se tilda si hace falta.
+
 Cada cliente con planta tiene un **modo de ingreso**:
 
 | Modo | Qué hace el sistema |

@@ -315,6 +315,7 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
       { path: "/rrhh/tipos-documento", label: "Tipos de documento", icon: "🗂️" },
       { path: "/rrhh/manuales", label: "Manuales de Procedimientos", icon: "📖" },
       { path: "/rrhh/documentacion-empresa", label: "Documentación de la empresa", icon: "🗂️" },
+      { path: "/rrhh/ingresos-planta", label: "Ingresos a planta", icon: "🏭" },
       { path: "/rrhh/legajo-ingreso-planta", label: "Legajo para ingreso a planta", icon: "📦" },
       { path: "/rrhh/vacaciones", label: "Vacaciones", icon: "🏖️" },
       { path: "/rrhh/liquidaciones", label: "Liquidación de Sueldos", icon: "💰" },

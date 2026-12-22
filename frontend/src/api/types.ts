@@ -1637,6 +1637,75 @@ export type DossierRequirement = {
   daysRemaining?: number | null;
 };
 
+/** Ingresos a planta (plan 71, L2.3). Las claves dicen qué documento es: "company:Art", "person:DNI", "vehicle:1". */
+export type PlantAccessMode = "Nada" | "Mail" | "Portal";
+export type PlantAccessRule = {
+  customerId: string;
+  customerName: string;
+  mode: PlantAccessMode;
+  contactName?: string | null;
+  contactEmails?: string | null;
+  extras: string[];
+  notes?: string | null;
+};
+export type PlantAccessConfig = {
+  options: { key: string; group: string; label: string }[];
+  basics: string[];
+  /** Casilla desde la que sale; vacía si falta configurarla. */
+  sender?: string | null;
+  senders: string[];
+  rules: PlantAccessRule[];
+};
+export type PlantAccessOrderRow = {
+  id: string;
+  code: string;
+  customerId?: string | null;
+  customerName: string;
+  start?: string | null;
+  people: number;
+  vehicles: number;
+  mode: PlantAccessMode | "SinDefinir";
+  pending: boolean;
+  lastDoneAtUtc?: string | null;
+};
+export type PlantAccessItem = {
+  source: string;
+  id: string;
+  ownerId: string;
+  ownerType: "Company" | "Person" | "Vehicle";
+  ownerName: string;
+  label: string;
+  expirationDate?: string | null;
+  state: "Vigente" | "Por vencer" | "Vencido";
+  hasFile: boolean;
+  /** Lo pide esta planta. */
+  required: boolean;
+  /** Vence antes de que termine el trabajo. */
+  expiresBefore: boolean;
+};
+export type PlantAccessOrder = {
+  id: string;
+  code: string;
+  customerId?: string | null;
+  customerName: string;
+  start?: string | null;
+  end?: string | null;
+  employeeIds: string[];
+  vehicleIds: string[];
+  isOpen: boolean;
+  mode: PlantAccessMode | "SinDefinir";
+  contactName?: string | null;
+  contactEmails?: string | null;
+  notes?: string | null;
+  sender?: string | null;
+  pending: boolean;
+  items: PlantAccessItem[];
+  missing: string[];
+  subject: string;
+  body: string;
+  deliveries: { id: string; mode: PlantAccessMode; recipients?: string | null; subject?: string | null; documents: string[]; doneBy: string; doneAtUtc: string }[];
+};
+
 /** Contratados y autónomos: qué meses presentó cada uno. */
 export type MonthlyControlRow = {
   employeeId: string;
