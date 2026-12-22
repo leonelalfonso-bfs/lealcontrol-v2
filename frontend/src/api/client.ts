@@ -1166,11 +1166,17 @@ export const api = {
   deleteProcedureManual: (id: string) =>
     request<void>(`/api/v1/hr/manuals/${id}`, { method: "DELETE" }),
 
-  // EPP
-  listEmployeeEpps: (employeeId: string) =>
-    request<import("./types").EppDelivery[]>(`/api/v1/hr/employees/${employeeId}/epps`),
-  createEppDelivery: (body: Partial<import("./types").EppDelivery>) =>
-    request<import("./types").EppDelivery>("/api/v1/hr/epps", { method: "POST", body: JSON.stringify(body) }),
+  // EPP y capacitaciones (plan 71, L2.2)
+  listEpp: (employeeId: string) => request<import("./types").EppDelivery[]>(`/api/v1/hr/employees/${employeeId}/epp`),
+  listEppItems: () =>
+    request<{ itemName: string; brandModel?: string | null; certificateNumber?: string | null; months?: number | null }[]>("/api/v1/hr/epp-items"),
+  createEpp: (employeeId: string, body: import("./types").EppDeliveryWrite) =>
+    request<{ id: string }>(`/api/v1/hr/employees/${employeeId}/epp`, { method: "POST", body: JSON.stringify(body) }),
+  updateEpp: (id: string, body: import("./types").EppDeliveryWrite) =>
+    request<{ id: string }>(`/api/v1/hr/epp/${id}`, { method: "PUT", body: JSON.stringify(body) }),
+  deleteEpp: (id: string) => request<void>(`/api/v1/hr/epp/${id}`, { method: "DELETE" }),
+  hrTrainings: () => request<import("./types").TrainingGrid>("/api/v1/hr/trainings"),
+  registerTraining: (fields: Record<string, string>, file: File | null) => api.uploadAttachedFile("/api/v1/hr/trainings", file, fields),
 
   // Sueldos: configuración (nota 68, S1)
   getPayrollEmployerSettings: () => request<import("./types").PayrollEmployerSettings>("/api/v1/hr/payroll/settings"),
@@ -1278,10 +1284,11 @@ export const api = {
   updateVehicleDocument: (id: string, body: import("./types").VehicleDocumentWrite) =>
     request<import("./types").VehicleDocument>(`/api/v1/fleet/documents/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   deleteVehicleDocument: (id: string) => request<void>(`/api/v1/fleet/documents/${id}`, { method: "DELETE" }),
-  /** Sube el escaneo (PDF o imagen) de un documento a su ruta de archivo en la API. */
-  uploadAttachedFile: async (path: string, file: File) => {
+  /** Sube el escaneo (PDF o imagen) de un documento a su ruta de archivo en la API, con otros campos si hacen falta. */
+  uploadAttachedFile: async (path: string, file: File | null, fields: Record<string, string> = {}) => {
     const form = new FormData();
-    form.append("file", file);
+    if (file) form.append("file", file);
+    for (const [name, value] of Object.entries(fields)) if (value) form.append(name, value);
     const token = localStorage.getItem("leal_token");
     const tenantId = localStorage.getItem("leal_tenant_id");
     const headers: Record<string, string> = {};

@@ -207,6 +207,79 @@ public sealed class HrDossierApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Training_is_registered_for_several_people_with_one_file_and_is_asked_by_position()
+    {
+        using var client = _factory.CreateAuthenticatedClient();
+        var position = (await Json(await client.PostAsJsonAsync("/api/v1/hr/positions", new { title = "Técnico de campo", department = "Técnica" }))).GetProperty("id").GetGuid();
+        await Json(await client.PutAsJsonAsync($"/api/v1/hr/positions/{position}/requirements", new { codes = new[] { "ManejoDefensivo" } }));
+        var luis = await EmployeeAsync(client, "Luis", "Paz", "20301112344", new { positionId = position });
+        var eva = await EmployeeAsync(client, "Eva", "Sol", "27301112233");
+
+        async Task<Dictionary<Guid, Dictionary<string, JsonElement>>> Grid() =>
+            (await Json(await client.GetAsync("/api/v1/hr/trainings"))).GetProperty("rows").EnumerateArray().ToDictionary(r => r.GetProperty("employeeId").GetGuid(),
+                r => r.GetProperty("cells").EnumerateArray().ToDictionary(c => c.GetProperty("code").GetString()!, c => c));
+        var before = await Grid();
+        Assert.Equal("Falta", before[luis]["ManejoDefensivo"].GetProperty("state").GetString());
+        Assert.Equal(JsonValueKind.Null, before[eva]["ManejoDefensivo"].GetProperty("state").ValueKind);
+
+        MultipartFormDataContent Form(string people, bool file = true)
+        {
+            var form = file ? Pdf("asistencia.pdf", "firmas") : new MultipartFormDataContent();
+            foreach (var (name, value) in new[] { ("code", "ManejoDefensivo"), ("date", "2026-09-10"), ("employeeIds", people) }) form.Add(new StringContent(value), name);
+            return form;
+        }
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync("/api/v1/hr/trainings", Form(""))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync("/api/v1/hr/trainings", Form($"{luis}", file: false))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync("/api/v1/hr/trainings", Form($"{luis},{Guid.NewGuid()}"))).StatusCode);
+        Assert.Equal(2, (await Json(await client.PostAsync("/api/v1/hr/trainings", Form($"{luis},{eva}")))).GetProperty("count").GetInt32());
+
+        var after = await Grid();
+        Assert.Equal("Vigente", after[eva]["ManejoDefensivo"].GetProperty("state").GetString());
+        Assert.Equal("2027-09-09", after[luis]["ManejoDefensivo"].GetProperty("expiry").GetString());
+        Assert.Equal("Vigente", State(await RequirementsAsync(client, luis), "ManejoDefensivo"));
+
+        // El archivo es uno solo: borrar el de una persona no deja sin certificado a la otra.
+        await Json(await client.DeleteAsync($"/api/v1/hr/documents/{after[luis]["ManejoDefensivo"].GetProperty("documentId").GetGuid()}"));
+        Assert.Equal("%PDF-1.4 firmas", await (await client.GetAsync($"/api/v1/hr/documents/{after[eva]["ManejoDefensivo"].GetProperty("documentId").GetGuid()}/file")).Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Epp_is_delivered_with_its_signed_receipt_and_its_replacement_is_noticed()
+    {
+        using var client = _factory.CreateAuthenticatedClient();
+        var luis = await EmployeeAsync(client, "Luis", "Paz", "20301112344");
+        async Task<Guid> Deliver(string item, string date, string? replaceBy) =>
+            (await Json(await client.PostAsJsonAsync($"/api/v1/hr/employees/{luis}/epp", new { itemName = item, quantity = 1, deliveryDate = date, replaceBy }))).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"/api/v1/hr/employees/{luis}/epp", new { itemName = "Casco", quantity = 1, deliveryDate = "2026-09-01", replaceBy = "2026-08-01" })).StatusCode);
+
+        var shoes = await Deliver("Calzado de seguridad", "2025-09-01", "2026-09-01");
+        await Deliver("Casco", "2026-01-10", "2026-10-20");
+        await Deliver("Remera", "2026-01-10", null);
+        await Json(await client.PostAsync($"/api/v1/hr/epp/{shoes}/file", Pdf("constancia.pdf", "firmada")));
+        Assert.Equal("%PDF-1.4 firmada", await (await client.GetAsync($"/api/v1/hr/epp/{shoes}/file")).Content.ReadAsStringAsync());
+
+        async Task<Dictionary<string, string>> States() => (await Json(await client.GetAsync($"/api/v1/hr/employees/{luis}/epp"))).EnumerateArray()
+            .ToDictionary(e => $"{e.GetProperty("itemName").GetString()} {e.GetProperty("deliveryDate").GetString()}", e => e.GetProperty("state").GetString()!);
+        var states = await States();
+        Assert.Equal("Vencido", states["Calzado de seguridad 2025-09-01"]);
+        Assert.Equal("PorVencer", states["Casco 2026-01-10"]);
+        Assert.Equal("Entregado", states["Remera 2026-01-10"]);
+
+        async Task<List<NoticeItem>> Notices() => [.. await _factory.Services.GetServices<INoticeProvider>().Single(p => p.Code == "hr.epp-replacement")
+            .GetAsync(new NoticeContext(CrmWebApplicationFactory.DemoTenantId, _factory.DatabaseConnectionString, new DateOnly(2026, 10, 2)), CancellationToken.None)];
+        Assert.Equal(["Paz, Luis — Calzado de seguridad", "Paz, Luis — Casco"], (await Notices()).Select(n => n.Title));
+
+        // Entregar otro igual cierra la reposición; el anterior queda como historial y el próximo propone la misma duración.
+        await Deliver("calzado de seguridad", "2026-10-01", "2027-10-01");
+        Assert.Equal("Reemplazado", (await States())["Calzado de seguridad 2025-09-01"]);
+        Assert.Equal("Paz, Luis — Casco", Assert.Single(await Notices()).Title);
+        var known = (await Json(await client.GetAsync("/api/v1/hr/epp-items"))).EnumerateArray().Single(i => i.GetProperty("itemName").GetString() == "calzado de seguridad");
+        Assert.Equal(12, known.GetProperty("months").GetInt32());
+        await Json(await client.DeleteAsync($"/api/v1/hr/epp/{shoes}"));
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/hr/epp/{shoes}/file")).StatusCode);
+    }
+
+    [Fact]
     public async Task Upgrade_makes_the_monthly_payment_monthly_once_and_respects_later_changes()
     {
         using var client = _factory.CreateAuthenticatedClient();
@@ -228,9 +301,10 @@ public sealed class HrDossierApiTests : IAsyncLifetime
         const string dueDay = """SELECT "MonthlyDueDay" FROM hr."DocumentTypes" WHERE "Code" = 'AportesAutonomo'""";
 
         // La base de producción todavía no tiene las columnas nuevas.
-        await Sql("""ALTER TABLE hr."DocumentTypes" DROP COLUMN "MonthlyDueDay"; ALTER TABLE hr."EmployeeDocuments" DROP COLUMN "Period"; UPDATE hr."DocumentTypes" SET "ValidityMonths" = 1, "WarnDays" = 30 WHERE "Code" = 'AportesAutonomo';""");
+        await Sql("""ALTER TABLE hr."DocumentTypes" DROP COLUMN "MonthlyDueDay"; ALTER TABLE hr."EmployeeDocuments" DROP COLUMN "Period"; ALTER TABLE hr."EppDeliveries" DROP COLUMN "ReplaceBy", DROP COLUMN "FileStorageKey", DROP COLUMN "FileName", DROP COLUMN "FileContentType", ADD COLUMN "SignedReceiptProofUrl" text; UPDATE hr."DocumentTypes" SET "ValidityMonths" = 1, "WarnDays" = 30 WHERE "Code" = 'AportesAutonomo';""");
         await Ensure();
         Assert.Equal(20, await Sql(dueDay));
+        Assert.Equal(4L, await Sql("""SELECT count(*) FROM information_schema.columns WHERE table_name = 'EppDeliveries' AND column_name IN ('ReplaceBy', 'FileStorageKey', 'FileName', 'FileContentType', 'SignedReceiptProofUrl')"""));
         await Sql("""UPDATE hr."DocumentTypes" SET "MonthlyDueDay" = 10 WHERE "Code" = 'AportesAutonomo'""");
         await Ensure();
         Assert.Equal(10, await Sql(dueDay));
