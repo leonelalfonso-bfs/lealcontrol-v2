@@ -608,7 +608,13 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
                 ""ExpiryDate"" timestamp with time zone,
                 ""Status"" character varying(40) NOT NULL DEFAULT 'Presentado',
                 ""Notes"" text,
-                ""UploadedAtUtc"" timestamp with time zone NOT NULL
+                ""UploadedAtUtc"" timestamp with time zone NOT NULL,
+                ""FileStorageKey"" character varying(300),
+                ""FileContentType"" character varying(100),
+                ""Detail"" character varying(40),
+                ""Number"" character varying(60),
+                ""Issuer"" character varying(120),
+                ""WarnDays"" integer
             );
 
             CREATE TABLE IF NOT EXISTS hr.""ProcedureManuals"" (
@@ -657,7 +663,6 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
         ";
 
         await Database.ExecuteSqlRawAsync(sql, ct);
-        await Database.ExecuteSqlRawAsync(MoveFleetCredentialsSql, ct);
         await Database.ExecuteSqlRawAsync(@"
             CREATE TABLE IF NOT EXISTS hr.""CompanyDocuments"" (
                 ""Id"" uuid PRIMARY KEY, ""TenantId"" uuid NOT NULL, ""Category"" character varying(30) NOT NULL, ""Title"" character varying(160) NOT NULL,
@@ -956,6 +961,9 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
             );
             CREATE UNIQUE INDEX IF NOT EXISTS ""IX_PayrollConceptMappings_Code"" ON hr.""PayrollConceptMappings"" (""TenantId"", ""Code"");
         ", ct);
+        // Después de ALTER TABLE: en staging EmployeeDocuments ya existía sin estas columnas.
+        // Copiar antes del ALTER tiraba "column does not exist" y el bootstrap apagaba la API.
+        await Database.ExecuteSqlRawAsync(MoveFleetCredentialsSql, ct);
         await Payroll.PayrollLegalSeed.EnsureAsync(this, ct);
     }
 }
