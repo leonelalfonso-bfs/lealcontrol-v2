@@ -34,11 +34,14 @@ public static class DocumentCategories
     public const string Hiring = "Ingreso";
     public const string Periodic = "Periodico";
     public const string Leaving = "Egreso";
+    /// <summary>Curso con certificado y vigencia. El programa anual (qué se dicta) es de Calidad, PG06-R01.</summary>
+    public const string Training = "Capacitacion";
 
     public static string Normalize(string? value) => value?.Trim() switch
     {
         var v when string.Equals(v, Leaving, StringComparison.OrdinalIgnoreCase) => Leaving,
         var v when string.Equals(v, Periodic, StringComparison.OrdinalIgnoreCase) || string.Equals(v, "Periódico", StringComparison.OrdinalIgnoreCase) => Periodic,
+        var v when string.Equals(v, Training, StringComparison.OrdinalIgnoreCase) || string.Equals(v, "Capacitación", StringComparison.OrdinalIgnoreCase) => Training,
         _ => Hiring
     };
 }
@@ -187,7 +190,9 @@ public static class HrDossier
         new("CertificadoArt80", "Certificado de trabajo (art. 80 LCT)", DocumentCategories.Leaving, false, null, true, Infrastructure.AppliesTo.Employees, "Certificado de trabajo y constancia de aportes."),
         new("CertificadoAfip57", "Certificación de servicios y remuneraciones (PS 6.2)", DocumentCategories.Leaving, false, null, true, Infrastructure.AppliesTo.Employees, "Formulario de ARCA/ANSES."),
         new("TelegramaRenunciaDespido", "Telegrama de renuncia o carta documento", DocumentCategories.Leaving, false, null, false, Infrastructure.AppliesTo.All, "Constancia de la desvinculación."),
-        new("Otro", "Otro documento", DocumentCategories.Hiring, false, null, false, Infrastructure.AppliesTo.All, "Lo que no entra en otro tipo.")
+        new("Otro", "Otro documento", DocumentCategories.Hiring, false, null, false, Infrastructure.AppliesTo.All, "Lo que no entra en otro tipo."),
+        new("CapacitacionHys", "Capacitación en higiene y seguridad", DocumentCategories.Training, true, 12, false, Infrastructure.AppliesTo.All, "La anual. Certificado o planilla de asistencia firmada."),
+        new("ManejoDefensivo", "Manejo defensivo", DocumentCategories.Training, true, 12, false, Infrastructure.AppliesTo.All, "Algunas plantas lo piden para entrar con vehículo: ajustá la vigencia al certificado.")
     ];
 
     public static string StateName(DossierState state) => state switch
@@ -356,7 +361,7 @@ public static class HrDossier
         void Add(string code, string source)
         {
             if (!s.Types.TryGetValue(code, out var t) || !t.IsActive || !Infrastructure.AppliesTo.Matches(t.AppliesTo, engagement)) return;
-            // Al que se fue se le piden los de egreso; al que está, los de ingreso y los periódicos.
+            // Al que se fue se le piden los de egreso; al que está, todos los demás.
             if (leaving != (t.Category == DocumentCategories.Leaving)) return;
             result.TryAdd(t.Code, source);
         }
@@ -472,6 +477,19 @@ public static class HrDossier
         var code = sb.ToString();
         return code.Length > 60 ? code[..60] : code.Length == 0 ? "Documento" : code;
     }
+
+    /// <summary>Un certificado puede ser de varias personas (capacitación grupal): el archivo se borra con el último documento que lo usa.</summary>
+    public static async Task DeleteFileIfUnusedAsync(HumanResourcesDbContext db, IFileStorage storage, string? key, CancellationToken ct)
+    {
+        if (key is not null && !await db.EmployeeDocuments.AnyAsync(d => d.FileStorageKey == key, ct)) await storage.DeleteAsync(key, ct);
+    }
+
+    /// <summary>Motivo por el que un archivo no se acepta, o null.</summary>
+    public static string? InvalidFile(IFormFile? file) =>
+        file is null || file.Length == 0 ? "Elegí un archivo."
+        : file.Length > 20 * 1024 * 1024 ? "El archivo supera los 20 MB."
+        : !AllowedFileTypes.Contains(file.ContentType?.ToLowerInvariant() ?? "") ? "Solo PDF, imágenes (JPG, PNG) o Word."
+        : null;
 
     private static readonly string[] AllowedFileTypes =
         ["application/pdf", "image/jpeg", "image/png", "image/webp", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"];
@@ -592,10 +610,8 @@ public static class HrDossier
             var tenantId = tenant.TenantId.Value;
             var doc = await db.EmployeeDocuments.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, ct);
             if (doc is null) return Results.NotFound(new { message = "Documento no encontrado." });
-            if (file is null || file.Length == 0) return Results.BadRequest(new { message = "Elegí un archivo." });
-            if (file.Length > 20 * 1024 * 1024) return Results.BadRequest(new { message = "El archivo supera los 20 MB." });
-            var type = file.ContentType?.ToLowerInvariant() ?? "";
-            if (!AllowedFileTypes.Contains(type)) return Results.BadRequest(new { message = "Solo PDF, imágenes (JPG, PNG) o Word." });
+            if (InvalidFile(file) is { } invalid) return Results.BadRequest(new { message = invalid });
+            var type = file!.ContentType.ToLowerInvariant();
             await using var stream = file.OpenReadStream();
             var stored = await storage.SaveAsync("hr", tenantId, file.FileName, type, stream, ct);
             var previous = doc.FileStorageKey;
@@ -604,7 +620,7 @@ public static class HrDossier
             doc.FileName = System.IO.Path.GetFileName(file.FileName);
             doc.FileUrl = null;
             await db.SaveChangesAsync(ct);
-            if (previous is not null) await storage.DeleteAsync(previous, ct);
+            await DeleteFileIfUnusedAsync(db, storage, previous, ct);
             return Results.Ok(new { fileName = doc.FileName });
         }).DisableAntiforgery();
 
@@ -643,7 +659,7 @@ public static class HrDossier
             var key = doc.FileStorageKey;
             (doc.FileStorageKey, doc.FileContentType, doc.FileUrl, doc.FileName) = (null, null, null, "");
             await db.SaveChangesAsync(ct);
-            if (key is not null) await storage.DeleteAsync(key, ct);
+            await DeleteFileIfUnusedAsync(db, storage, key, ct);
             return Results.NoContent();
         });
     }

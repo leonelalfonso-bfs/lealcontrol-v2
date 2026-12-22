@@ -202,6 +202,7 @@ export const ProcedureManualFormPage = named(() => import("../pages/ProcedureMan
 export const EmployeesListPage = named(() => import("../pages/EmployeesListPage"), "EmployeesListPage");
 export const PeoplePage = named(() => import("../pages/PeoplePage"), "PeoplePage");
 export const HrContractorsPage = named(() => import("../pages/HrContractorsPage"), "HrContractorsPage");
+export const HrTrainingsPage = named(() => import("../pages/HrTrainingsPage"), "HrTrainingsPage");
 export const HrDocumentTypesPage = named(() => import("../pages/HrDocumentTypesPage"), "HrDocumentTypesPage");
 export const EmployeeFormPage = named(() => import("../pages/EmployeeFormPage"), "EmployeeFormPage");
 export const PayrollListPage = named(() => import("../pages/PayrollListPage"), "PayrollListPage");

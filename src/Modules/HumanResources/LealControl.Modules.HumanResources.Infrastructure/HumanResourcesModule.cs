@@ -182,21 +182,6 @@ public sealed class EmployeeTimeTracking
     public DateTime CreatedAtUtc { get; set; }
 }
 
-public sealed class EppDelivery
-{
-    public Guid Id { get; set; }
-    public Guid TenantId { get; set; }
-    public Guid EmployeeId { get; set; }
-    public DateTime DeliveryDateUtc { get; set; }
-    public string ItemName { get; set; } = "";
-    public string? BrandModel { get; set; }
-    public string? CertificateNumber { get; set; } // N° Certificado IRAM / Sello
-    public int Quantity { get; set; } = 1;
-    public string? SignedReceiptProofUrl { get; set; }
-    public string? Notes { get; set; }
-    public DateTime CreatedAtUtc { get; set; }
-}
-
 public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbContext> options) : DbContext(options)
 {
     public const string Schema = "hr";
@@ -497,7 +482,12 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
             b.ToTable("EppDeliveries");
             b.HasKey(x => x.Id);
             b.Property(x => x.ItemName).HasMaxLength(200).IsRequired();
-            b.Property(x => x.SignedReceiptProofUrl).HasColumnType("text");
+            b.Property(x => x.BrandModel).HasMaxLength(120);
+            b.Property(x => x.CertificateNumber).HasMaxLength(60);
+            b.Property(x => x.Notes).HasMaxLength(250);
+            b.Property(x => x.FileStorageKey).HasMaxLength(300);
+            b.Property(x => x.FileName).HasMaxLength(250);
+            b.Property(x => x.FileContentType).HasMaxLength(100);
             b.HasIndex(x => new { x.TenantId, x.EmployeeId });
         });
     }
@@ -658,7 +648,6 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
                 ""BrandModel"" character varying(120),
                 ""CertificateNumber"" character varying(60),
                 ""Quantity"" integer NOT NULL DEFAULT 1,
-                ""SignedReceiptProofUrl"" text,
                 ""Notes"" character varying(250),
                 ""CreatedAtUtc"" timestamp with time zone NOT NULL
             );
@@ -713,6 +702,12 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
             ALTER TABLE hr.""EmployeeDocuments"" ADD COLUMN IF NOT EXISTS ""Issuer"" character varying(120);
             ALTER TABLE hr.""EmployeeDocuments"" ADD COLUMN IF NOT EXISTS ""WarnDays"" integer;
             ALTER TABLE hr.""EmployeeDocuments"" ADD COLUMN IF NOT EXISTS ""Period"" date;
+            -- Plan 71, L2.2: reposición y constancia firmada del EPP. La columna vieja nunca se llegó a usar.
+            ALTER TABLE hr.""EppDeliveries"" ADD COLUMN IF NOT EXISTS ""ReplaceBy"" date;
+            ALTER TABLE hr.""EppDeliveries"" ADD COLUMN IF NOT EXISTS ""FileStorageKey"" character varying(300);
+            ALTER TABLE hr.""EppDeliveries"" ADD COLUMN IF NOT EXISTS ""FileName"" character varying(250);
+            ALTER TABLE hr.""EppDeliveries"" ADD COLUMN IF NOT EXISTS ""FileContentType"" character varying(100);
+            ALTER TABLE hr.""EppDeliveries"" DROP COLUMN IF EXISTS ""SignedReceiptProofUrl"";
             CREATE TABLE IF NOT EXISTS hr.""DocumentTypes"" (
                 ""Id"" uuid PRIMARY KEY,
                 ""TenantId"" uuid NOT NULL,
@@ -988,6 +983,7 @@ public static class HumanResourcesModule
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<LealControl.BuildingBlocks.Notices.INoticeProvider, CompanyDocumentNotices>();
         services.AddSingleton<LealControl.BuildingBlocks.Notices.INoticeProvider, HrDocumentNotices>();
+        services.AddSingleton<LealControl.BuildingBlocks.Notices.INoticeProvider, EppNotices>();
         services.AddScoped<LealControl.Modules.Accounting.Contracts.Posting.IAccountingDocumentSource, Payroll.PayrollAccountingSource>();
 
         return services;
@@ -1016,6 +1012,8 @@ public static class HumanResourcesModule
         group.MapHrAreas();
         group.MapPlantAccessPacket();
         group.MapHrDossier();
+        group.MapHrTrainings();
+        group.MapEpp();
 
         // -------------------------------------------------------------
         // DASHBOARD SUMMARY
@@ -1331,7 +1329,7 @@ public static class HumanResourcesModule
             var key = doc.FileStorageKey;
             db.EmployeeDocuments.Remove(doc);
             await db.SaveChangesAsync(ct);
-            if (key is not null) await storage.DeleteAsync(key, ct);
+            await HrDossier.DeleteFileIfUnusedAsync(db, storage, key, ct);
             return Results.NoContent();
         });
 
@@ -1418,32 +1416,6 @@ public static class HumanResourcesModule
             db.ProcedureManuals.Remove(manual);
             await db.SaveChangesAsync(ct);
             return Results.NoContent();
-        });
-
-        // -------------------------------------------------------------
-        // EPP DELIVERIES
-        // -------------------------------------------------------------
-        group.MapGet("/employees/{employeeId:guid}/epp", async (Guid employeeId, HumanResourcesDbContext db, ITenantContext tenant, CancellationToken ct) =>
-        {
-            var tenantId = tenant.TenantId.Value;
-            var items = await db.EppDeliveries.AsNoTracking()
-                .Where(x => x.TenantId == tenantId && x.EmployeeId == employeeId)
-                .OrderByDescending(x => x.DeliveryDateUtc)
-                .ToListAsync(ct);
-            return Results.Ok(items);
-        });
-
-        group.MapPost("/employees/{employeeId:guid}/epp", async (Guid employeeId, EppDelivery body, HumanResourcesDbContext db, ITenantContext tenant, CancellationToken ct) =>
-        {
-            var tenantId = tenant.TenantId.Value;
-            body.Id = Guid.NewGuid();
-            body.TenantId = tenantId;
-            body.EmployeeId = employeeId;
-            body.CreatedAtUtc = DateTime.UtcNow;
-
-            db.EppDeliveries.Add(body);
-            await db.SaveChangesAsync(ct);
-            return Results.Created($"/api/v1/hr/epp/{body.Id}", body);
         });
 
         // -------------------------------------------------------------

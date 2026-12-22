@@ -1534,16 +1534,31 @@ export type EmployeeSocialSecurity = {
   agreementFlags: string | null;
 };
 
+/** Entrega de elementos de protección. "Reemplazado": hay una entrega posterior de lo mismo. */
 export type EppDelivery = {
   id: string;
-  employeeId: string;
-  deliveryDateUtc: string;
   itemName: string;
   brandModel?: string | null;
   certificateNumber?: string | null;
   quantity: number;
-  signedReceiptProofUrl?: string | null;
+  deliveryDate: string;
+  replaceBy?: string | null;
+  state: "Entregado" | "Vigente" | "PorVencer" | "Vencido" | "Reemplazado";
   notes?: string | null;
+  /** Constancia firmada. */
+  fileName?: string | null;
+};
+export type EppDeliveryWrite = Omit<EppDelivery, "id" | "state" | "fileName">;
+
+/** Capacitaciones: una fila por persona y una celda por curso. `state` vacío: no se le pide y no la hizo. */
+export type TrainingGrid = {
+  types: { code: string; name: string; validityMonths?: number | null; requiresFile: boolean }[];
+  rows: {
+    employeeId: string;
+    name: string;
+    positionTitle?: string | null;
+    cells: { code: string; required: boolean; state?: DossierRequirement["state"] | null; expiry?: string | null; documentId?: string | null; hasFile: boolean }[];
+  }[];
 };
 
 export type OrganizationPosition = {
@@ -1567,7 +1582,7 @@ export type HrDocumentType = {
   code: string;
   name: string;
   description?: string | null;
-  category: "Ingreso" | "Periodico" | "Egreso";
+  category: "Ingreso" | "Periodico" | "Capacitacion" | "Egreso";
   expires: boolean;
   validityMonths?: number | null;
   warnDays: number;

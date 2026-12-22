@@ -92,6 +92,8 @@ Hecho: el pago se controla por mes (`DocumentTypes.MonthlyDueDay`, `EmployeeDocu
 
 ### PR L2.2: capacitaciones y EPP
 
+Hecho: categoría "Capacitacion" en el catálogo; RRHH → Capacitaciones (`/hr/trainings`) con la grilla por persona y la carga grupal con un solo archivo; EPP con reposición, constancia firmada y aviso `hr.epp-replacement`. Calidad no registra quién hizo cada curso: PG06-R01 es el programa anual (texto libre) y sigue ahí. El certificado y su vigencia están solo en el legajo. La carga de EPP nunca había funcionado (la pantalla llamaba a rutas inexistentes).
+
 - Capacitación como tipo del catálogo con fecha, certificado y vigencia (por ejemplo, manejo defensivo o la anual de higiene y seguridad). Se pueden exigir por puesto.
 - Revisar antes si Calidad ya registra capacitaciones (`QualityEntities.cs`) para no duplicar: una sola fuente.
 - EPP con fecha de reposición y aviso.

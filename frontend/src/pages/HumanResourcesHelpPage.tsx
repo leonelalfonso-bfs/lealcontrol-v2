@@ -5,6 +5,7 @@ const SECTIONS = [
   { id: "para-que", title: "Para qué sirve" },
   { id: "legajo", title: "Alta y legajo de un colaborador" },
   { id: "documentos", title: "Legajo: qué se pide, qué falta y qué vence" },
+  { id: "capacitaciones", title: "Capacitaciones" },
   { id: "epp", title: "Entrega de elementos de protección (EPP)" },
   { id: "organigrama", title: "Organigrama y descripción de puestos" },
   { id: "manuales", title: "Manuales de procedimientos" },
@@ -119,10 +120,31 @@ export function HumanResourcesHelpPage() {
         </p>
       </ManualPart>
 
+      <ManualPart id="capacitaciones" title="3 bis. Capacitaciones">
+        <Steps>
+          <Step title="RRHH → Capacitaciones muestra quién tiene cada curso al día, cuándo vence y a quién le falta.">
+            Vienen cargadas “Capacitación en higiene y seguridad” y “Manejo defensivo”. Otra se agrega en Tipos de documento, con la
+            categoría “Capacitación” y su vigencia.
+          </Step>
+          <Step title="“+ Registrar capacitación”: elegí el curso, la fecha y todas las personas que asistieron, y subí la planilla firmada o el certificado.">
+            Se guarda en el legajo de cada una con un solo archivo.
+          </Step>
+          <Step title="Para exigirla, marcala en los requisitos del puesto (Organigrama & Puestos) o pedísela a una persona desde su legajo.">
+            Lo que vence llega a “Mis avisos”, como los demás documentos.
+          </Step>
+          <Step title="El programa anual es otra cosa: se planifica en Calidad → PG06, R01 Capacitaciones." />
+        </Steps>
+      </ManualPart>
+
       <ManualPart id="epp" title="4. Entrega de elementos de protección (EPP)">
         <Steps>
-          <Step title="En el legajo, “🛡️ 5. Entrega de EPP” → “+ Registrar Entrega de EPP”: elemento, cantidad, fecha y certificación." />
-          <Step title="Cada entrega queda registrada como constancia (Resolución SRT 299/2011)." />
+          <Step title="En el legajo, “🛡️ 5. Entrega de EPP” → “+ Registrar entrega”: elemento, cantidad, fecha y certificación.">
+            Si ese elemento ya se entregó alguna vez, elegilo de la lista: completa la marca, el certificado y cuánto dura.
+          </Step>
+          <Step title="Subí la constancia firmada por el trabajador (Resolución SRT 299/2011). La entrega sin constancia queda marcada." />
+          <Step title="Con la fecha de reposición cargada, avisa en “Mis avisos” 30 días antes.">
+            Al registrar una entrega nueva del mismo elemento, la anterior pasa a “Reemplazado” y deja de avisar.
+          </Step>
         </Steps>
       </ManualPart>
 

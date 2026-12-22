@@ -8,7 +8,7 @@ import { useCan } from "../context/PermissionsContext";
 
 /** RRHH → Tipos de documento: el catálogo del legajo (qué existe, si vence, a quién se le pide). Plan 71, L1. */
 
-const CATEGORY: Record<HrDocumentType["category"], string> = { Ingreso: "De ingreso", Periodico: "Periódico (vence)", Egreso: "De egreso" };
+const CATEGORY: Record<HrDocumentType["category"], string> = { Ingreso: "De ingreso", Periodico: "Periódico (vence)", Capacitacion: "Capacitación", Egreso: "De egreso" };
 const APPLIES: Record<HrDocumentType["appliesTo"], string> = { Todos: "Todos", Dependencia: "Relación de dependencia", Contratado: "Contratados" };
 
 type Draft = Omit<HrDocumentType, "id" | "code" | "sortOrder">;
@@ -110,10 +110,11 @@ export function HrDocumentTypesPage() {
               <select value={editing.draft.category} onChange={(e) => {
                 const category = e.target.value as Draft["category"];
                 set("category", category);
-                if (category === "Periodico") set("expires", true);
+                if (category === "Periodico" || category === "Capacitacion") set("expires", true);
               }}>
                 <option value="Ingreso">De ingreso</option>
                 <option value="Periodico">Periódico (se renueva)</option>
+                <option value="Capacitacion">Capacitación (curso con certificado)</option>
                 <option value="Egreso">De egreso (al darse de baja)</option>
               </select>
             </label>

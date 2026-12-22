@@ -2,10 +2,11 @@ import { useEffect, useState, FormEvent, ChangeEvent } from "react";
 import { useCan, usePermissions } from "../context/PermissionsContext";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
-import { provinces, type AgreementDetail, type AgreementSummary, type Employee, type EmployeeSocialSecurity, type EppDelivery, type OrganizationPosition, type Person } from "../api/types";
+import { provinces, type AgreementDetail, type AgreementSummary, type Employee, type EmployeeSocialSecurity, type OrganizationPosition, type Person } from "../api/types";
 import { digitsOnly } from "../lib/arContact";
 import { todayAr } from "../lib/dates";
 import { EmployeeDossier } from "../components/hr/EmployeeDossier";
+import { EmployeeEpp } from "../components/hr/EmployeeEpp";
 
 /** Situaciones de revista de la guía 15 del Libro de Sueldos Digital de ARCA. */
 const SITUATIONS: [number, string][] = [
@@ -30,7 +31,7 @@ export function EmployeeFormPage() {
   const canEditHr = useCan("hr", "Edit");
 
   const [activeTab, setActiveTab] = useState<"general" | "labor" | "banking" | "documents" | "epp">(
-    searchParams.get("tab") === "documents" ? "documents" : "general");
+    searchParams.get("tab") === "documents" ? "documents" : searchParams.get("tab") === "epp" ? "epp" : "general");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -100,14 +101,6 @@ export function EmployeeFormPage() {
   const [positionId, setPositionId] = useState("");
   const [positions, setPositions] = useState<OrganizationPosition[]>([]);
   useEffect(() => { void api.listPositions().then(setPositions).catch(() => setPositions([])); }, []);
-
-  // EPP Sublist
-  const [eppList, setEppList] = useState<EppDelivery[]>([]);
-  const [showAddEppModal, setShowAddEppModal] = useState(false);
-  const [newEppItem, setNewEppItem] = useState("");
-  const [newEppBrand, setNewEppBrand] = useState("");
-  const [newEppCert, setNewEppCert] = useState("");
-  const [newEppQty, setNewEppQty] = useState(1);
 
   useEffect(() => {
     if (isEditing && id) {
@@ -183,7 +176,6 @@ export function EmployeeFormPage() {
       setEngagementType(emp.engagementType === "Contratado" ? "Contratado" : "Dependencia");
       setAlsoSelfEmployed(Boolean(emp.alsoSelfEmployed));
       setPositionId(emp.positionId ?? "");
-      setEppList(await api.listEmployeeEpps(empId).catch(() => []));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Error al cargar colaborador");
     } finally {
@@ -276,31 +268,6 @@ export function EmployeeFormPage() {
       setError(err instanceof Error ? err.message : "Error al guardar colaborador");
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleAddEpp = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!id || !newEppItem.trim()) return;
-
-    try {
-      await api.createEppDelivery({
-        employeeId: id,
-        itemName: newEppItem.trim(),
-        brandModel: newEppBrand.trim() || undefined,
-        certificateNumber: newEppCert.trim() || undefined,
-        quantity: Number(newEppQty) || 1,
-        deliveryDateUtc: new Date().toISOString()
-      });
-      setShowAddEppModal(false);
-      setNewEppItem("");
-      setNewEppBrand("");
-      setNewEppCert("");
-      setNewEppQty(1);
-      const epps = await api.listEmployeeEpps(id);
-      setEppList(epps);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Error al entregar EPP");
     }
   };
 
@@ -407,7 +374,7 @@ export function EmployeeFormPage() {
           className={`tab-btn ${activeTab === "epp" ? "active" : ""}`}
           onClick={() => setActiveTab("epp")}
         >
-          🛡️ 5. Entrega de EPP ({eppList.length})
+          🛡️ 5. Entrega de EPP
         </button>
       </div>
 
@@ -818,105 +785,9 @@ export function EmployeeFormPage() {
       )}
 
       {/* TAB 5: EPP */}
-      {activeTab === "epp" && (
-        <div className="card pad stack" style={{ gap: 20, borderLeft: "5px solid var(--lc-accent)" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <div>
-              <h2 style={{ margin: 0 }}>🛡️ Elementos de Protección Personal (EPP)</h2>
-              <p className="muted t-small" style={{ margin: "4px 0 0 0" }}>
-                Historial de indumentaria y elementos de seguridad entregados bajo firma
-              </p>
-            </div>
-            {isEditing && (
-              <button type="button" className="btn" onClick={() => setShowAddEppModal(true)}>
-                + Registrar Entrega de EPP
-              </button>
-            )}
-          </div>
-
-          <div className="table-wrap">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Elemento / Indumentaria</th>
-                  <th>Marca / Modelo</th>
-                  <th>Certificado IRAM / Sello</th>
-                  <th className="t-center" style={{ width: 80 }}>Cantidad</th>
-                  <th className="t-center" style={{ width: 140 }}>Fecha Entrega</th>
-                </tr>
-              </thead>
-              <tbody>
-                {eppList.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="muted t-center">
-                      No hay registros de entrega de EPP para este colaborador.
-                    </td>
-                  </tr>
-                ) : (
-                  eppList.map((epp) => (
-                    <tr key={epp.id}>
-                      <td><strong>{epp.itemName}</strong></td>
-                      <td>{epp.brandModel || "—"}</td>
-                      <td>{epp.certificateNumber || "—"}</td>
-                      <td className="t-center t-strong">{epp.quantity}</td>
-                      <td className="muted t-center">
-                        {new Date(epp.deliveryDateUtc).toLocaleDateString("es-AR")}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* Modal: Agregar Entrega de EPP */}
-      {showAddEppModal && (
-        <div className="modal-backdrop" onClick={() => setShowAddEppModal(false)}>
-          <div className="modal-card" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
-            <div className="section-head">
-              <div>
-                <span className="eyebrow">SEGURIDAD & HIGIENE</span>
-                <h2>🛡️ Registrar Entrega de EPP</h2>
-              </div>
-              <button type="button" className="icon-button" onClick={() => setShowAddEppModal(false)}>
-                ×
-              </button>
-            </div>
-
-            <form onSubmit={handleAddEpp} className="stack" style={{ gap: 14, marginTop: 12 }}>
-              <label>
-                Elemento / Equipo de Seguridad *
-                <input required value={newEppItem} onChange={(e) => setNewEppItem(e.target.value)} placeholder="Ej: Calzado de seguridad con puntera de acero" />
-              </label>
-
-              <div className="grid-2">
-                <label>
-                  Marca / Modelo
-                  <input value={newEppBrand} onChange={(e) => setNewEppBrand(e.target.value)} placeholder="Ej: Funcional Trekking" />
-                </label>
-                <label>
-                  N° Certificado IRAM / Sello
-                  <input value={newEppCert} onChange={(e) => setNewEppCert(e.target.value)} placeholder="Ej: IRAM 3610 / Sello S" />
-                </label>
-              </div>
-
-              <label>
-                Cantidad *
-                <input type="number" min="1" step="1" required value={newEppQty} onChange={(e) => setNewEppQty(Number(e.target.value))} />
-              </label>
-
-              <div className="toolbar" style={{ justifyContent: "flex-end", marginTop: 8 }}>
-                <button type="button" className="btn btn-outline" onClick={() => setShowAddEppModal(false)}>
-                  Cancelar
-                </button>
-                <button className="btn">Guardar Registro</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {activeTab === "epp" && (id
+        ? <EmployeeEpp employeeId={id} />
+        : <div className="card pad"><p className="muted">Guardá primero el legajo para registrar entregas.</p></div>)}
     </div>
   );
 }
