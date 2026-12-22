@@ -10,6 +10,7 @@ const SECTIONS = [
   { id: "organigrama", title: "Organigrama y descripción de puestos" },
   { id: "manuales", title: "Manuales de procedimientos" },
   { id: "documentacion-empresa", title: "Documentación de la empresa (ingreso a planta)" },
+  { id: "ingresos-planta", title: "Ingresos a planta: avisar al cliente" },
   { id: "legajo-planta", title: "Legajo para ingreso a planta" },
   { id: "seguridad-social", title: "Datos de seguridad social del legajo" },
   { id: "configuracion", title: "Configuración de sueldos" },
@@ -182,9 +183,29 @@ export function HumanResourcesHelpPage() {
         </Steps>
       </ManualPart>
 
+      <ManualPart id="ingresos-planta" title="6 bis. Ingresos a planta: avisar al cliente">
+        <Steps>
+          <Step title="Una sola vez: RRHH → Ingresos a planta → “Lo que se manda siempre”. Es la documentación básica de la empresa, de cada persona y de cada unidad.">
+            Viene con ART, seguro de vida, DNI, y seguro y cédula del vehículo. El apto médico no viene tildado porque es un dato de salud: agregalo solo si hace falta.
+          </Step>
+          <Step title="Por cliente, “+ Definir una planta”: no pide nada, se avisa por mail, o tiene portal propio (Certronic, SICOP…).">
+            Para el mail se carga el contacto de ingresos: es el único que recibe la documentación. Si la planta pide algo más, tildalo en
+            “Además pide” y va incluido desde la próxima vez.
+          </Step>
+          <Step title="Cuando una orden de servicio tiene gente o unidades asignadas, aparece en la lista. Tocá “Preparar”: el mail ya está escrito y los documentos, tildados.">
+            Arriba se avisa lo que falta y lo que vence antes de que termine el trabajo. A un contratado se le pide su seguro de accidentes, porque la ART de la empresa no lo cubre.
+          </Step>
+          <Step title="Revisalo y “Enviar”. Sale desde rrhh@, con un ZIP ordenado por persona. Nada se manda solo.">
+            Queda registrado quién lo mandó, cuándo, a quién y qué documentos. En la bandeja queda el mensaje, sin los archivos.
+          </Step>
+          <Step title="Con portal propio: “Descargar ZIP”, cargalo en el portal y marcá “Ya lo cargué en el portal”." />
+          <Step title="“Mis avisos” recuerda las órdenes de los próximos 15 días que faltan, y también si se sumó alguien después de avisar." />
+        </Steps>
+      </ManualPart>
+
       <ManualPart id="legajo-planta" title="6 ter. Legajo para ingreso a planta">
         <Steps>
-          <Step title="RRHH → Legajo para ingreso a planta → tildá las personas y, si van con vehículo, las unidades. Desde una orden de servicio de Flota, “📦 Legajo para el cliente” ya trae las asignadas." />
+          <Step title="RRHH → Legajo para ingreso a planta → tildá las personas y, si van con vehículo, las unidades. Sirve para armarlo suelto; si hay una orden de servicio, usá “Ingresos a planta”." />
           <Step title="Se juntan solos: la documentación de la empresa (casilla “Incluir…”), el legajo de RRHH de cada persona (DNI, alta temprana, licencia, LINTI, apto…; de cada uno, el vigente) y los vencimientos de cada unidad (VTV, seguro, cédula…).">
             Aparece cada documento con su vencimiento y estado. Van tildados los que tienen archivo y no están vencidos; los vencidos y los que no
             tienen archivo se avisan arriba.

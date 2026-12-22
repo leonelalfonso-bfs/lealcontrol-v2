@@ -46,6 +46,8 @@ import {
   HrContractorsPage,
   HrDocumentTypesPage,
   HrTrainingsPage,
+  HrPlantAccessPage,
+  HrPlantAccessOrderPage,
   ExecutiveDashboardPage,
   FinanceAccountsPage,
   FinanceConceptsPage,
@@ -524,6 +526,8 @@ export function App() {
               <Route path="/rrhh/personas" element={<PeoplePage />} />
               <Route path="/rrhh/contratados" element={<HrContractorsPage />} />
               <Route path="/rrhh/capacitaciones" element={<HrTrainingsPage />} />
+              <Route path="/rrhh/ingresos-planta" element={<HrPlantAccessPage />} />
+              <Route path="/rrhh/ingresos-planta/:orderId" element={<HrPlantAccessOrderPage />} />
               <Route path="/rrhh/tipos-documento" element={<HrDocumentTypesPage />} />
               <Route path="/rrhh/choferes-tecnicos" element={<FleetPeoplePage />} />
               <Route path="/rrhh/choferes-tecnicos/:id" element={<FleetPersonPage />} />

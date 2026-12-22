@@ -1178,6 +1178,18 @@ export const api = {
   hrTrainings: () => request<import("./types").TrainingGrid>("/api/v1/hr/trainings"),
   registerTraining: (fields: Record<string, string>, file: File | null) => api.uploadAttachedFile("/api/v1/hr/trainings", file, fields),
 
+  // Ingresos a planta (plan 71, L2.3)
+  plantAccessConfig: () => request<import("./types").PlantAccessConfig>("/api/v1/hr/plant-access/config"),
+  savePlantAccessSettings: (body: { basics: string[]; senderAddress: string | null }) =>
+    request<void>("/api/v1/hr/plant-access/settings", { method: "PUT", body: JSON.stringify(body) }),
+  savePlantAccessRule: (customerId: string, body: Omit<import("./types").PlantAccessRule, "customerId" | "customerName">) =>
+    request<void>(`/api/v1/hr/plant-access/rules/${customerId}`, { method: "PUT", body: JSON.stringify(body) }),
+  plantAccessOrders: () => request<import("./types").PlantAccessOrderRow[]>("/api/v1/hr/plant-access/orders"),
+  plantAccessOrder: (id: string) => request<import("./types").PlantAccessOrder>(`/api/v1/hr/plant-access/orders/${id}`),
+  sendPlantAccess: (id: string, body: { subject: string; body: string; items: { source: string; id: string }[] }) =>
+    request<void>(`/api/v1/hr/plant-access/orders/${id}/send`, { method: "POST", body: JSON.stringify(body) }),
+  markPlantAccessPortal: (id: string) => request<void>(`/api/v1/hr/plant-access/orders/${id}/portal-done`, { method: "POST" }),
+
   // Sueldos: configuración (nota 68, S1)
   getPayrollEmployerSettings: () => request<import("./types").PayrollEmployerSettings>("/api/v1/hr/payroll/settings"),
   savePayrollEmployerSettings: (body: import("./types").PayrollEmployerSettings) =>

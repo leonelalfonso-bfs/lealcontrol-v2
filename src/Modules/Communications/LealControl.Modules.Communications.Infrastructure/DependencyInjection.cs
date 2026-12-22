@@ -16,6 +16,7 @@ public static class DependencyInjection
         services.AddScoped<MailSecretProtector>();
         services.AddScoped<MailTransportService>();
         services.AddScoped<MailOAuthService>();
+        services.AddScoped<LealControl.BuildingBlocks.Mail.IOutgoingMail, OutgoingMail>();
         services.AddScoped<MetaChannelSecretProtector>();
         services.AddScoped<ConversationService>();
         services.AddScoped<MailSyncService>();
