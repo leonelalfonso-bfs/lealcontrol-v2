@@ -162,4 +162,27 @@ public sealed class PayrollRunApiTests : IAsyncLifetime
         Assert.Contains("sin errores", await Rejected(await client.PostAsJsonAsync($"/api/v1/hr/payroll/runs/{rid}/close",
             new { lastDepositPeriod = "09/2026", lastDepositDate = "2026-10-09", lastDepositBank = "Banco Nación" })));
     }
+
+    [Fact]
+    public async Task A_contractor_is_not_paid_through_payroll()
+    {
+        using var client = _factory.CreateAuthenticatedClient();
+        await Json(await client.PostAsJsonAsync("/api/v1/hr/employees", new
+        {
+            fileNumber = "1", firstName = "Ana", lastName = "Pérez", documentNumber = "30111222", cuil = "27301112225", hireDate = "2021-09-15T00:00:00Z",
+            baseSalary = 900000m
+        }));
+        // Monotributista que presta servicios: tiene legajo, pero no recibo de sueldo (aunque tenga un monto cargado).
+        await Json(await client.PostAsJsonAsync("/api/v1/hr/employees", new
+        {
+            fileNumber = "2", firstName = "Juan", lastName = "Gómez", documentNumber = "30111223", cuil = "20301112220", hireDate = "2021-09-15T00:00:00Z",
+            baseSalary = 500000m, engagementType = "Contratado"
+        }));
+        var rid = (await Json(await client.PostAsJsonAsync("/api/v1/hr/payroll/runs", new { year = 2026, month = 10, paymentDate = "2026-11-04" }))).GetProperty("id").GetGuid();
+        var calc = await Json(await client.PostAsync($"/api/v1/hr/payroll/runs/{rid}/calculate", null));
+        Assert.Equal(1, calc.GetProperty("calculated").GetInt32());
+        Assert.Empty(calc.GetProperty("errors").EnumerateArray());
+        var slips = (await Json(await client.GetAsync($"/api/v1/hr/payroll/runs/{rid}"))).GetProperty("payslips").EnumerateArray().ToList();
+        Assert.DoesNotContain(slips, s => s.GetProperty("employeeName").GetString()!.StartsWith("Gómez"));
+    }
 }

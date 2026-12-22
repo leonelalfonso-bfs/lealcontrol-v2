@@ -40,14 +40,6 @@ public static class PlantAccessPacket
     {
         0 => "VTV / RTO", 1 => "Seguro", 2 => "Cédula", 3 => "Oblea GNC", 4 => "SENASA", 5 => "RUTA", 7 => "Matafuego", 8 => "Habilitación autoelevador", _ => "Otro"
     };
-    private static string HrLabel(string type) => type switch
-    {
-        "DNI" => "DNI", "CUIL" => "Constancia de CUIL", "AltaTemprana" => "Alta temprana", "Preocupacional" => "Examen preocupacional",
-        "PeriodicoArt" => "Examen periódico ART", "CargasFamilia" => "Cargas de familia", "DomicilioReal" => "Constancia de domicilio",
-        "TituloEstudios" => "Título", "DatosBancarios" => "Datos bancarios", "LicenciaConducir" => "Licencia de conducir", "CV" => "CV",
-        _ => type
-    };
-
     private static string State(DateOnly? expiration, int alertDays, DateOnly today) =>
         expiration is not { } e ? "Vigente" : e < today ? "Vencido" : e.DayNumber - today.DayNumber <= alertDays ? "Por vencer" : "Vigente";
     private static string? Day(DateOnly? d) => d?.ToString("yyyy-MM-dd");
@@ -72,11 +64,15 @@ public static class PlantAccessPacket
                     Day(exp), State(exp, d.AlertDaysBefore, today), d.FileStorageKey is not null), d.FileStorageKey, d.FileName, d.FileContentType, null));
             }
         }
-        foreach (var d in await db.EmployeeDocuments.AsNoTracking().Where(d => d.TenantId == tenantId && employeeIds.Contains(d.EmployeeId) && d.Category != "Egreso").ToListAsync(ct))
+        var hrTypes = (await HrDossier.CatalogAsync(db, tenantId, ct)).ToDictionary(t => t.Code, StringComparer.OrdinalIgnoreCase);
+        foreach (var d in await db.EmployeeDocuments.AsNoTracking().Where(d => d.TenantId == tenantId && employeeIds.Contains(d.EmployeeId)).ToListAsync(ct))
         {
-            DateOnly? exp = d.ExpiryDate is { } x ? DateOnly.FromDateTime(x) : null;
-            entries.Add(new(new("HrDocument", d.Id, "Person", d.EmployeeId, Name(d.EmployeeId), HrLabel(d.DocumentType), null, Day(exp), State(exp, 30, today),
-                !string.IsNullOrEmpty(d.FileUrl)), null, d.FileName, null, d.FileUrl));
+            var type = hrTypes.GetValueOrDefault(d.DocumentType);
+            if ((type?.Category ?? DocumentCategories.Normalize(d.Category)) == DocumentCategories.Leaving) continue;
+            var exp = HrDossier.EffectiveExpiry(d, type);
+            var hasFile = d.FileStorageKey is not null || !string.IsNullOrEmpty(d.FileUrl);
+            entries.Add(new(new("HrDocument", d.Id, "Person", d.EmployeeId, Name(d.EmployeeId), type?.Name ?? d.DocumentType, null, Day(exp), State(exp, type?.WarnDays ?? 30, today),
+                hasFile), d.FileStorageKey, d.FileName, d.FileContentType, d.FileStorageKey is null ? d.FileUrl : null));
         }
         if (employeeIds.Length > 0 && await ExistsAsync(db, "fleet.\"PersonCredentials\"", ct))
         {

@@ -199,7 +199,9 @@ public static class PayrollRunEndpoints
             var vacations = sac ? [] : final
                 ? await db.VacationLeaves.AsNoTracking().Where(v => v.TenantId == t && v.EmployeeId == run.EmployeeId).ToListAsync(ct)
                 : await db.VacationLeaves.AsNoTracking().Where(v => v.TenantId == t && v.StartDate <= monthEnd && v.StartDate.AddDays(v.Days - 1) >= month).ToListAsync(ct);
-            var employees = await db.Employees.AsNoTracking().Where(e => e.TenantId == t && (!final || e.Id == run.EmployeeId)).ToListAsync(ct);
+            // Los contratados (monotributo o autónomos) no cobran sueldo por el sistema.
+            var employees = await db.Employees.AsNoTracking()
+                .Where(e => e.TenantId == t && e.EngagementType != Engagements.Contractor && (!final || e.Id == run.EmployeeId)).ToListAsync(ct);
             // Quien tiene liquidación final en el mes cobra sus días ahí, no en la mensual.
             var withFinal = run.Kind == PayrollRunKinds.Monthly
                 ? await db.PayrollRuns.Where(r => r.TenantId == t && r.Year == run.Year && r.Month == run.Month && r.Kind == PayrollRunKinds.Final && r.EmployeeId != null)

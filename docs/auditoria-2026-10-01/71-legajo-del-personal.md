@@ -48,6 +48,13 @@ Orden: etapa 1 del plan 70, después L1, L2 y L3. Vehículos (fotos y cuotas del
 - **Estado calculado**: vigente, por vencer (según días de aviso del tipo), vencido o faltante. Nunca se carga a mano.
 - **Legajo completo**: porcentaje de requisitos vigentes, visible en la lista y la ficha.
 
+### Estado (22/12/2026)
+
+L1 hecha en un solo PR: vinculación, puesto, catálogo, requisitos por puesto y por persona, estado calculado, porcentaje, aviso `hr.documents-expiring`, archivos nuevos a `IFileStorage` y Ayuda. Quedan pendientes:
+
+- Pasar los archivos viejos (data URL) a `IFileStorage`: script con prueba en seco y respaldo. Mientras tanto se siguen abriendo.
+- Juntar las credenciales de choferes y técnicos (licencia, LINTI, autoelevador, apto) con el legajo.
+
 ### PR L1.1: datos y migración
 
 - Columnas y tablas con SQL idempotente, siguiendo el patrón del módulo.
