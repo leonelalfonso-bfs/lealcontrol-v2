@@ -142,6 +142,8 @@ public sealed class EmployeeDocument
     public string? Issuer { get; set; }
     /// <summary>Días de aviso propios de este documento; vacío, los del tipo.</summary>
     public int? WarnDays { get; set; }
+    /// <summary>Mes que cubre (día 1), en los tipos que se presentan todos los meses.</summary>
+    public DateOnly? Period { get; set; }
 }
 
 public sealed class ProcedureManual
@@ -710,6 +712,7 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
             ALTER TABLE hr.""EmployeeDocuments"" ADD COLUMN IF NOT EXISTS ""Number"" character varying(60);
             ALTER TABLE hr.""EmployeeDocuments"" ADD COLUMN IF NOT EXISTS ""Issuer"" character varying(120);
             ALTER TABLE hr.""EmployeeDocuments"" ADD COLUMN IF NOT EXISTS ""WarnDays"" integer;
+            ALTER TABLE hr.""EmployeeDocuments"" ADD COLUMN IF NOT EXISTS ""Period"" date;
             CREATE TABLE IF NOT EXISTS hr.""DocumentTypes"" (
                 ""Id"" uuid PRIMARY KEY,
                 ""TenantId"" uuid NOT NULL,
@@ -727,6 +730,15 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
                 ""SortOrder"" integer NOT NULL DEFAULT 0
             );
             CREATE UNIQUE INDEX IF NOT EXISTS ""UX_DocumentTypes_Tenant_Code"" ON hr.""DocumentTypes"" (""TenantId"", ""Code"");
+            -- Plan 71, L2.1: documentos mensuales. El pago de autónomos o monotributo pasa a controlarse por mes, una sola vez:
+            -- si después la empresa lo cambia, no se le pisa.
+            DO $$
+            BEGIN
+                IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'hr' AND table_name = 'DocumentTypes' AND column_name = 'MonthlyDueDay') THEN
+                    ALTER TABLE hr.""DocumentTypes"" ADD COLUMN ""MonthlyDueDay"" integer;
+                    UPDATE hr.""DocumentTypes"" SET ""MonthlyDueDay"" = 20, ""WarnDays"" = 10, ""ValidityMonths"" = NULL WHERE ""Code"" = 'AportesAutonomo';
+                END IF;
+            END $$;
             CREATE TABLE IF NOT EXISTS hr.""PositionRequirements"" (
                 ""Id"" uuid PRIMARY KEY,
                 ""TenantId"" uuid NOT NULL,
@@ -1282,12 +1294,12 @@ public static class HumanResourcesModule
             if (!await db.Employees.AnyAsync(x => x.Id == employeeId && x.TenantId == tenantId, ct)) return Results.NotFound(new { message = "Colaborador no encontrado." });
             var type = (await HrDossier.CatalogAsync(db, tenantId, ct)).FirstOrDefault(t => string.Equals(t.Code, body.DocumentType?.Trim(), StringComparison.OrdinalIgnoreCase));
             if (type is null) return Results.BadRequest(new { message = "Elegí el tipo de documento." });
-            if (HrDossier.ValidateDocument(body) is { } invalid) return Results.BadRequest(new { message = invalid });
+            if ((HrDossier.ValidateDocument(body) ?? HrDossier.ResolvePeriod(body, type)) is { } invalid) return Results.BadRequest(new { message = invalid });
             var doc = new EmployeeDocument
             {
                 Id = Guid.NewGuid(), TenantId = tenantId, EmployeeId = employeeId, DocumentType = type.Code, Category = type.Category,
                 FileName = "", IssueDate = HrDossier.DateOnlyUtc(body.IssueDate), ExpiryDate = HrDossier.DateOnlyUtc(body.ExpiryDate), Notes = string.IsNullOrWhiteSpace(body.Notes) ? null : body.Notes.Trim(),
-                UploadedAtUtc = DateTime.UtcNow
+                UploadedAtUtc = DateTime.UtcNow, Period = body.Period
             };
             HrDossier.CopyDetails(body, doc);
             db.EmployeeDocuments.Add(doc);
@@ -1300,8 +1312,10 @@ public static class HumanResourcesModule
             var tenantId = tenant.TenantId.Value;
             var doc = await db.EmployeeDocuments.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, ct);
             if (doc is null) return Results.NotFound(new { message = "Documento no encontrado." });
-            if (HrDossier.ValidateDocument(body) is { } invalid) return Results.BadRequest(new { message = invalid });
+            var type = (await HrDossier.CatalogAsync(db, tenantId, ct)).FirstOrDefault(t => string.Equals(t.Code, doc.DocumentType, StringComparison.OrdinalIgnoreCase));
+            if ((HrDossier.ValidateDocument(body) ?? HrDossier.ResolvePeriod(body, type)) is { } invalid) return Results.BadRequest(new { message = invalid });
             HrDossier.CopyDetails(body, doc);
+            doc.Period = body.Period;
             doc.IssueDate = HrDossier.DateOnlyUtc(body.IssueDate);
             doc.ExpiryDate = HrDossier.DateOnlyUtc(body.ExpiryDate);
             doc.Notes = string.IsNullOrWhiteSpace(body.Notes) ? null : body.Notes.Trim();

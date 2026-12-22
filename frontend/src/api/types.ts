@@ -1571,6 +1571,8 @@ export type HrDocumentType = {
   expires: boolean;
   validityMonths?: number | null;
   warnDays: number;
+  /** Se presenta todos los meses, hasta este día; vacío, no es mensual. */
+  monthlyDueDay?: number | null;
   requiresFile: boolean;
   requiredForAll: boolean;
   appliesTo: "Todos" | "Dependencia" | "Contratado";
@@ -1601,10 +1603,12 @@ export type DossierDocument = {
   issuer?: string | null;
   /** Días de aviso propios; vacío, los del tipo. */
   warnDays?: number | null;
+  /** Mes que cubre (día 1), en los que se presentan todos los meses. */
+  period?: string | null;
 };
 
 /** Datos de un documento del legajo, sin el archivo. */
-export type DossierDocumentWrite = Pick<DossierDocument, "issueDate" | "expiryDate" | "notes" | "detail" | "number" | "issuer" | "warnDays">;
+export type DossierDocumentWrite = Pick<DossierDocument, "issueDate" | "expiryDate" | "notes" | "detail" | "number" | "issuer" | "warnDays" | "period">;
 
 export type DossierRequirement = {
   code: string;
@@ -1616,6 +1620,18 @@ export type DossierRequirement = {
   documentId?: string | null;
   expiryDate?: string | null;
   daysRemaining?: number | null;
+};
+
+/** Contratados y autónomos: qué meses presentó cada uno. */
+export type MonthlyControlRow = {
+  employeeId: string;
+  name: string;
+  engagement: "Dependencia" | "Contratado";
+  code: string;
+  typeName: string;
+  months: { month: string; state: "Presentado" | "SinArchivo" | "Falta" | "Pendiente" | "NoCorresponde"; documentId?: string | null; hasFile: boolean }[];
+  /** Seguro de accidentes personales; vacío si no se le pide. */
+  insurance?: DossierRequirement | null;
 };
 
 export type DossierOverride = { id: string; code: string; name: string; mode: "Agregar" | "Eximir"; reason?: string | null };

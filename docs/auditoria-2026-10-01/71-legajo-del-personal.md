@@ -50,9 +50,7 @@ Orden: etapa 1 del plan 70, después L1, L2 y L3. Vehículos (fotos y cuotas del
 
 ### Estado (22/12/2026)
 
-L1 hecha en un solo PR: vinculación, puesto, catálogo, requisitos por puesto y por persona, estado calculado, porcentaje, aviso `hr.documents-expiring`, archivos nuevos a `IFileStorage` y Ayuda. Quedan pendientes:
-
-- Pasar los archivos viejos (data URL) a `IFileStorage`: script con prueba en seco y respaldo. Mientras tanto se siguen abriendo.
+L1 hecha en un solo PR: vinculación, puesto, catálogo, requisitos por puesto y por persona, estado calculado, porcentaje, aviso `hr.documents-expiring`, archivos nuevos a `IFileStorage` y Ayuda. Los archivos viejos (data URL) no hizo falta moverlos: el 22/12/2026 se contaron en producción y no había ninguno en las seis empresas.
 
 Hecho después: licencia, LINTI, autoelevador y apto de choferes y técnicos se cargan en el legajo y Flota los lee de ahí. Los de la tabla vieja (`fleet."PersonCredentials"`) se copian solos una vez; esa tabla queda de respaldo.
 
@@ -86,6 +84,8 @@ Hecho después: licencia, LINTI, autoelevador y apto de choferes y técnicos se 
 ## Etapa L2: contratados, capacitaciones e ingresos a planta
 
 ### PR L2.1: contratados y autónomos
+
+Hecho: el pago se controla por mes (`DocumentTypes.MonthlyDueDay`, `EmployeeDocuments.Period`), con plazo el día 20 editable por empresa; pantalla RRHH → Contratados y autónomos (`GET /hr/monthly-control`); y "Mis avisos" muestra el pago del mes o el seguro que falta, aunque nunca se haya cargado.
 
 - Requisito mensual "Pago de monotributo o autónomos" para contratados y para quienes aportan como autónomos. Falta el del mes: aparece en "Qué le falta" y en el aviso.
 - Seguro de accidentes personales obligatorio para contratados (no tienen ART), con vencimiento.

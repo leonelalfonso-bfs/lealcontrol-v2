@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../api/client";
 import type { Dossier, DossierDocument, DossierState, HrDocumentType } from "../../api/types";
+import { todayAr } from "../../lib/dates";
 import { Modal } from "../ui/Modal";
 
 /** Legajo de una persona (plan 71, L1): qué se le pide, en qué estado está cada documento (calculado por fecha) y el historial. */
@@ -46,7 +47,8 @@ function when(doc: { state: DossierState; daysRemaining?: number | null }) {
   return "";
 }
 
-type UploadTarget = { code: string; name: string; expires: boolean; validityMonths?: number | null; documentId?: string };
+/** `period`: el mes (AAAA-MM) con que se abre un documento mensual. */
+type UploadTarget = { code: string; name: string; expires: boolean; validityMonths?: number | null; documentId?: string; period?: string };
 
 export function EmployeeDossier({ employeeId, canEdit }: { employeeId: string; canEdit: boolean }) {
   const [dossier, setDossier] = useState<Dossier | null>(null);
@@ -150,6 +152,8 @@ export function EmployeeDossier({ employeeId, canEdit }: { employeeId: string; c
                         {canEdit && (
                           <button type="button" className="btn btn-primary compact" disabled={busy}
                             onClick={() => setUpload({ code: r.code, name: r.name, expires: type?.expires ?? false, validityMonths: type?.validityMonths,
+                              // El vencimiento de un mensual cae en el mes que falta presentar.
+                              period: r.expiryDate?.slice(0, 7),
                               documentId: r.state === "SinFecha" || r.state === "SinArchivo" ? r.documentId ?? undefined : undefined })}>
                             {r.state === "SinFecha" ? "Cargar vencimiento" : r.state === "SinArchivo" ? "📤 Subir archivo" : r.state === "Falta" ? "📤 Subir" : "📤 Renovar"}
                           </button>
@@ -198,7 +202,7 @@ export function EmployeeDossier({ employeeId, canEdit }: { employeeId: string; c
                 {dossier.documents.map((d) => (
                   <tr key={d.id}>
                     <td>
-                      <strong>{d.typeName}</strong>{d.detail ? <span className="muted"> · {d.detail}</span> : null}
+                      <strong>{d.typeName}</strong>{d.period ? <span className="muted"> · {d.period.slice(5, 7)}/{d.period.slice(0, 4)}</span> : null}{d.detail ? <span className="muted"> · {d.detail}</span> : null}
                       {(d.number || d.issuer) && <div className="muted t-small">{[d.number && `N° ${d.number}`, d.issuer].filter(Boolean).join(" · ")}</div>}
                       {d.notes && <div className="muted t-small">{d.notes}</div>}
                     </td>
@@ -275,7 +279,7 @@ function addMonths(iso: string, months: number) {
   return date.toISOString().slice(0, 10);
 }
 
-function UploadDialog({ employeeId, target, types, documents, onClose, onSaved }: {
+export function UploadDialog({ employeeId, target, types, documents, onClose, onSaved }: {
   employeeId: string;
   target: UploadTarget;
   types: HrDocumentType[];
@@ -291,18 +295,21 @@ function UploadDialog({ employeeId, target, types, documents, onClose, onSaved }
   const [detail, setDetail] = useState(existing?.detail ?? "");
   const [number, setNumber] = useState(existing?.number ?? "");
   const [issuer, setIssuer] = useState(existing?.issuer ?? "");
+  const [period, setPeriod] = useState(existing?.period?.slice(0, 7) ?? target.period ?? todayAr().slice(0, 7));
   const [warnDays, setWarnDays] = useState(existing?.warnDays?.toString() ?? "");
   const [file, setFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const type = types.find((t) => t.code === code);
-  const expires = type?.expires ?? target.expires;
+  const monthly = type?.monthlyDueDay != null;
+  const expires = !monthly && (type?.expires ?? target.expires);
   const months = type?.validityMonths ?? target.validityMonths;
   const computed = expires && !expiryDate && issueDate && months ? addMonths(issueDate, months) : null;
 
   const save = async () => {
     if (!code) { setError("Elegí el tipo de documento."); return; }
     if (!existing && !file && type?.requiresFile !== false) { setError("Elegí el archivo (PDF o foto)."); return; }
+    if (monthly && !period) { setError("Elegí de qué mes es el comprobante."); return; }
     if (expires && !expiryDate && !(issueDate && months)) {
       setError(months ? "Cargá la fecha de emisión o la de vencimiento." : "Cargá la fecha de vencimiento.");
       return;
@@ -312,7 +319,7 @@ function UploadDialog({ employeeId, target, types, documents, onClose, onSaved }
     try {
       const body = { issueDate: issueDate || null, expiryDate: expiryDate || null, notes: notes.trim() || null,
         detail: detail.trim() || null, number: number.trim() || null, issuer: issuer.trim() || null,
-        warnDays: warnDays === "" ? null : Number(warnDays) };
+        warnDays: warnDays === "" ? null : Number(warnDays), period: monthly ? `${period}-01` : null };
       const id = existing ? existing.id : (await api.createEmployeeDocument(employeeId, { documentType: code, ...body })).id;
       if (existing) await api.updateEmployeeDocument(id, body);
       if (file) {
@@ -355,8 +362,14 @@ function UploadDialog({ employeeId, target, types, documents, onClose, onSaved }
           <input type="file" accept=".pdf,image/*,.doc,.docx" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
         </label>
         <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
+          {monthly && (
+            <label style={{ flex: 1 }}>
+              Mes
+              <input type="month" value={period} onChange={(e) => setPeriod(e.target.value)} />
+            </label>
+          )}
           <label style={{ flex: 1 }}>
-            Fecha de emisión
+            {monthly ? "Fecha de pago (opcional)" : "Fecha de emisión"}
             <input type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} />
           </label>
           {expires && (

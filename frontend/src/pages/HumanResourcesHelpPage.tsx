@@ -98,6 +98,12 @@ export function HumanResourcesHelpPage() {
             vencido, falta) sale de la fecha: no se marca a mano.
           </Step>
           <Step title="Para renovar, “📤 Renovar”: se carga uno nuevo y el anterior queda como historial en “Documentos cargados”." />
+          <Step title="Contratados y socios autónomos: el pago de cada mes se controla en RRHH → Contratados y autónomos.">
+            Cada fila es una persona y cada columna un mes: ✓ presentado (tocalo para ver el comprobante), “Falta” o “Pendiente” si
+            todavía está en plazo. Tocá el mes que falta y subí el comprobante. El plazo es el día 20 y se cambia en Tipos de
+            documento. Al lado está el seguro de accidentes personales, obligatorio para los contratados porque no tienen ART. Lo que
+            falta llega a “Mis avisos”: el pago, desde 10 días antes del plazo. Si alguien se atrasó, lo que cuenta es el mes que elegís, no el día en que pagó.
+          </Step>
           <Step title="“+ Pedirle otro documento” o “Eximir de un requisito” para los casos especiales de una persona." />
         </Steps>
         <Tip>

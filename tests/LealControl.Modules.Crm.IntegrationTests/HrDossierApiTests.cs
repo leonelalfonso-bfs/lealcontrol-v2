@@ -5,6 +5,8 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LealControl.BuildingBlocks.Notices;
+using LealControl.BuildingBlocks.Persistence;
+using LealControl.Modules.HumanResources.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Xunit;
@@ -132,12 +134,13 @@ public sealed class HrDossierApiTests : IAsyncLifetime
         await Json(await client.DeleteAsync($"/api/v1/hr/requirement-overrides/{exemption}"));
         Assert.Contains("CV", (await RequirementsAsync(client, employee)).Keys);
 
-        // Socio empleado que aporta como autónomo: se le pide el pago mensual (vigencia 1 mes desde la emisión).
+        // Socio empleado que aporta como autónomo: se le pide el pago mensual. Con septiembre presentado, está al día hasta el 20/10.
         var partner = await EmployeeAsync(client, "Pedro", "Leal", "20301112301", new { alsoSelfEmployed = true });
         await DocumentAsync(client, partner, "AportesAutonomo", issue: "2026-09-05");
         var partnerReqs = await RequirementsAsync(client, partner);
         Assert.Equal("Vinculación", partnerReqs["AportesAutonomo"].GetProperty("source").GetString());
-        Assert.Equal("PorVencer", State(partnerReqs, "AportesAutonomo"));
+        Assert.Equal("Vigente", State(partnerReqs, "AportesAutonomo"));
+        Assert.Equal("2026-10-20", partnerReqs["AportesAutonomo"].GetProperty("expiryDate").GetString());
         Assert.Contains("AltaTemprana", partnerReqs.Keys);
 
         // Contratado: sin alta temprana ni cuenta sueldo; con pago mensual, seguro y contrato.
@@ -161,6 +164,76 @@ public sealed class HrDossierApiTests : IAsyncLifetime
         var summary = (await Json(await client.GetAsync("/api/v1/hr/dossier-summary"))).EnumerateArray().ToList();
         Assert.DoesNotContain(summary, s => s.GetProperty("employeeId").GetGuid() == employee);
         Assert.Contains(summary, s => s.GetProperty("employeeId").GetGuid() == contractor && s.GetProperty("missing").GetInt32() > 0);
+    }
+
+    private async Task<List<NoticeItem>> NoticesAsync(DateOnly today) =>
+        [.. await _factory.Services.GetServices<INoticeProvider>().Single(p => p.Code == "hr.documents-expiring")
+            .GetAsync(new NoticeContext(CrmWebApplicationFactory.DemoTenantId, _factory.DatabaseConnectionString, today), CancellationToken.None)];
+
+    [Fact]
+    public async Task Contractor_monthly_payment_is_controlled_by_month_and_what_is_missing_reaches_my_notices()
+    {
+        using var client = _factory.CreateAuthenticatedClient();
+        var contractor = await EmployeeAsync(client, "Marta", "Ríos", "27301112284", new { engagementType = "Contratado", hireDate = "2026-07-10T00:00:00Z" });
+        await EmployeeAsync(client, "Eva", "Sol", "27301112233");
+
+        // Nunca cargó nada: avisa el pago del mes y el seguro (no tiene ART).
+        var never = await NoticesAsync(new DateOnly(2026, 10, 2));
+        Assert.Contains(never, n => n.Title.Contains("Pago mensual") && n.Detail == "Falta el comprobante de octubre de 2026" && n.Severity == NoticeSeverity.Warning);
+        Assert.Contains(never, n => n.Title.Contains("Seguro de accidentes") && n.Severity == NoticeSeverity.Critical);
+
+        // El comprobante es de un mes: sin mes ni fecha no se acepta. Agosto se pagó en septiembre y vale para agosto.
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"/api/v1/hr/employees/{contractor}/documents", new { documentType = "AportesAutonomo" })).StatusCode);
+        async Task Pay(string period, string issue)
+        {
+            var id = (await Json(await client.PostAsJsonAsync($"/api/v1/hr/employees/{contractor}/documents", new { documentType = "AportesAutonomo", period, issueDate = issue }))).GetProperty("id").GetGuid();
+            await Json(await client.PostAsync($"/api/v1/hr/documents/{id}/file", Pdf("pago.pdf", "pago")));
+        }
+        await Pay("2026-08-01", "2026-09-03");
+        await Pay("2026-09-15", "2026-09-18");
+        await DocumentAsync(client, contractor, "SeguroAccidentes", issue: "2026-08-01");
+
+        var row = Assert.Single((await Json(await client.GetAsync("/api/v1/hr/monthly-control?months=5"))).EnumerateArray());
+        Assert.Equal(contractor, row.GetProperty("employeeId").GetGuid());
+        Assert.Equal(["2026-06-01 NoCorresponde", "2026-07-01 Falta", "2026-08-01 Presentado", "2026-09-01 Presentado", "2026-10-01 Pendiente"],
+            row.GetProperty("months").EnumerateArray().Select(m => $"{m.GetProperty("month").GetString()} {m.GetProperty("state").GetString()}"));
+        Assert.Equal("Vigente", row.GetProperty("insurance").GetProperty("state").GetString());
+
+        // Al día hasta el 20 de octubre; avisa 10 días antes y después queda vencido.
+        Assert.Empty(await NoticesAsync(new DateOnly(2026, 10, 2)));
+        Assert.Equal("Falta el comprobante de octubre de 2026: hasta el 20/10/2026", Assert.Single(await NoticesAsync(new DateOnly(2026, 10, 12))).Detail);
+        var late = Assert.Single(await NoticesAsync(new DateOnly(2026, 10, 21)));
+        Assert.Equal(NoticeSeverity.Critical, late.Severity);
+    }
+
+    [Fact]
+    public async Task Upgrade_makes_the_monthly_payment_monthly_once_and_respects_later_changes()
+    {
+        using var client = _factory.CreateAuthenticatedClient();
+        await Json(await client.GetAsync("/api/v1/hr/document-types"));
+        async Task<object?> Sql(string sql)
+        {
+            await using var db = new NpgsqlConnection(_factory.DatabaseConnectionString);
+            await db.OpenAsync();
+            await using var command = new NpgsqlCommand(sql, db);
+            return await command.ExecuteScalarAsync();
+        }
+        async Task Ensure()
+        {
+            // Como un arranque nuevo: en el mismo proceso el esquema se prepara una sola vez.
+            SchemaInitializationGate.ForgetDatabase(new NpgsqlConnectionStringBuilder(_factory.DatabaseConnectionString).Database!);
+            using var scope = _factory.Services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<HumanResourcesDbContext>().EnsureHumanResourcesTablesAsync();
+        }
+        const string dueDay = """SELECT "MonthlyDueDay" FROM hr."DocumentTypes" WHERE "Code" = 'AportesAutonomo'""";
+
+        // La base de producción todavía no tiene las columnas nuevas.
+        await Sql("""ALTER TABLE hr."DocumentTypes" DROP COLUMN "MonthlyDueDay"; ALTER TABLE hr."EmployeeDocuments" DROP COLUMN "Period"; UPDATE hr."DocumentTypes" SET "ValidityMonths" = 1, "WarnDays" = 30 WHERE "Code" = 'AportesAutonomo';""");
+        await Ensure();
+        Assert.Equal(20, await Sql(dueDay));
+        await Sql("""UPDATE hr."DocumentTypes" SET "MonthlyDueDay" = 10 WHERE "Code" = 'AportesAutonomo'""");
+        await Ensure();
+        Assert.Equal(10, await Sql(dueDay));
     }
 
     [Fact]
