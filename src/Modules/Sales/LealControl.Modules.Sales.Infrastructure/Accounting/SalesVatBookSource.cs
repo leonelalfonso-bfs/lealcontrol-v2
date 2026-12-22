@@ -78,7 +78,8 @@ internal sealed class SalesVatBookSource(SalesDbContext db, ITenantContext tenan
             CounterpartyTaxCondition = i.SupplierTaxCondition,
             Jurisdiction = Jurisdiction(i.SupplierProvince),
             Categories = string.Join("; ", i.Items.Select(Label).OfType<string>().Distinct().Order()),
-            Products = string.Join("; ", i.Items.Select(x => x.Description.Trim()).Where(d => d != "").Distinct(StringComparer.OrdinalIgnoreCase))
+            // EF no garantiza el orden de los renglones: se listan en el mismo orden alfabético que los rubros.
+            Products = string.Join("; ", i.Items.Select(x => x.Description.Trim()).Where(d => d != "").Distinct(StringComparer.OrdinalIgnoreCase).Order())
         }).ToList();
     }
 
