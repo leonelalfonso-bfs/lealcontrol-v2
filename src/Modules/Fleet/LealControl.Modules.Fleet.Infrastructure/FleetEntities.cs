@@ -7,6 +7,7 @@ public enum VehicleType { Pickup, Van, Truck, Car, Forklift, SemiTrailer, Tracto
 public enum VehicleStatus { Active, InMaintenance, OutOfService, Sold }
 /// <summary>Cómo se mide el uso de la unidad (los semirremolques no miden nada).</summary>
 public enum MeterType { Kilometers, Hours, Both, None }
+/// <summary>El RUTA se eliminó (Decreto 1109/2024): queda solo para mostrar los del historial.</summary>
 public enum FleetDocType { VtvRto, InsurancePolicy, GreenCard, GncCard, Senasa, Ruta, Other, FireExtinguisher, ForkliftCertification }
 public enum MaintenanceType { Preventive, Corrective, Urgent, Inspection }
 /// <summary>Credencial de una persona de la flota (se guarda como número: solo se agregan al final).</summary>

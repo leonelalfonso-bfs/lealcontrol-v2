@@ -261,7 +261,7 @@ export function FleetVehicleFormPage() {
                   <label>Tipo *
                     <select value={docForm.documentType} disabled={!!editingDocId}
                       onChange={(e) => setDocForm({ ...docForm, documentType: e.target.value as FleetDocType })}>
-                      {DOC_TYPES.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
+                      {DOC_TYPES.filter((d) => d.value !== "Ruta" || docForm.documentType === "Ruta").map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
                     </select>
                   </label>
                   <label>Vence el *

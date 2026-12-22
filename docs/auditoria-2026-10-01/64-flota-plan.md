@@ -46,7 +46,7 @@ Repo `leonelalfonso-bfs/lealcontrolerp` (Laravel), todavía montado en el servid
   - medición: km, horas o ambas;
   - estado: disponible, en taller, fuera de servicio o dada de baja.
 - **Lecturas de km y horas** con historial. **No pueden bajar**: si hay que corregir un error, queda registrado como corrección.
-- **Vencimientos por unidad:** VTV/RTO, seguro, RUTA, matafuego, habilitación de autoelevador, cédula, GNC, SENASA y otro.
+- **Vencimientos por unidad:** VTV/RTO, seguro, matafuego, habilitación de autoelevador, cédula, GNC, SENASA y otro.
   - Cada uno tiene número, emisor, fecha de vencimiento y días de aviso.
   - Cargar uno nuevo del mismo tipo **renueva** el anterior: solo cuenta el vigente.
 - **Panel de vencimientos:** vencidos, por vencer (dentro de los días de aviso) y **faltantes**.

@@ -58,8 +58,9 @@ export function FleetHelpPage() {
           <Step title="Guardá. Cuando renueves, usá “Renovar”: el anterior pasa al historial." />
         </Steps>
         <Tip>
-          Documentación <strong>obligatoria</strong>: camionetas, utilitarios, autos, semis y acoplados → VTV y seguro; camiones y tractores → VTV, seguro y RUTA;
+          Documentación <strong>obligatoria</strong>: camiones, tractores, camionetas, utilitarios, autos, semis y acoplados → VTV y seguro;
           autoelevadores → habilitación. Si falta, la unidad figura “Sin cargar” y <strong>no se puede asignar a trabajos</strong>.
+          El RUTA ya no se pide: se eliminó en diciembre de 2024 y los cargados quedan en el historial de la unidad.
         </Tip>
 
         <h3 style={{ margin: "8px 0 0", fontSize: "1.05rem" }}>2.3 Sumar a las personas (en RRHH)</h3>
@@ -158,7 +159,7 @@ export function FleetHelpPage() {
       <ManualPart id="problemas" title="9. Cuando el sistema no te deja">
         <Troubleshooting rows={[
           [<>“No se puede asignar: … <strong>vence el</strong> …” o “… vencida”</>, <>Renová el vencimiento de la unidad en su ficha, o la licencia en el legajo de la persona, o elegí otra. Una que vence antes del <strong>fin</strong> del trabajo también bloquea.</>],
-          [<>“… sin VTV / RTO cargada” (o seguro, RUTA, habilitación, licencia, carnet)</>, <>Cargá ese vencimiento en la ficha de la unidad o la licencia en el legajo de la persona, con su fecha de vencimiento (sin fecha no cuenta).</>],
+          [<>“… sin VTV / RTO cargada” (o seguro, habilitación, licencia, carnet)</>, <>Cargá ese vencimiento en la ficha de la unidad o la licencia en el legajo de la persona, con su fecha de vencimiento (sin fecha no cuenta).</>],
           [<>“… en taller” o “taller programado el …”</>, <>Terminá el trabajo de taller (si ya salió) o elegí otra unidad.</>],
           [<>“no está en RRHH → Choferes, técnicos y licencias” o la persona no aparece</>, <>Agregala en RRHH → Choferes, técnicos y licencias. Tiene que estar activa en RRHH.</>],
           [<>“Los kilómetros no pueden bajar”</>, <>Si fue un error de carga, marcá “Corrección de un error” y explicá el motivo.</>],

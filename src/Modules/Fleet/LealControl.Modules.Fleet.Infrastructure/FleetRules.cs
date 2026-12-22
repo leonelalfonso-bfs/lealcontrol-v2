@@ -71,8 +71,7 @@ public static partial class FleetRules
     /// <summary>Documentación que una unidad de ese tipo tiene que tener vigente.</summary>
     public static IReadOnlyList<FleetDocType> RequiredDocuments(VehicleType type) => type switch
     {
-        VehicleType.Truck or VehicleType.TractorUnit => [FleetDocType.VtvRto, FleetDocType.InsurancePolicy, FleetDocType.Ruta],
-        VehicleType.Pickup or VehicleType.Van or VehicleType.Car or VehicleType.SemiTrailer or VehicleType.Trailer =>
+        VehicleType.Truck or VehicleType.TractorUnit or VehicleType.Pickup or VehicleType.Van or VehicleType.Car or VehicleType.SemiTrailer or VehicleType.Trailer =>
             [FleetDocType.VtvRto, FleetDocType.InsurancePolicy],
         VehicleType.Forklift => [FleetDocType.ForkliftCertification],
         _ => []

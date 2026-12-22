@@ -91,7 +91,6 @@ export function requiredDocuments(type: VehicleType): FleetDocType[] {
   switch (type) {
     case "Truck":
     case "TractorUnit":
-      return ["VtvRto", "InsurancePolicy", "Ruta"];
     case "Pickup":
     case "Van":
     case "Car":

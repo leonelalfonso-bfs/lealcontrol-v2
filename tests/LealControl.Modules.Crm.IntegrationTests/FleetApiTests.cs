@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace LealControl.Modules.Crm.IntegrationTests;
@@ -91,6 +92,34 @@ public sealed class FleetApiTests : IAsyncLifetime
 
         var history = await Json(await client.GetAsync(readings));
         Assert.Equal(3, history.GetArrayLength()); // inicial + lectura + corrección
+    }
+
+    [Fact]
+    public async Task A_truck_no_longer_needs_ruta_and_the_old_one_goes_to_history()
+    {
+        using var client = _factory.CreateAuthenticatedClient();
+        using var created = await client.PostAsJsonAsync("/api/v1/fleet/vehicles", Unit("Truck", "AF555FF", null, Km));
+        var id = (await Json(created)).GetProperty("id").GetGuid();
+        Assert.Equal(2, (await Json(await client.GetAsync("/api/v1/fleet/expirations"))).GetProperty("missing").GetInt32()); // VTV y seguro
+        var documents = $"/api/v1/fleet/vehicles/{id}/documents";
+        using (var ruta = await client.PostAsJsonAsync(documents, new { documentType = "Ruta", expirationDate = "2027-10-01", alertDaysBefore = 30 }))
+            Assert.Contains("se eliminó", await Detail(ruta));
+
+        // Uno vencido, cargado antes: después del arranque queda en el historial y no frena.
+        using (var vtv = await client.PostAsJsonAsync(documents, new { documentType = "VtvRto", expirationDate = "2026-09-01", alertDaysBefore = 30 }))
+            Assert.Equal(HttpStatusCode.Created, vtv.StatusCode);
+        await using var db = new Npgsql.NpgsqlConnection(_factory.DatabaseConnectionString);
+        await db.OpenAsync();
+        await using (var old = new Npgsql.NpgsqlCommand("""UPDATE fleet."VehicleDocuments" SET "DocumentType" = 5""", db))
+            Assert.Equal(1, await old.ExecuteNonQueryAsync());
+        Assert.Equal(1, (await Json(await client.GetAsync("/api/v1/fleet/expirations"))).GetProperty("expired").GetInt32());
+        LealControl.BuildingBlocks.Persistence.SchemaInitializationGate.ForgetDatabase(db.Database);
+        using (var scope = _factory.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<LealControl.Modules.Fleet.Infrastructure.FleetDbContext>().EnsureFleetTablesAsync();
+
+        Assert.Equal(0, (await Json(await client.GetAsync("/api/v1/fleet/expirations"))).GetProperty("expired").GetInt32());
+        Assert.Equal(0, (await Json(await client.GetAsync(documents))).GetArrayLength());
+        Assert.Equal("Ruta", Assert.Single((await Json(await client.GetAsync($"{documents}?history=true"))).EnumerateArray()).GetProperty("documentType").GetString());
     }
 
     [Fact]
