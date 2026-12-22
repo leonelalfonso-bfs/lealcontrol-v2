@@ -56,8 +56,8 @@ public sealed class FleetServiceOrdersApiTests : IAsyncLifetime
             firstName = "Juan", lastName = "Gómez", documentNumber = "30111222", cuil = "20301112220", hireDate = "2020-01-01T00:00:00Z"
         }))).GetProperty("id").GetGuid();
         var member = await Json(await client.PostAsJsonAsync("/api/v1/fleet/people", new { employeeId = employee, isDriver = true, isTechnician = true }));
-        await Json(await client.PostAsJsonAsync($"/api/v1/fleet/people/{member.GetProperty("id").GetGuid()}/credentials",
-            new { type = "DrivingLicense", category = "B1", expirationDate = "2026-10-10" }));
+        await Json(await client.PostAsJsonAsync($"/api/v1/hr/employees/{employee}/documents",
+            new { documentType = "LicenciaConducir", detail = "B1", expiryDate = "2026-10-10" }));
 
         var availability = await Json(await client.GetAsync(
             "/api/v1/fleet/service-orders/availability?start=2026-10-05T08:00:00-03:00&end=2026-10-05T18:00:00-03:00"));

@@ -110,11 +110,12 @@ public sealed class RequirementOverride
     public DateTime CreatedAtUtc { get; set; }
 }
 
-public enum DossierState { Missing, Expired, DueSoon, NoDate, Valid }
+public enum DossierState { Missing, Expired, DueSoon, NoDate, NoFile, Valid }
 
 public sealed record DossierDocumentView(
     Guid Id, string DocumentType, string TypeName, string Category, string FileName, bool HasFile,
-    DateTime? IssueDate, DateTime? ExpiryDate, string? EffectiveExpiry, string State, int? DaysRemaining, string? Notes, DateTime UploadedAtUtc);
+    DateTime? IssueDate, DateTime? ExpiryDate, string? EffectiveExpiry, string State, int? DaysRemaining, string? Notes, DateTime UploadedAtUtc,
+    string? Detail, string? Number, string? Issuer, int? WarnDays);
 
 public sealed record DossierRequirementView(
     string Code, string Name, string Category, string Source, string State, Guid? DocumentId, string? ExpiryDate, int? DaysRemaining);
@@ -143,6 +144,10 @@ public static class HrDossier
     /// <summary>Pago de autónomos o monotributo: lo piden los contratados y los socios que también aportan como autónomos.</summary>
     public const string SelfEmployedPayment = "AportesAutonomo";
     public const string AccidentInsurance = "SeguroAccidentes";
+    // Los piden los roles de RRHH → Choferes y técnicos. Flota lee estos códigos (FleetPeople.CredentialsAsync).
+    public const string DrivingLicense = "LicenciaConducir";
+    public const string CargoDriverCard = "Linti";
+    public const string ForkliftCard = "CarnetAutoelevador";
 
     private sealed record Seed(string Code, string Name, string Category, bool Expires, int? ValidityMonths, bool RequiredForAll, string AppliesTo, string Description);
 
@@ -161,7 +166,10 @@ public static class HrDossier
         new("ContratoServicios", "Contrato de locación de servicios", DocumentCategories.Hiring, false, null, true, Infrastructure.AppliesTo.Contractors, "Firmado por las dos partes."),
         new("ConstanciaInscripcion", "Constancia de inscripción (ARCA)", DocumentCategories.Hiring, false, null, true, Infrastructure.AppliesTo.Contractors, "Monotributo o autónomos."),
         new("PeriodicoArt", "Examen médico periódico", DocumentCategories.Periodic, true, 12, false, Infrastructure.AppliesTo.Employees, "El que indica la ART para el puesto."),
-        new("LicenciaConducir", "Licencia de conducir", DocumentCategories.Periodic, true, null, false, Infrastructure.AppliesTo.All, "Cargá la fecha de vencimiento que figura en la licencia."),
+        new(DrivingLicense, "Licencia de conducir", DocumentCategories.Periodic, true, null, false, Infrastructure.AppliesTo.All, "Cargá la fecha de vencimiento que figura en la licencia."),
+        new(ForkliftCard, "Carnet de autoelevadorista", DocumentCategories.Periodic, true, null, false, Infrastructure.AppliesTo.All, "Se le pide a quien opera autoelevador."),
+        new(CargoDriverCard, "LINTI", DocumentCategories.Periodic, true, null, false, Infrastructure.AppliesTo.All, "Licencia nacional de transporte interjurisdiccional: se le pide al chofer de cargas."),
+        new("AptoMedico", "Apto médico", DocumentCategories.Periodic, true, null, false, Infrastructure.AppliesTo.All, "Aptitud para la tarea, con su vencimiento."),
         new("AntecedentesPenales", "Certificado de antecedentes penales", DocumentCategories.Periodic, true, 6, false, Infrastructure.AppliesTo.All, "Algunas plantas lo piden con menos antigüedad: ajustá la vigencia."),
         new("Ieric", "Credencial IERIC", DocumentCategories.Periodic, true, 12, false, Infrastructure.AppliesTo.All, "Para trabajos en obras de construcción."),
         new(SelfEmployedPayment, "Pago mensual de autónomos o monotributo", DocumentCategories.Periodic, true, 1, false, Infrastructure.AppliesTo.All, "El comprobante del mes. Lo piden los contratados y los socios que aportan como autónomos."),
@@ -179,6 +187,7 @@ public static class HrDossier
         DossierState.Expired => "Vencido",
         DossierState.DueSoon => "PorVencer",
         DossierState.NoDate => "SinFecha",
+        DossierState.NoFile => "SinArchivo",
         _ => "Vigente"
     };
 
@@ -228,17 +237,59 @@ public static class HrDossier
 
     public static DossierState StateOf(EmployeeDocument doc, HrDocumentType? type, DateOnly today)
     {
-        if (!IsPresent(doc, type)) return DossierState.Missing;
+        var present = IsPresent(doc, type);
         var expiry = EffectiveExpiry(doc, type);
+        if (expiry is null && !present) return DossierState.Missing;
         if (expiry is null) return type?.Expires == true ? DossierState.NoDate : DossierState.Valid;
         if (expiry.Value < today) return DossierState.Expired;
-        return expiry.Value.DayNumber - today.DayNumber <= (type?.WarnDays ?? 30) ? DossierState.DueSoon : DossierState.Valid;
+        return expiry.Value.DayNumber - today.DayNumber <= (doc.WarnDays ?? type?.WarnDays ?? 30) ? DossierState.DueSoon
+            : present ? DossierState.Valid : DossierState.NoFile;
     }
 
+    // Uno sin fecha no tapa a uno vencido; entre los que siguen vigentes manda el vencimiento más lejano (igual que en Flota).
     private static int Rank(DossierState s) => s switch
     {
-        DossierState.Valid => 4, DossierState.DueSoon => 3, DossierState.NoDate => 2, DossierState.Expired => 1, _ => 0
+        DossierState.Missing => 0, DossierState.NoDate => 1, DossierState.Expired => 2, _ => 3
     };
+
+    /// <summary>El documento que rige entre los de un mismo tipo; los demás son historial.</summary>
+    public static (EmployeeDocument? Doc, DossierState State, DateOnly? Expiry) Current(IEnumerable<EmployeeDocument> sameType, HrDocumentType? type, DateOnly today) =>
+        sameType.Select(d => (Doc: (EmployeeDocument?)d, State: StateOf(d, type, today), Expiry: EffectiveExpiry(d, type)))
+            .OrderByDescending(x => Rank(x.State)).ThenByDescending(x => x.Expiry ?? DateOnly.MaxValue).ThenByDescending(x => x.Doc!.UploadedAtUtc)
+            .FirstOrDefault();
+
+    public static string? ValidateDocument(EmployeeDocument body)
+    {
+        if (body.IssueDate is { } issue && body.ExpiryDate is { } expiry && issue.Date > expiry.Date) return "La emisión no puede ser posterior al vencimiento.";
+        if (body.WarnDays is < 0 or > 365) return "Los días de aviso van de 0 a 365.";
+        if (body.Detail?.Trim().Length > 40 || body.Number?.Trim().Length > 60 || body.Issuer?.Trim().Length > 120) return "Categoría, número o emisor demasiado largos.";
+        return null;
+    }
+
+    public static void CopyDetails(EmployeeDocument from, EmployeeDocument to)
+    {
+        static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+        to.Detail = to.DocumentType == DrivingLicense ? Clean(from.Detail)?.ToUpperInvariant() : Clean(from.Detail);
+        (to.Number, to.Issuer, to.WarnDays) = (Clean(from.Number), Clean(from.Issuer), from.WarnDays);
+    }
+
+    private sealed record RoleRow(Guid EmployeeId, bool IsDriver, bool IsCargoDriver, bool IsForkliftOperator);
+
+    /// <summary>Documentos que pide el rol de cada persona (chofer, chofer de cargas, autoelevadorista). Los roles están en la tabla de Flota.</summary>
+    private static async Task<ILookup<Guid, string>> RoleCodesAsync(HumanResourcesDbContext db, Guid tenantId, CancellationToken ct)
+    {
+        if (!await db.Database.SqlQuery<bool>($"""SELECT to_regclass('fleet."Members"') IS NOT NULL AS "Value" """).SingleAsync(ct))
+            return Array.Empty<(Guid, string)>().ToLookup(x => x.Item1, x => x.Item2);
+        var rows = await db.Database.SqlQuery<RoleRow>($"""
+            SELECT "EmployeeId", "IsDriver", "IsCargoDriver", "IsForkliftOperator" FROM fleet."Members" WHERE "TenantId" = {tenantId}
+            """).ToListAsync(ct);
+        return rows.SelectMany(r => new[]
+        {
+            (r.EmployeeId, Code: r.IsDriver || r.IsCargoDriver ? DrivingLicense : null),
+            (r.EmployeeId, Code: r.IsCargoDriver ? CargoDriverCard : null),
+            (r.EmployeeId, Code: r.IsForkliftOperator ? ForkliftCard : null)
+        }).Where(x => x.Code is not null).ToLookup(x => x.EmployeeId, x => x.Code!);
+    }
 
     /// <summary>Todo lo que hace falta para calcular legajos de varias personas con una sola lectura.</summary>
     public sealed class Snapshot
@@ -248,6 +299,7 @@ public static class HrDossier
         public required ILookup<Guid, RequirementOverride> Overrides { get; init; }
         public required ILookup<Guid, EmployeeDocument> Documents { get; init; }
         public required Dictionary<Guid, string> PositionTitles { get; init; }
+        public required ILookup<Guid, string> RoleCodes { get; init; }
     }
 
     public static async Task<Snapshot> LoadAsync(HumanResourcesDbContext db, Guid tenantId, IReadOnlyCollection<Guid> employeeIds, CancellationToken ct)
@@ -263,7 +315,8 @@ public static class HrDossier
             PositionRequirements = reqs.ToLookup(r => r.PositionId, r => r.DocumentTypeCode),
             Overrides = overrides.ToLookup(o => o.EmployeeId),
             Documents = docs.ToLookup(d => d.EmployeeId),
-            PositionTitles = positions.ToDictionary(p => p.Id, p => p.Title)
+            PositionTitles = positions.ToDictionary(p => p.Id, p => p.Title),
+            RoleCodes = await RoleCodesAsync(db, tenantId, ct)
         };
     }
 
@@ -290,6 +343,9 @@ public static class HrDossier
             if (s.Types.TryGetValue(o.DocumentTypeCode, out var t) && t.IsActive) result.TryAdd(t.Code, "Agregado");
         }
         foreach (var o in s.Overrides[e.Id].Where(o => o.Mode == OverrideModes.Exempt)) result.Remove(o.DocumentTypeCode);
+        // Lo que pide el rol no se exime: sin eso Flota no deja asignar a la persona. Se saca quitándole el rol.
+        if (!leaving)
+            foreach (var code in s.RoleCodes[e.Id].Where(s.Types.ContainsKey)) result[s.Types[code].Code] = "Rol";
         return result.Select(kv => (kv.Key, kv.Value)).ToList();
     }
 
@@ -302,10 +358,7 @@ public static class HrDossier
         {
             var type = s.Types[code];
             // El mejor documento de ese tipo: el vigente con el vencimiento más lejano; los anteriores quedan como historial.
-            var best = docs.Where(d => string.Equals(d.DocumentType, code, StringComparison.OrdinalIgnoreCase))
-                .Select(d => (Doc: d, State: StateOf(d, type, today), Expiry: EffectiveExpiry(d, type)))
-                .OrderByDescending(x => Rank(x.State)).ThenByDescending(x => x.Expiry ?? DateOnly.MaxValue).ThenByDescending(x => x.Doc.UploadedAtUtc)
-                .FirstOrDefault();
+            var best = Current(docs.Where(d => string.Equals(d.DocumentType, code, StringComparison.OrdinalIgnoreCase)), type, today);
             var state = best.Doc is null ? DossierState.Missing : best.State;
             requirements.Add(new(code, type.Name, type.Category, source, StateName(state), best.Doc?.Id,
                 best.Expiry?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
@@ -313,7 +366,7 @@ public static class HrDossier
         }
         var order = s.Types.Values.Select((t, i) => (t.Code, i)).ToDictionary(x => x.Code, x => x.i, StringComparer.OrdinalIgnoreCase);
         requirements = requirements.OrderBy(r => order.GetValueOrDefault(r.Code, int.MaxValue)).ToList();
-        var missing = requirements.Count(r => r.State == "Falta");
+        var missing = requirements.Count(r => r.State is "Falta" or "SinArchivo");
         var expired = requirements.Count(r => r.State == "Vencido");
         var dueSoon = requirements.Count(r => r.State == "PorVencer");
         var ok = requirements.Count - missing - expired;
@@ -326,7 +379,7 @@ public static class HrDossier
                 return new DossierDocumentView(d.Id, d.DocumentType, type?.Name ?? d.DocumentType, type?.Category ?? DocumentCategories.Normalize(d.Category),
                     d.FileName, !string.IsNullOrEmpty(d.FileStorageKey) || !string.IsNullOrEmpty(d.FileUrl), d.IssueDate, d.ExpiryDate,
                     expiry?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), StateName(StateOf(d, type, today)),
-                    expiry is { } x ? x.DayNumber - today.DayNumber : null, d.Notes, d.UploadedAtUtc);
+                    expiry is { } x ? x.DayNumber - today.DayNumber : null, d.Notes, d.UploadedAtUtc, d.Detail, d.Number, d.Issuer, d.WarnDays);
             })
             .OrderBy(d => order.GetValueOrDefault(d.DocumentType, int.MaxValue)).ThenByDescending(d => d.UploadedAtUtc).ToList();
         var overrides = s.Overrides[e.Id].Select(o => new DossierOverrideView(o.Id, o.DocumentTypeCode, TypeOf(o.DocumentTypeCode)?.Name ?? o.DocumentTypeCode, o.Mode, o.Reason)).ToList();
@@ -448,6 +501,8 @@ public static class HrDossier
             var type = types.FirstOrDefault(t => string.Equals(t.Code, req.Code?.Trim(), StringComparison.OrdinalIgnoreCase));
             if (type is null) return Results.BadRequest(new { message = "Elegí un tipo de documento." });
             var mode = string.Equals(req.Mode, OverrideModes.Exempt, StringComparison.OrdinalIgnoreCase) ? OverrideModes.Exempt : OverrideModes.Add;
+            if (mode == OverrideModes.Exempt && (await RoleCodesAsync(db, tenantId, ct))[id].Contains(type.Code))
+                return Results.BadRequest(new { message = $"{type.Name}: lo pide su rol. Si no le corresponde, sacale el rol en RRHH → Choferes, técnicos y licencias." });
             var reason = string.IsNullOrWhiteSpace(req.Reason) ? null : req.Reason.Trim();
             if (mode == OverrideModes.Exempt && reason is null) return Results.BadRequest(new { message = "Para eximir un requisito, escribí el motivo." });
             if (reason is { Length: > 300 }) reason = reason[..300];
@@ -555,7 +610,7 @@ public sealed class HrDocumentNotices(TimeProvider clock) : INoticeProvider
     public int MinimumLevel => 1;
     public NoticeSensitivity Sensitivity => NoticeSensitivity.None;
     public string Label => "Vencimientos del legajo";
-    public string Description => "Documentos del legajo vencidos o por vencer (exámenes, antecedentes, seguro de contratados, pago de autónomos…).";
+    public string Description => "Documentos del legajo vencidos o por vencer (licencias, LINTI, carnets, aptos, exámenes, seguros, pago de autónomos…) y las licencias que le faltan a un chofer o autoelevadorista.";
     public bool DefaultOn => true;
 
     public async Task<IReadOnlyList<NoticeItem>> GetAsync(NoticeContext context, CancellationToken cancellationToken)
@@ -570,12 +625,23 @@ public sealed class HrDocumentNotices(TimeProvider clock) : INoticeProvider
         foreach (var e in employees)
         {
             var name = $"{e.LastName}, {e.FirstName}".Trim(' ', ',');
-            foreach (var r in HrDossier.Build(e, s, today).Requirements.Where(r => r.State is "Vencido" or "PorVencer"))
+            var dossier = HrDossier.Build(e, s, today);
+            var link = $"/rrhh/empleados/{e.Id}?tab=documents";
+            foreach (var r in dossier.Requirements.Where(r => r.Source == "Rol" && r.State is "Falta" or "SinFecha"))
+                items.Add((new NoticeItem($"{name} — {r.Name}", r.State == "Falta" ? "Sin cargar: lo pide su rol" : "Falta la fecha de vencimiento", link, NoticeSeverity.Critical), 0));
+            // Los que nadie le pide pero están cargados con vencimiento (un apto, otra credencial) también se avisan, salvo si se lo eximió.
+            var asked = dossier.Requirements.Select(r => r.Code).Concat(dossier.Overrides.Where(o => o.Mode == OverrideModes.Exempt).Select(o => o.Code)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var extra = s.Documents[e.Id].Where(d => d.ExpiryDate is not null && !asked.Contains(d.DocumentType) && s.Types.TryGetValue(d.DocumentType, out var t) && t.Category != DocumentCategories.Leaving)
+                .GroupBy(d => (d.DocumentType, Detail: d.DocumentType == "Otro" ? d.Detail ?? d.Notes : null))
+                .Select(g => (Type: s.Types[g.Key.DocumentType], g.Key.Detail, Current: HrDossier.Current(g, s.Types[g.Key.DocumentType], today)))
+                .Select(x => (Name: x.Detail is null ? x.Type.Name : $"{x.Type.Name} ({x.Detail})", State: HrDossier.StateName(x.Current.State), x.Current.Expiry));
+            var dated = dossier.Requirements.Select(r => (r.Name, r.State, Expiry: r.ExpiryDate is { } x ? DateOnly.ParseExact(x, "yyyy-MM-dd", CultureInfo.InvariantCulture) : (DateOnly?)null));
+            foreach (var r in dated.Concat(extra).Where(r => r.State is "Vencido" or "PorVencer" && r.Expiry is not null))
             {
-                var days = r.DaysRemaining ?? 0;
-                var date = r.ExpiryDate is { } d ? DateOnly.ParseExact(d, "yyyy-MM-dd", CultureInfo.InvariantCulture).ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) : "";
+                var days = r.Expiry!.Value.DayNumber - today.DayNumber;
+                var date = r.Expiry.Value.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
                 var detail = r.State == "Vencido" ? $"Venció el {date} (hace {-days} días)" : days == 0 ? "Vence hoy" : $"Vence el {date} (en {days} días)";
-                items.Add((new NoticeItem($"{name} — {r.Name}", detail, $"/rrhh/empleados/{e.Id}?tab=documents",
+                items.Add((new NoticeItem($"{name} — {r.Name}", detail, link,
                     r.State == "Vencido" ? NoticeSeverity.Critical : NoticeSeverity.Warning), days));
             }
         }

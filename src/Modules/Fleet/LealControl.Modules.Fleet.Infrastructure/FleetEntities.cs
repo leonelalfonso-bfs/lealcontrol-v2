@@ -188,26 +188,8 @@ public sealed class FleetMember
     public DateTime CreatedAtUtc { get; set; }
 }
 
-/// <summary>Licencia, LINTI, carnet, apto médico… con vencimiento. Renovar deja la anterior en el historial.</summary>
-public sealed class PersonCredential
-{
-    public Guid Id { get; set; }
-    public Guid TenantId { get; set; }
-    public Guid EmployeeId { get; set; }
-    public CredentialType Type { get; set; }
-    /// <summary>Categoría de la licencia (B1, C, E1…) o detalle.</summary>
-    public string? Category { get; set; }
-    public string Number { get; set; } = "";
-    public string? Issuer { get; set; }
-    public DateTime IssueDateUtc { get; set; }
-    public DateTime ExpirationDateUtc { get; set; }
-    public int AlertDaysBefore { get; set; } = 30;
-    public bool IsActive { get; set; } = true;
-    public string? FileStorageKey { get; set; }
-    public string? FileName { get; set; }
-    public string? FileContentType { get; set; }
-    public DateTime CreatedAtUtc { get; set; }
-}
+/// <summary>Licencia, LINTI, carnet o apto médico vigente de una persona. Se carga en su legajo de RRHH; Flota solo la lee.</summary>
+public sealed record PersonCredential(Guid Id, Guid EmployeeId, CredentialType Type, DateOnly Expiration, int AlertDaysBefore);
 
 /// <summary>
 /// Orden de servicio: un trabajo en el cliente, suelto o de un pedido de venta, con fecha y hora,

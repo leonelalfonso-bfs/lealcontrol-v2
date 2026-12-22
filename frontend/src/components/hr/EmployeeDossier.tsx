@@ -11,6 +11,7 @@ const STATE_LABEL: Record<DossierState, string> = {
   Vencido: "Vencido",
   PorVencer: "Por vencer",
   SinFecha: "Falta el vencimiento",
+  SinArchivo: "Falta el archivo",
   Vigente: "Vigente"
 };
 
@@ -19,12 +20,14 @@ const STATE_BADGE: Record<DossierState, string> = {
   Vencido: "badge off",
   PorVencer: "badge warn",
   SinFecha: "badge warn",
+  SinArchivo: "badge warn",
   Vigente: "badge ok"
 };
 
 const SOURCE_LABEL: Record<string, string> = {
   Todos: "Se pide a todos",
   Puesto: "Lo pide el puesto",
+  Rol: "Lo pide su rol (chofer o autoelevadorista)",
   "Vinculación": "Por la vinculación",
   Agregado: "Agregado a esta persona"
 };
@@ -147,8 +150,8 @@ export function EmployeeDossier({ employeeId, canEdit }: { employeeId: string; c
                         {canEdit && (
                           <button type="button" className="btn btn-primary compact" disabled={busy}
                             onClick={() => setUpload({ code: r.code, name: r.name, expires: type?.expires ?? false, validityMonths: type?.validityMonths,
-                              documentId: r.state === "SinFecha" ? r.documentId ?? undefined : undefined })}>
-                            {r.state === "SinFecha" ? "Cargar vencimiento" : r.state === "Falta" ? "📤 Subir" : "📤 Renovar"}
+                              documentId: r.state === "SinFecha" || r.state === "SinArchivo" ? r.documentId ?? undefined : undefined })}>
+                            {r.state === "SinFecha" ? "Cargar vencimiento" : r.state === "SinArchivo" ? "📤 Subir archivo" : r.state === "Falta" ? "📤 Subir" : "📤 Renovar"}
                           </button>
                         )}
                       </td>
@@ -195,7 +198,8 @@ export function EmployeeDossier({ employeeId, canEdit }: { employeeId: string; c
                 {dossier.documents.map((d) => (
                   <tr key={d.id}>
                     <td>
-                      <strong>{d.typeName}</strong>
+                      <strong>{d.typeName}</strong>{d.detail ? <span className="muted"> · {d.detail}</span> : null}
+                      {(d.number || d.issuer) && <div className="muted t-small">{[d.number && `N° ${d.number}`, d.issuer].filter(Boolean).join(" · ")}</div>}
                       {d.notes && <div className="muted t-small">{d.notes}</div>}
                     </td>
                     <td className="t-small">
@@ -251,7 +255,7 @@ export function EmployeeDossier({ employeeId, canEdit }: { employeeId: string; c
         <OverrideDialog
           mode={overrideMode}
           types={overrideMode === "Eximir"
-            ? types.filter((t) => dossier.requirements.some((r) => r.code === t.code))
+            ? types.filter((t) => dossier.requirements.some((r) => r.code === t.code && r.source !== "Rol"))
             : types.filter((t) => t.isActive && !dossier.requirements.some((r) => r.code === t.code))}
           onClose={() => setOverrideMode(null)}
           onSave={(code, reason) => run(async () => {
@@ -284,6 +288,10 @@ function UploadDialog({ employeeId, target, types, documents, onClose, onSaved }
   const [issueDate, setIssueDate] = useState(existing?.issueDate?.slice(0, 10) ?? "");
   const [expiryDate, setExpiryDate] = useState(existing?.expiryDate?.slice(0, 10) ?? "");
   const [notes, setNotes] = useState(existing?.notes ?? "");
+  const [detail, setDetail] = useState(existing?.detail ?? "");
+  const [number, setNumber] = useState(existing?.number ?? "");
+  const [issuer, setIssuer] = useState(existing?.issuer ?? "");
+  const [warnDays, setWarnDays] = useState(existing?.warnDays?.toString() ?? "");
   const [file, setFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -302,7 +310,9 @@ function UploadDialog({ employeeId, target, types, documents, onClose, onSaved }
     setSaving(true);
     setError(null);
     try {
-      const body = { issueDate: issueDate || null, expiryDate: expiryDate || null, notes: notes.trim() || null };
+      const body = { issueDate: issueDate || null, expiryDate: expiryDate || null, notes: notes.trim() || null,
+        detail: detail.trim() || null, number: number.trim() || null, issuer: issuer.trim() || null,
+        warnDays: warnDays === "" ? null : Number(warnDays) };
       const id = existing ? existing.id : (await api.createEmployeeDocument(employeeId, { documentType: code, ...body })).id;
       if (existing) await api.updateEmployeeDocument(id, body);
       if (file) {
@@ -357,9 +367,25 @@ function UploadDialog({ employeeId, target, types, documents, onClose, onSaved }
           )}
         </div>
         {computed && <p className="muted t-small" style={{ margin: 0 }}>Sin fecha de vencimiento, se toma la emisión más {months} {months === 1 ? "mes" : "meses"}: vence el {day(computed)}.</p>}
+        {expires && (
+          <div className="grid-2">
+            <label>{code === "LicenciaConducir" ? "Categoría (B1, C, E1…)" : "Detalle"}
+              <input value={detail} maxLength={40} onChange={(e) => setDetail(e.target.value)} />
+            </label>
+            <label>Número
+              <input value={number} maxLength={60} onChange={(e) => setNumber(e.target.value)} />
+            </label>
+            <label>Emisor
+              <input value={issuer} maxLength={120} onChange={(e) => setIssuer(e.target.value)} />
+            </label>
+            <label>Avisar con (días)
+              <input type="number" min={0} max={365} value={warnDays} placeholder={String(type?.warnDays ?? 30)} onChange={(e) => setWarnDays(e.target.value)} />
+            </label>
+          </div>
+        )}
         <label>
           Nota (opcional)
-          <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Ej.: categoría B1, emitido por…" />
+          <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Ej.: con lentes" />
         </label>
       </div>
     </Modal>

@@ -136,6 +136,12 @@ public sealed class EmployeeDocument
     public DateTime UploadedAtUtc { get; set; }
     public string? FileStorageKey { get; set; }
     public string? FileContentType { get; set; }
+    /// <summary>Categoría de la licencia (B1, C, E1…) u otro detalle.</summary>
+    public string? Detail { get; set; }
+    public string? Number { get; set; }
+    public string? Issuer { get; set; }
+    /// <summary>Días de aviso propios de este documento; vacío, los del tipo.</summary>
+    public int? WarnDays { get; set; }
 }
 
 public sealed class ProcedureManual
@@ -276,6 +282,9 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
             b.Property(x => x.FileUrl).HasColumnType("text");
             b.Property(x => x.FileStorageKey).HasMaxLength(300);
             b.Property(x => x.FileContentType).HasMaxLength(100);
+            b.Property(x => x.Detail).HasMaxLength(40);
+            b.Property(x => x.Number).HasMaxLength(60);
+            b.Property(x => x.Issuer).HasMaxLength(120);
             b.HasIndex(x => new { x.TenantId, x.EmployeeId, x.DocumentType });
         });
         modelBuilder.Entity<HrDocumentType>(b =>
@@ -496,6 +505,34 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
     public Task EnsureHumanResourcesTablesAsync(CancellationToken ct = default) =>
         SchemaInitializationGate.RunOnceAsync(this, "hr", EnsureHumanResourcesTablesCoreAsync);
 
+    /// <summary>Copia única de las credenciales de Flota al legajo. Se puede correr las veces que sea.</summary>
+    public const string MoveFleetCredentialsSql = """
+        -- Licencias, LINTI, carnets y aptos estaban en Flota: se copian al legajo una sola vez (MovedToHrAtUtc evita que
+        -- vuelva uno borrado después). La tabla vieja no se toca: queda de respaldo y ya nadie la lee.
+        DO $$
+        BEGIN
+            IF to_regclass('fleet."PersonCredentials"') IS NOT NULL THEN
+                ALTER TABLE fleet."PersonCredentials" ADD COLUMN IF NOT EXISTS "FileStorageKey" character varying(300);
+                ALTER TABLE fleet."PersonCredentials" ADD COLUMN IF NOT EXISTS "FileName" character varying(200);
+                ALTER TABLE fleet."PersonCredentials" ADD COLUMN IF NOT EXISTS "FileContentType" character varying(100);
+                ALTER TABLE fleet."PersonCredentials" ADD COLUMN IF NOT EXISTS "MovedToHrAtUtc" timestamp with time zone;
+                INSERT INTO hr."EmployeeDocuments" ("Id", "TenantId", "EmployeeId", "DocumentType", "Category", "FileName", "IssueDate", "ExpiryDate",
+                    "Status", "UploadedAtUtc", "FileStorageKey", "FileContentType", "Detail", "Number", "Issuer", "WarnDays")
+                SELECT "Id", "TenantId", "EmployeeId",
+                    CASE "Type" WHEN 0 THEN 'LicenciaConducir' WHEN 1 THEN 'Linti' WHEN 2 THEN 'CarnetAutoelevador' WHEN 3 THEN 'AptoMedico' ELSE 'Otro' END,
+                    'Periodico', COALESCE("FileName", ''),
+                    CASE WHEN "IssueDateUtc" >= '1900-01-01' THEN "IssueDateUtc" END, "ExpirationDateUtc",
+                    'Presentado', "CreatedAtUtc", "FileStorageKey", "FileContentType", "Category", NULLIF("Number", ''), "Issuer", NULLIF("AlertDaysBefore", 30)
+                FROM fleet."PersonCredentials" c WHERE "MovedToHrAtUtc" IS NULL
+                    -- Una reemplazada que vencía después que la vigente era una carga corregida: no se copia, porque taparía a la correcta.
+                    AND (c."IsActive" OR NOT EXISTS (SELECT 1 FROM fleet."PersonCredentials" a WHERE a."TenantId" = c."TenantId"
+                        AND a."EmployeeId" = c."EmployeeId" AND a."Type" = c."Type" AND a."IsActive" AND a."ExpirationDateUtc" <= c."ExpirationDateUtc"))
+                ON CONFLICT ("Id") DO NOTHING;
+                UPDATE fleet."PersonCredentials" SET "MovedToHrAtUtc" = now() WHERE "MovedToHrAtUtc" IS NULL;
+            END IF;
+        END $$;
+        """;
+
     private async Task EnsureHumanResourcesTablesCoreAsync(CancellationToken ct = default)
     {
         var sql = @"
@@ -620,6 +657,7 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
         ";
 
         await Database.ExecuteSqlRawAsync(sql, ct);
+        await Database.ExecuteSqlRawAsync(MoveFleetCredentialsSql, ct);
         await Database.ExecuteSqlRawAsync(@"
             CREATE TABLE IF NOT EXISTS hr.""CompanyDocuments"" (
                 ""Id"" uuid PRIMARY KEY, ""TenantId"" uuid NOT NULL, ""Category"" character varying(30) NOT NULL, ""Title"" character varying(160) NOT NULL,
@@ -663,6 +701,10 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
             ALTER TABLE hr.""Employees"" ADD COLUMN IF NOT EXISTS ""PositionId"" uuid;
             ALTER TABLE hr.""EmployeeDocuments"" ADD COLUMN IF NOT EXISTS ""FileStorageKey"" character varying(300);
             ALTER TABLE hr.""EmployeeDocuments"" ADD COLUMN IF NOT EXISTS ""FileContentType"" character varying(100);
+            ALTER TABLE hr.""EmployeeDocuments"" ADD COLUMN IF NOT EXISTS ""Detail"" character varying(40);
+            ALTER TABLE hr.""EmployeeDocuments"" ADD COLUMN IF NOT EXISTS ""Number"" character varying(60);
+            ALTER TABLE hr.""EmployeeDocuments"" ADD COLUMN IF NOT EXISTS ""Issuer"" character varying(120);
+            ALTER TABLE hr.""EmployeeDocuments"" ADD COLUMN IF NOT EXISTS ""WarnDays"" integer;
             CREATE TABLE IF NOT EXISTS hr.""DocumentTypes"" (
                 ""Id"" uuid PRIMARY KEY,
                 ""TenantId"" uuid NOT NULL,
@@ -1232,12 +1274,14 @@ public static class HumanResourcesModule
             if (!await db.Employees.AnyAsync(x => x.Id == employeeId && x.TenantId == tenantId, ct)) return Results.NotFound(new { message = "Colaborador no encontrado." });
             var type = (await HrDossier.CatalogAsync(db, tenantId, ct)).FirstOrDefault(t => string.Equals(t.Code, body.DocumentType?.Trim(), StringComparison.OrdinalIgnoreCase));
             if (type is null) return Results.BadRequest(new { message = "Elegí el tipo de documento." });
+            if (HrDossier.ValidateDocument(body) is { } invalid) return Results.BadRequest(new { message = invalid });
             var doc = new EmployeeDocument
             {
                 Id = Guid.NewGuid(), TenantId = tenantId, EmployeeId = employeeId, DocumentType = type.Code, Category = type.Category,
                 FileName = "", IssueDate = HrDossier.DateOnlyUtc(body.IssueDate), ExpiryDate = HrDossier.DateOnlyUtc(body.ExpiryDate), Notes = string.IsNullOrWhiteSpace(body.Notes) ? null : body.Notes.Trim(),
                 UploadedAtUtc = DateTime.UtcNow
             };
+            HrDossier.CopyDetails(body, doc);
             db.EmployeeDocuments.Add(doc);
             await db.SaveChangesAsync(ct);
             return Results.Created($"/api/v1/hr/documents/{doc.Id}", new { doc.Id });
@@ -1248,6 +1292,8 @@ public static class HumanResourcesModule
             var tenantId = tenant.TenantId.Value;
             var doc = await db.EmployeeDocuments.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, ct);
             if (doc is null) return Results.NotFound(new { message = "Documento no encontrado." });
+            if (HrDossier.ValidateDocument(body) is { } invalid) return Results.BadRequest(new { message = invalid });
+            HrDossier.CopyDetails(body, doc);
             doc.IssueDate = HrDossier.DateOnlyUtc(body.IssueDate);
             doc.ExpiryDate = HrDossier.DateOnlyUtc(body.ExpiryDate);
             doc.Notes = string.IsNullOrWhiteSpace(body.Notes) ? null : body.Notes.Trim();

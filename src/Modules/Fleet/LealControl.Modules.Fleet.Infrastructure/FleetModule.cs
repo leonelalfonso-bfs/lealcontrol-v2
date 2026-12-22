@@ -65,7 +65,6 @@ public static class FleetModule
     public static IServiceCollection AddFleetModule(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddSingleton<LealControl.BuildingBlocks.Notices.INoticeProvider, FleetExpirationNotices>();
-        services.AddSingleton<LealControl.BuildingBlocks.Notices.INoticeProvider, FleetPeopleNotices>();
         services.AddSingleton<LealControl.BuildingBlocks.Notices.INoticeProvider, FleetServiceNotices>();
         services.AddSingleton<LealControl.BuildingBlocks.Notices.INoticeProvider, FleetServiceOrderNotices>();
         services.AddTenantDbContext<FleetDbContext>(FleetDbContext.Schema);

@@ -74,10 +74,10 @@ export function FleetHelpPage() {
           <Step title="En RRHH → Choferes, técnicos y licencias tocá “+ Agregar persona”, elegí el empleado y marcá sus roles.">
             Chofer, chofer de cargas, autoelevadorista y/o técnico.
           </Step>
-          <Step title="En su ficha, “+ Cargar credencial”: licencia (con categoría), LINTI, carnet, apto médico…" />
+          <Step title="En su ficha está su legajo: tocá “📤 Subir” en lo que pide su rol (licencia con categoría, LINTI, carnet) y cargá el vencimiento." />
         </Steps>
         <Tip>
-          Según el rol se piden credenciales: chofer → licencia; chofer de cargas → licencia y LINTI; autoelevadorista → carnet.
+          Según el rol se pide: chofer → licencia; chofer de cargas → licencia y LINTI; autoelevadorista → carnet.
           Sin ellas, o vencidas, la persona <strong>no se puede asignar</strong>.
         </Tip>
 
@@ -174,13 +174,13 @@ export function FleetHelpPage() {
       <ManualPart id="avisos" title="8. Avisos">
         <p style={{ margin: 0 }}>
           En <Link to="/mi-perfil/avisos">Mi perfil → Mis avisos</Link> cada persona elige qué avisos de Flota quiere ver (y recibir por correo):
-          vencimientos de unidades, licencias y credenciales, services, y órdenes de servicio con problemas. También aparecen en la campanita del menú.
+          vencimientos de unidades, services, y órdenes de servicio con problemas. También aparecen en la campanita del menú.
         </p>
       </ManualPart>
 
       <ManualPart id="legajo" title="8 bis. Documentos escaneados">
         <Steps>
-          <Step title="En cada vencimiento de la unidad (VTV, seguro, cédula…) y en cada credencial de la persona (licencia, LINTI, apto…): “📎 Subir” el PDF o la foto.">
+          <Step title="En cada vencimiento de la unidad (VTV, seguro, cédula…) : “📎 Subir” el PDF o la foto. Los de las personas (licencia, LINTI, apto…) van en su legajo de RRHH.">
             Se aceptan PDF, JPG o PNG de hasta 15 MB. “📎 Ver” lo abre; “Cambiar” lo reemplaza. Al renovar, el nuevo vencimiento lleva su propio archivo
             y el anterior queda en el historial.
           </Step>
@@ -190,8 +190,8 @@ export function FleetHelpPage() {
 
       <ManualPart id="problemas" title="9. Cuando el sistema no te deja">
         <Troubleshooting rows={[
-          [<>“No se puede asignar: … <strong>vence el</strong> …” o “… vencida”</>, <>Renová el vencimiento o la credencial (botón “Renovar” en la ficha) o elegí otra persona o unidad. Una credencial que vence antes del <strong>fin</strong> del trabajo también bloquea.</>],
-          [<>“… sin VTV / RTO cargada” (o seguro, RUTA, habilitación, licencia, LINTI, carnet)</>, <>Cargá ese vencimiento en la ficha de la unidad o la credencial en la ficha de la persona.</>],
+          [<>“No se puede asignar: … <strong>vence el</strong> …” o “… vencida”</>, <>Renová el vencimiento de la unidad en su ficha, o la licencia en el legajo de la persona, o elegí otra. Una que vence antes del <strong>fin</strong> del trabajo también bloquea.</>],
+          [<>“… sin VTV / RTO cargada” (o seguro, RUTA, habilitación, licencia, LINTI, carnet)</>, <>Cargá ese vencimiento en la ficha de la unidad o la licencia en el legajo de la persona, con su fecha de vencimiento (sin fecha no cuenta).</>],
           [<>“… <strong>ocupada</strong> en OS-…”</>, <>Esa persona o unidad ya está en otra orden en ese horario: cambiá el horario o elegí otra.</>],
           [<>“… en taller” o “taller programado el …”</>, <>Terminá el trabajo de taller (si ya salió) o elegí otra unidad.</>],
           [<>“no está en RRHH → Choferes, técnicos y licencias” o la persona no aparece</>, <>Agregala en RRHH → Choferes, técnicos y licencias. Tiene que estar activa en RRHH.</>],
@@ -207,7 +207,7 @@ export function FleetHelpPage() {
       <ManualPart id="estados" title="10. Qué significa cada estado">
         <ul style={{ margin: 0, display: "grid", gap: 6 }}>
           <li><strong>Órdenes:</strong> <em>Sin fecha</em> (para coordinar) → <em>Programada</em> → <em>En curso</em> → <em>Terminada</em>; o <em>Cancelada</em> (libera a las personas y unidades).</li>
-          <li><strong>Vencimientos y credenciales:</strong> <em>Al día</em>, <em>Por vencer</em> (dentro de los días de aviso), <em>Vencido</em>, <em>Sin cargar</em> (obligatorio y falta).</li>
+          <li><strong>Vencimientos y licencias:</strong> <em>Al día</em>, <em>Por vencer</em> (dentro de los días de aviso), <em>Vencido</em>, <em>Sin cargar</em> (obligatorio y falta).</li>
           <li><strong>Services del plan:</strong> <em>Al día</em>, <em>Próximo</em> (dentro del margen de aviso), <em>Vencido</em>.</li>
           <li><strong>Taller:</strong> <em>Programado</em>, <em>En taller ahora</em>, <em>Hecho</em>, <em>Cancelado</em>.</li>
           <li><strong>Unidades:</strong> <em>Disponible</em>, <em>En taller</em>, <em>Fuera de servicio</em>, <em>Dada de baja</em>.</li>

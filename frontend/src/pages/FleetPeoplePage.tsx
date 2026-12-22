@@ -56,9 +56,9 @@ export function FleetPeoplePage() {
     <div className="workspace-page">
       <div className="page-head">
         <div>
-          <span className="eyebrow">FLOTA</span>
+          <span className="eyebrow">RECURSOS HUMANOS</span>
           <h1>Choferes, técnicos y licencias</h1>
-          <p className="muted">Choferes, autoelevadoristas y técnicos (empleados de RRHH) con sus licencias, LINTI, carnets y aptos.</p>
+          <p className="muted">Choferes, autoelevadoristas y técnicos de la empresa. Sus licencias, LINTI, carnets y aptos se cargan en el legajo de cada uno.</p>
         </div>
         <div className="toolbar">
           <button type="button" className="btn" onClick={() => void openAdd()}>+ Agregar persona</button>
@@ -104,7 +104,7 @@ export function FleetPeoplePage() {
 
       {problems.length > 0 && (
         <section className="card pad" style={{ marginBottom: 20 }}>
-          <h3>Credenciales para atender</h3>
+          <h3>Licencias para atender</h3>
           <div className="table-wrap">
             <table>
               <thead><tr><th>Persona</th><th>Credencial</th><th>Fecha</th><th>Estado</th></tr></thead>
@@ -129,7 +129,7 @@ export function FleetPeoplePage() {
         ) : (
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Persona</th><th>Roles</th><th>Credenciales</th></tr></thead>
+              <thead><tr><th>Persona</th><th>Roles</th><th>Licencias</th></tr></thead>
               <tbody>
                 {people.map((p) => {
                   const pending = p.expiredCount + p.missingCount;
