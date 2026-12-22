@@ -100,10 +100,13 @@ public static class PermissionRules
             // Productos y depósitos se consultan para vender y comprar.
             var catalogRead = path.StartsWith("/api/v1/sales/products", StringComparison.OrdinalIgnoreCase)
                 || path.StartsWith("/api/v1/sales/warehouses", StringComparison.OrdinalIgnoreCase);
+            // Las órdenes de servicio son de Ventas; las consultan quienes hacen el trabajo o rinden sus gastos (no llevan importes).
+            var serviceOrderRead = path.StartsWith("/api/v1/sales/service-orders", StringComparison.OrdinalIgnoreCase)
+                || path.StartsWith("/api/v1/sales/agenda", StringComparison.OrdinalIgnoreCase);
             var peopleRead = path.StartsWith("/api/v1/people", StringComparison.OrdinalIgnoreCase);
             var fleetPeopleRead = path.StartsWith("/api/v1/fleet/people", StringComparison.OrdinalIgnoreCase);
             return new Requirement(module, PermissionLevel.View,
-                catalogRead ? ["sales", "purchases"] : peopleRead ? ["administration"] : fleetPeopleRead ? ["fleet"] : null);
+                catalogRead ? ["sales", "purchases"] : serviceOrderRead ? ["fleet", "metrology", "finance"] : peopleRead ? ["administration"] : fleetPeopleRead ? ["fleet"] : null);
         }
 
         var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);

@@ -106,7 +106,14 @@ Proceso nocturno por empresa. Manda el resumen de lo vencido y por vencer a los 
 - **Fuera de servicio:** los endpoints de la maqueta `/drivers` y `/maintenances` (sin validar). La tabla `fleet."VehicleDrivers"` queda sin uso.
 - **Pruebas:** `FleetMaintenanceApiTests`.
 
-### 3. Órdenes de servicio y agenda (hecha, PR "Flota 3")
+### 3. Órdenes de servicio y agenda (hecha, PR "Flota 3"; desde el 22/12/2026 son de Ventas)
+
+> **Cambio del 22/12/2026.** Todo trabajo sale de una venta, así que las órdenes y la agenda pasaron a Ventas:
+> - rutas `/api/v1/sales/service-orders` y `/api/v1/sales/agenda`; pantallas `/ventas/ordenes-servicio` y `/ventas/agenda` (las de `/flota` redirigen);
+> - el pedido es obligatorio; sin pedido hay que elegir el motivo (garantía, visita previa, cortesía, trabajo interno). La garantía se termina con su remito, existente o generado desde la orden;
+> - la agenda no se carga: es el cronograma de las órdenes programadas;
+> - carga y cierra la oficina con el permiso de Ventas; Flota, Metrología y Finanzas solo consultan (no llevan importes). La carga del técnico queda para más adelante;
+> - la tabla y el código siguen en Flota (`fleet."ServiceOrders"`), que controla vencimientos, taller y superposiciones.
 
 - **Órdenes de servicio** (`FleetServiceOrders.cs`, tabla `fleet."ServiceOrders"`):
   - número correlativo por empresa (`OS-00001`);

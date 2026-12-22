@@ -7,6 +7,7 @@ const SECTIONS = [
   { id: "circuito", title: "El circuito de una venta, paso a paso" },
   { id: "presupuestos", title: "Presupuestos" },
   { id: "pedidos", title: "Pedidos de venta" },
+  { id: "servicios", title: "Órdenes de servicio y agenda" },
   { id: "remitos", title: "Remitos y devoluciones" },
   { id: "facturas", title: "Facturas y autorización en ARCA" },
   { id: "notas", title: "Notas de crédito y débito" },
@@ -27,13 +28,14 @@ export function SalesHelpPage() {
     >
       <ManualPart id="para-que" title="1. Para qué sirve y quién puede hacer qué">
         <p style={{ margin: 0 }}>
-          Ventas reúne <strong>presupuestos</strong>, <strong>pedidos</strong>, <strong>remitos</strong> y <strong>facturas electrónicas</strong> (autorizadas en ARCA con CAE).
+          Ventas reúne <strong>presupuestos</strong>, <strong>pedidos</strong>, <strong>órdenes de servicio</strong>, <strong>remitos</strong> y <strong>facturas electrónicas</strong> (autorizadas en ARCA con CAE).
           Los cobros y las cuentas corrientes están en Finanzas.
         </p>
         <ul style={{ margin: 0 }}>
           <li><strong>Ver</strong>: consulta y exporta.</li>
-          <li><strong>Cargar</strong>: crea y edita presupuestos, pedidos, remitos y borradores de factura.</li>
-          <li><strong>Aprobar</strong>: además <strong>autoriza en ARCA</strong>, consulta envíos sin confirmar y anula.</li>
+          <li><strong>Cargar</strong>: crea y edita presupuestos, pedidos, órdenes de servicio, remitos y borradores de factura.</li>
+          <li><strong>Aprobar</strong>: además <strong>autoriza en ARCA</strong>, consulta envíos sin confirmar, anula y cancela órdenes de servicio.</li>
+          <li>Quien no tiene Ventas pero sí <strong>Flota o Metrología</strong> (los técnicos) ve en el menú solo la agenda y las órdenes de servicio, para consultar. No llevan importes.</li>
           <li>Sin el permiso <strong>Costos y márgenes</strong> no se ven costos ni precios de compra de los productos.</li>
         </ul>
       </ManualPart>
@@ -56,7 +58,8 @@ export function SalesHelpPage() {
         <Steps>
           <Step title="Presupuesto.">En <Link to="/presupuestos">Presupuestos</Link> → “+ Nuevo Presupuesto”. Se envía por correo o se descarga en PDF.</Step>
           <Step title="El cliente acepta: “Convertir a Pedido”.">Desde el listado de presupuestos. Se crea el pedido de venta con los renglones.</Step>
-          <Step title="Entrega: “🚚 Generar Remito” desde el pedido.">Podés entregar todo o una parte; el remito descuenta el stock.</Step>
+          <Step title="Si hay trabajo en el cliente: “🛠️ Coordinar servicio” desde el pedido.">Se crea la orden de servicio, se programa y se asignan técnicos y unidades. Eso arma la agenda. Está explicado en el punto 6.</Step>
+          <Step title="Entrega: “🚚 Generar Remito” desde el pedido.">Podés entregar todo o una parte; el remito descuenta el stock. Si hubo orden de servicio, generá el remito desde la orden.</Step>
           <Step title="Factura: “📄 Facturar Remito” desde Remitos oficiales.">Queda como <strong>borrador</strong> con lo entregado.</Step>
           <Step title="Autorizar en ARCA: “Autorizar ARCA” en el listado de facturas.">ARCA devuelve el CAE y la factura queda autorizada, con su QR.</Step>
           <Step title="Enviar: “🖨️ PDF / QR” o “✉️ Enviar por Email”." />
@@ -87,11 +90,52 @@ export function SalesHelpPage() {
         <ul style={{ margin: 0, display: "grid", gap: 6 }}>
           <li>Se crean desde el presupuesto o con “+ Nuevo Pedido” en <Link to="/pedidos">Pedidos de venta</Link>.</li>
           <li>En la ficha (“Ver Ficha ➔”) está el progreso: qué se entregó y qué falta. “✏️ Editar”, “🖨️ Imprimir / PDF”, “✉ Enviar por email” y “Cancelar pedido”.</li>
-          <li>Si el pedido es de servicios en el cliente, Flota lo muestra en la Agenda como “pedido sin coordinar” para crear las órdenes de servicio.</li>
+          <li>La sección <em>Órdenes de servicio</em> del pedido muestra cuántos servicios se vendieron, cuántas órdenes hay, cuántas se terminaron y cuántos faltan coordinar, con el remito de cada una.</li>
         </ul>
       </ManualPart>
 
-      <ManualPart id="remitos" title="6. Remitos y devoluciones">
+      <ManualPart id="servicios" title="6. Órdenes de servicio y agenda">
+        <p style={{ margin: 0 }}>
+          Cada visita al cliente es una <strong>orden de servicio</strong>: qué hay que hacer, cuándo, quién va y con qué unidad.
+          La <Link to="/ventas/agenda">agenda</Link> no se carga aparte: es el cronograma que arman las órdenes programadas.
+        </p>
+        <Steps>
+          <Step title="En el pedido de venta, tocá “🛠️ Coordinar servicio”.">
+            Si el pedido tiene varios servicios, creá una orden por visita. En la Agenda, “Pedidos de venta sin coordinar” muestra los que todavía no tienen ninguna.
+          </Step>
+          <Step title="Escribí qué hay que hacer y dónde, y poné inicio y fin.">Si todavía no hay fecha, guardala igual: queda “Sin fecha” para coordinar.</Step>
+          <Step title="Marcá los técnicos y las unidades que van.">
+            Los que <strong>no se pueden asignar</strong> aparecen con el motivo: licencia o VTV vencida (o que vence antes de terminar), en taller, u ocupados en otra orden.
+          </Step>
+          <Step title="Seguila en la Agenda.">
+            Si después de programar algo vence o la unidad entra al taller, la orden se marca en rojo y llega el aviso “Órdenes de servicio con problemas”.
+          </Step>
+          <Step title="Si la planta pide papeles: “🏭 Documentación para el cliente”.">Abre RRHH → Ingresos a planta con las personas y unidades de la orden.</Step>
+          <Step title="Cuando vuelven, la oficina carga los repuestos y toca “Terminar…”.">
+            Buscá cada producto por código o nombre. Lo que no tiene código va como “+ Material sin código”. En “Terminar…” contá qué se hizo.
+          </Step>
+          <Step title="“Generar remito…”.">
+            Elegí cuánto de cada línea del pedido entregás. El sistema muestra a dónde va cada repuesto:
+            <ul style={{ margin: "4px 0 0" }}>
+              <li><strong>va en el remito</strong>: está en el pedido; sale del stock con el remito;</li>
+              <li><strong>se descuenta como consumo</strong>: no está en el pedido; sale del stock como “consumo en servicio”;</li>
+              <li><strong>solo queda anotado</strong>: material sin código; no mueve stock.</li>
+            </ul>
+          </Step>
+          <Step title="“📄 Informe” y factura.">El informe se imprime para firmar. La factura sale del remito, como siempre.</Step>
+        </Steps>
+        <Tip warn>El stock se descuenta <strong>una sola vez</strong>, al generar el remito. Después los repuestos de la orden ya no se pueden cambiar.</Tip>
+        <h3 style={{ margin: "8px 0 0", fontSize: "1.05rem" }}>Trabajos sin pedido</h3>
+        <p style={{ margin: 0 }}>Toda orden sale de un pedido. Si no lo tiene, elegí “Sin pedido…” y el motivo:</p>
+        <ul style={{ margin: 0, display: "grid", gap: 6 }}>
+          <li><strong>Garantía</strong>: va con su remito. Si el remito ya está hecho, buscalo y elegilo (sus repuestos ya salieron del stock). Si no, dejalo vacío, cargá los repuestos y generalo desde la orden. Sin remito no se puede terminar.</li>
+          <li><strong>Visita previa</strong>: un relevamiento antes de presupuestar. Puede ser alguien que todavía no es cliente.</li>
+          <li><strong>Cortesía</strong>: un trabajo que no se cobra.</li>
+          <li><strong>Trabajo interno</strong>: para la propia empresa.</li>
+        </ul>
+      </ManualPart>
+
+      <ManualPart id="remitos" title="7. Remitos y devoluciones">
         <Steps>
           <Step title="“🚚 Generar Remito” desde el pedido (o “+ Nuevo Remito” para uno suelto).">
             Para cada renglón se ve lo pedido, lo ya remitido y lo pendiente. Poné cuánto entregás ahora; podés agregar números de serie.
@@ -104,7 +148,7 @@ export function SalesHelpPage() {
         <Tip>En <Link to="/remitos">Remitos oficiales</Link> filtrá “⏳ Solo Pendientes de Facturar” para ver lo que falta facturar.</Tip>
       </ManualPart>
 
-      <ManualPart id="facturas" title="7. Facturas y autorización en ARCA">
+      <ManualPart id="facturas" title="8. Facturas y autorización en ARCA">
         <Steps>
           <Step title="Guardá el borrador (“💾 Guardar borrador”).">
             Revisá cliente, tipo de comprobante, concepto (productos, servicios o ambos), condición de venta, renglones y alícuotas de IVA.
@@ -126,7 +170,7 @@ export function SalesHelpPage() {
         </Tip>
       </ManualPart>
 
-      <ManualPart id="notas" title="8. Notas de crédito y débito">
+      <ManualPart id="notas" title="9. Notas de crédito y débito">
         <Steps>
           <Step title="En el listado de facturas, sobre la factura original, tocá “NC” (crédito) o “ND” (débito).">
             La nota queda asociada a esa factura, como pide ARCA.
@@ -136,7 +180,7 @@ export function SalesHelpPage() {
         </Steps>
       </ManualPart>
 
-      <ManualPart id="especiales" title="9. Dólares y Factura de Crédito Electrónica">
+      <ManualPart id="especiales" title="10. Dólares y Factura de Crédito Electrónica">
         <ul style={{ margin: 0, display: "grid", gap: 6 }}>
           <li><strong>En dólares:</strong> elegí la moneda USD. Si además el cliente paga en dólares, marcá “Se cobra en dólares”. ARCA exige su cotización oficial: si la del borrador no coincide, usá “Usar cotización ARCA”.</li>
           <li><strong>Factura de Crédito Electrónica (FCE MiPyMEs):</strong> si al cliente le corresponde por el importe, el formulario lo avisa y ofrece “Cambiar a Factura de Crédito Electrónica”. Requiere el CUIT del cliente y el CBU de la empresa (Configuración → Cobros y bancos). La FCE debe tener fecha entre 5 días atrás y mañana.</li>
@@ -144,7 +188,7 @@ export function SalesHelpPage() {
         </ul>
       </ManualPart>
 
-      <ManualPart id="problemas" title="10. Cuando el sistema no te deja">
+      <ManualPart id="problemas" title="11. Cuando el sistema no te deja">
         <Troubleshooting rows={[
           [<>“A un cliente Responsable Inscripto o Monotributista le corresponde un comprobante A” (o B)</>, <>Cambiá el tipo de comprobante, o corregí la condición frente al IVA del cliente.</>],
           [<>“El cliente debe tener un CUIT válido…” / “Indicá la condición frente al IVA del cliente”</>, <>Completá CUIT y condición en la ficha del cliente.</>],
@@ -158,15 +202,23 @@ export function SalesHelpPage() {
           [<>“La cantidad a remitir supera el saldo pendiente del pedido”</>, <>Bajá la cantidad: ya se remitió parte.</>],
           [<>“El pedido tiene remitos entregados. Facturá desde el remito…”</>, <>Facturá con “📄 Facturar Remito” desde Remitos oficiales.</>],
           [<>“La devolución debe confirmarse antes de facturar el remito”</>, <>Terminá la devolución en “↩ Devoluciones”.</>],
+          [<>“… <strong>ocupada</strong> en OS-…”</>, <>Esa persona o unidad ya está en otra orden en ese horario: cambiá el horario o elegí otra.</>],
+          [<>“Para generar el remito, la orden tiene que tener un cliente de la base o un pedido de venta”</>, <>Editá la orden y elegí el cliente buscándolo en la base (no como texto suelto), o vinculala a un pedido.</>],
+          [<>“… quedan X por entregar”</>, <>Estás remitiendo más de lo que falta entregar del pedido: bajá la cantidad.</>],
+          [<>“Ya se generó el remito … los repuestos no se cambian”</>, <>El stock ya se descontó. Si hubo un error, registrá una devolución del remito en Ventas o corregí el stock con un ajuste en Inventario.</>],
+          [<>“Elegí el pedido de venta. Si el trabajo no tiene, indicá el motivo…”</>, <>Elegí el pedido, o “Sin pedido…” y el motivo. Las órdenes viejas sin pedido también lo piden al guardarlas.</>],
+          [<>“Una garantía se termina con su remito”</>, <>Elegí el remito en la orden o generalo desde “Generar remito…”.</>],
+          [<>“La orden tiene repuestos cargados y el remito ya descontó los suyos”</>, <>Quitá los repuestos de la orden, o no vincules el remito y generá uno desde la orden.</>],
           [<>“Emisión ARCA deshabilitada”</>, <>La empresa todavía no tiene habilitada la emisión real. Consultá al administrador del sistema.</>],
           [<>“El certificado de ARCA está vencido”</>, <>Generá y cargá un certificado nuevo en Configuración → Facturación ARCA.</>]
         ]} />
       </ManualPart>
 
-      <ManualPart id="estados" title="11. Qué significa cada estado">
+      <ManualPart id="estados" title="12. Qué significa cada estado">
         <ul style={{ margin: 0, display: "grid", gap: 6 }}>
           <li><strong>Presupuestos:</strong> Borrador, Enviado, Aceptado, Rechazado, Anulado, Pedido de Venta (ya convertido).</li>
           <li><strong>Pedidos:</strong> Borrador, Confirmado, En Preparación, Despachado, Entregado, Facturado, Cancelado.</li>
+          <li><strong>Órdenes de servicio:</strong> <em>Sin fecha</em> (para coordinar) → <em>Programada</em> → <em>En curso</em> → <em>Terminada</em>; o <em>Cancelada</em> (libera a las personas y unidades).</li>
           <li><strong>Remitos:</strong> Borrador, Entregado, Anulado; y en facturación: Pendiente de facturar o Facturado.</li>
           <li><strong>Facturas (ARCA):</strong> Borrador (sin CAE), Autorizada (con CAE y QR), Rechazado ARCA; un borrador puede mostrar “Reserva sin enviar” o “Envío sin confirmar · consultar ARCA”.</li>
           <li><strong>Cobro:</strong> Pendiente, Cobro Parcial, Cobrada.</li>

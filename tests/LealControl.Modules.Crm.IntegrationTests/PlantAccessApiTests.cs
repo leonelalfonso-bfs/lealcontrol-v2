@@ -93,7 +93,7 @@ public sealed class PlantAccessApiTests : IAsyncLifetime
 
     private static object OrderBody(Guid customer, params Guid[] people) => new
     {
-        customerId = customer, description = "Calibración", location = "Planta Sur", start = "2026-10-08T08:00:00-03:00", end = "2026-10-12T18:00:00-03:00", employeeIds = people
+        customerId = customer, noOrderReason = "Courtesy", description = "Calibración", location = "Planta Sur", start = "2026-10-08T08:00:00-03:00", end = "2026-10-12T18:00:00-03:00", employeeIds = people
     };
 
     private async Task<List<NoticeItem>> NoticesAsync() => [.. await _app.Services.GetServices<INoticeProvider>().Single(p => p.Code == "hr.plant-access")
@@ -115,7 +115,7 @@ public sealed class PlantAccessApiTests : IAsyncLifetime
         await DocumentAsync(juan, "DatosBancarios");
         await DocumentAsync(juan, "AntecedentesPenales", "2026-10-10");
         await DocumentAsync(marta, "DNI");
-        var orderId = await Create("/api/v1/fleet/service-orders", OrderBody(customer, juan, marta));
+        var orderId = await Create("/api/v1/sales/service-orders", OrderBody(customer, juan, marta));
         var url = $"/api/v1/hr/plant-access/orders/{orderId}";
         var rule = $"/api/v1/hr/plant-access/rules/{customer}";
 
@@ -171,7 +171,7 @@ public sealed class PlantAccessApiTests : IAsyncLifetime
         Assert.Empty(await NoticesAsync());
 
         // Se suma alguien después: vuelve a avisar.
-        await Json(await _client.PutAsJsonAsync($"/api/v1/fleet/service-orders/{orderId}", OrderBody(customer, juan, marta, other)));
+        await Json(await _client.PutAsJsonAsync($"/api/v1/sales/service-orders/{orderId}", OrderBody(customer, juan, marta, other)));
         Assert.Contains("Se sumó alguien", Assert.Single(await NoticesAsync()).Detail);
 
         // Sin la casilla rrhh@ no sale desde otra.
@@ -185,7 +185,7 @@ public sealed class PlantAccessApiTests : IAsyncLifetime
     {
         var customer = await CustomerAsync();
         var juan = await PersonAsync("Juan", "Gómez", "20301112220");
-        var orderId = await Create("/api/v1/fleet/service-orders", OrderBody(customer, juan));
+        var orderId = await Create("/api/v1/sales/service-orders", OrderBody(customer, juan));
         var url = $"/api/v1/hr/plant-access/orders/{orderId}";
         await Json(await _client.PutAsJsonAsync($"/api/v1/hr/plant-access/rules/{customer}", new { mode = "Nada" }));
         Assert.Empty(await NoticesAsync());

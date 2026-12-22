@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
-import type { FleetAgenda, ServiceOrder } from "../api/types";
+import type { ServiceAgenda, ServiceOrder } from "../api/types";
+import { useCan } from "../context/PermissionsContext";
 import { todayAr } from "../lib/dates";
 import { arDay, arTime, civilDate, serviceOrderStatusBadge, serviceOrderStatusLabel } from "../lib/fleet";
 
@@ -20,17 +21,18 @@ function mondayOf(iso: string): string {
   return addDays(iso, -weekday);
 }
 
-/** Flota → Agenda: la semana con órdenes, vencimientos y taller; órdenes sin fecha y pedidos sin coordinar. */
-export function FleetAgendaPage() {
+/** Ventas → Agenda: el cronograma que arman las órdenes programadas. La semana con órdenes, vencimientos y taller; órdenes sin fecha y pedidos sin coordinar. */
+export function ServiceAgendaPage() {
   const navigate = useNavigate();
+  const canEdit = useCan("sales", "Edit");
   const [from, setFrom] = useState(() => mondayOf(todayAr()));
-  const [data, setData] = useState<FleetAgenda | null>(null);
+  const [data, setData] = useState<ServiceAgenda | null>(null);
   const [error, setError] = useState<string | null>(null);
   const today = todayAr();
 
   useEffect(() => {
     setError(null);
-    api.getFleetAgenda(from, 7).then(setData).catch((e: Error) => setError(e.message));
+    api.getServiceAgenda(from, 7).then(setData).catch((e: Error) => setError(e.message));
   }, [from]);
 
   const days = Array.from({ length: 7 }, (_, i) => addDays(from, i));
@@ -38,7 +40,7 @@ export function FleetAgendaPage() {
     (data?.orders ?? []).filter((o) => o.start && o.end && arDay(o.start) <= day && arDay(o.end) >= day);
 
   const orderCard = (o: ServiceOrder, day: string) => (
-    <button key={o.id} type="button" onClick={() => navigate(`/flota/ordenes/${o.id}`)} className="card"
+    <button key={o.id} type="button" onClick={() => navigate(`/ventas/ordenes-servicio/${o.id}`)} className="card"
       style={{ display: "block", width: "100%", textAlign: "left", padding: 8, marginBottom: 6, cursor: "pointer",
         borderLeft: `4px solid ${o.problems.length ? "#dc2626" : o.status === "Completed" ? "#16a34a" : "#0369a1"}` }}>
       <div className="muted t-small">
@@ -55,15 +57,15 @@ export function FleetAgendaPage() {
     <div className="workspace-page">
       <div className="page-head">
         <div>
-          <span className="eyebrow">FLOTA</span>
-          <h1>Agenda</h1>
-          <p className="muted">{civilDate(from)} al {civilDate(addDays(from, 6))}</p>
+          <span className="eyebrow">VENTAS</span>
+          <h1>Agenda de trabajos</h1>
+          <p className="muted">Se arma sola con las órdenes de servicio programadas · {civilDate(from)} al {civilDate(addDays(from, 6))}</p>
         </div>
         <div className="toolbar">
           <button type="button" className="btn btn-outline" onClick={() => setFrom(addDays(from, -7))}>← Semana anterior</button>
           <button type="button" className="btn btn-outline" onClick={() => setFrom(mondayOf(todayAr()))}>Hoy</button>
           <button type="button" className="btn btn-outline" onClick={() => setFrom(addDays(from, 7))}>Semana siguiente →</button>
-          <Link to="/flota/ordenes/nueva" className="btn">+ Nueva orden</Link>
+          {canEdit && <Link to="/ventas/ordenes-servicio/nueva" className="btn">+ Nueva orden</Link>}
         </div>
       </div>
 
@@ -77,7 +79,7 @@ export function FleetAgendaPage() {
               <div key={day} className="card pad" style={{ padding: 8, minHeight: 220 }}>
                 <div className="row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
                   <strong style={{ textTransform: "capitalize" }}>{DAY_NAMES[i]} {civilDate(day).slice(0, 5)}</strong>
-                  <Link to={`/flota/ordenes/nueva?day=${day}`} className="btn btn-outline compact" title="Nueva orden este día">+</Link>
+                  {canEdit && <Link to={`/ventas/ordenes-servicio/nueva?day=${day}`} className="btn btn-outline compact" title="Nueva orden este día">+</Link>}
                 </div>
                 {ordersOn(day).map((o) => orderCard(o, day))}
                 {events.map((e, k) => (
@@ -99,7 +101,7 @@ export function FleetAgendaPage() {
               <table>
                 <tbody>
                   {data.unscheduled.map((o) => (
-                    <tr key={o.id} style={{ cursor: "pointer" }} onClick={() => navigate(`/flota/ordenes/${o.id}`)}>
+                    <tr key={o.id} style={{ cursor: "pointer" }} onClick={() => navigate(`/ventas/ordenes-servicio/${o.id}`)}>
                       <td><strong>{o.code}</strong></td>
                       <td>{o.customerName}<div className="muted t-small">{o.description.slice(0, 60)}</div></td>
                     </tr>
@@ -121,8 +123,8 @@ export function FleetAgendaPage() {
                       <td><strong>{s.orderNumber}</strong><div className="muted t-small">{civilDate(s.createdAtUtc)}</div></td>
                       <td>{s.customerName}</td>
                       <td className="t-right">
-                        <Link className="btn btn-outline compact"
-                          to={`/flota/ordenes/nueva?salesOrderId=${s.id}&salesOrderLabel=${encodeURIComponent(`${s.orderNumber} · ${s.customerName}`)}`}>Crear orden</Link>
+                        {canEdit && <Link className="btn btn-outline compact"
+                          to={`/ventas/ordenes-servicio/nueva?salesOrderId=${s.id}&salesOrderLabel=${encodeURIComponent(`${s.orderNumber} · ${s.customerName}`)}`}>Coordinar servicio</Link>}
                       </td>
                     </tr>
                   ))}

@@ -222,10 +222,10 @@ export const FleetVehicleFormPage = named(() => import("../pages/FleetVehicleFor
 export const FleetFuelLogsPage = named(() => import("../pages/FleetFuelLogsPage"), "FleetFuelLogsPage");
 export const FleetMaintenancePage = named(() => import("../pages/FleetMaintenancePage"), "FleetMaintenancePage");
 export const FleetCostsPage = named(() => import("../pages/FleetCostsPage"), "FleetCostsPage");
-export const FleetServiceOrdersPage = named(() => import("../pages/FleetServiceOrdersPage"), "FleetServiceOrdersPage");
-export const FleetServiceOrderPage = named(() => import("../pages/FleetServiceOrderPage"), "FleetServiceOrderPage");
-export const FleetAgendaPage = named(() => import("../pages/FleetAgendaPage"), "FleetAgendaPage");
-export const FleetServiceOrderReportPage = named(() => import("../pages/FleetServiceOrderReportPage"), "FleetServiceOrderReportPage");
+export const ServiceOrdersPage = named(() => import("../pages/ServiceOrdersPage"), "ServiceOrdersPage");
+export const ServiceOrderPage = named(() => import("../pages/ServiceOrderPage"), "ServiceOrderPage");
+export const ServiceAgendaPage = named(() => import("../pages/ServiceAgendaPage"), "ServiceAgendaPage");
+export const ServiceOrderReportPage = named(() => import("../pages/ServiceOrderReportPage"), "ServiceOrderReportPage");
 export const ConfigurationHelpPage = named(() => import("../pages/ConfigurationHelpPage"), "ConfigurationHelpPage");
 export const CompanyDocumentsPage = named(() => import("../pages/CompanyDocumentsPage"), "CompanyDocumentsPage");
 export const PlantAccessPacketPage = named(() => import("../pages/PlantAccessPacketPage"), "PlantAccessPacketPage");

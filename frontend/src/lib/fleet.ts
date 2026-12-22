@@ -1,4 +1,4 @@
-import type { CredentialType, ExpirationState, FleetDocType, FleetMember, MaintenanceStatus, MaintenanceType, MeterType, ServiceOrderStatus, Vehicle, VehicleStatus, VehicleType } from "../api/types";
+import type { CredentialType, ExpirationState, FleetDocType, FleetMember, MaintenanceStatus, MaintenanceType, MeterType, NoSalesOrderReason, ServiceOrder, ServiceOrderStatus, Vehicle, VehicleStatus, VehicleType } from "../api/types";
 
 export const VEHICLE_TYPES: { value: VehicleType; label: string }[] = [
   { value: "Pickup", label: "Camioneta" },
@@ -177,6 +177,18 @@ export const SERVICE_ORDER_STATUSES: { value: ServiceOrderStatus; label: string 
   { value: "Completed", label: "Terminada" },
   { value: "Cancelled", label: "Cancelada" }
 ];
+export const NO_ORDER_REASONS: { value: NoSalesOrderReason; label: string; hint: string }[] = [
+  { value: "Warranty", label: "Garantía", hint: "Va con su remito: elegí el que ya se hizo, o dejalo vacío y generalo desde la orden." },
+  { value: "Visit", label: "Visita previa", hint: "Relevamiento o visita antes de presupuestar." },
+  { value: "Courtesy", label: "Cortesía", hint: "Un trabajo que no se cobra." },
+  { value: "Internal", label: "Trabajo interno", hint: "Para la propia empresa." }
+];
+export const noOrderReasonLabel = (r: NoSalesOrderReason) => find(NO_ORDER_REASONS, r);
+/** De dónde sale el trabajo: el pedido, o el motivo por el que no tiene. */
+export const serviceOrderOrigin = (o: ServiceOrder) =>
+  o.salesOrderNumber ? `pedido ${o.salesOrderNumber}`
+    : o.noOrderReason ? `${noOrderReasonLabel(o.noOrderReason).toLowerCase()}${o.noOrderReason === "Warranty" ? (o.remitoNumber ? ` · remito ${o.remitoNumber}` : " · falta el remito") : ""}`
+      : "sin pedido";
 export const serviceOrderStatusLabel = (s: ServiceOrderStatus) => find(SERVICE_ORDER_STATUSES, s);
 export const serviceOrderStatusBadge: Record<ServiceOrderStatus, string> = {
   Pending: "warn",

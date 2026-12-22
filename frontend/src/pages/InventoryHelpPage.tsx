@@ -62,7 +62,7 @@ export function InventoryHelpPage() {
           <li><strong>📥 Recepción Proveedor</strong>: Compras → Recepciones. Suma stock.</li>
           <li><strong>📦 Remito de Venta</strong>: Ventas → Remitos. Resta stock.</li>
           <li><strong>↩ Devolución de Remito</strong>: devoluciones del cliente. Suma stock.</li>
-          <li><strong>🔧 Consumo en servicio</strong>: repuestos usados en una orden de servicio de Flota que no van en el remito. Resta stock.</li>
+          <li><strong>🔧 Consumo en servicio</strong>: repuestos usados en una orden de servicio (Ventas) que no van en el remito. Resta stock.</li>
           <li><strong>📤 / 📥 Transferencias</strong>: entre depósitos (ver punto 6).</li>
           <li><strong>⚖️ Ajuste Conteo Físico</strong>: recuentos (ver punto 5).</li>
         </ul>

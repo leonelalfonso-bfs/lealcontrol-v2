@@ -144,7 +144,7 @@ public static class FleetModule
         group.MapFleetFiles();
         group.MapFleetMaintenance();
         group.MapFleetFuel();
-        group.MapFleetServiceOrders();
+        endpoints.MapServiceOrders();
 
         // -------------------------------------------------------------
         // UNIDADES

@@ -3,13 +3,13 @@ import { Link, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import type { CompanySettings, ServiceOrder, ServiceOrderItem } from "../api/types";
 import { useDocumentTemplate } from "../context/DocumentTemplateContext";
-import { num, rangeText, serviceOrderStatusLabel } from "../lib/fleet";
+import { noOrderReasonLabel, num, rangeText, serviceOrderStatusLabel } from "../lib/fleet";
 import { loadHtml2Pdf } from "../utils/loadHtml2Pdf";
 
 const cell: React.CSSProperties = { padding: "6px 8px", borderBottom: "1px solid var(--lc-line)", textAlign: "left", verticalAlign: "top" };
 
 /** Informe de servicio imprimible: qué se pidió, qué se hizo, con qué y quiénes; con lugar para las firmas. */
-export function FleetServiceOrderReportPage() {
+export function ServiceOrderReportPage() {
   const { id } = useParams<{ id: string }>();
   const { settings } = useDocumentTemplate();
   const [order, setOrder] = useState<ServiceOrder | null>(null);
@@ -54,7 +54,7 @@ export function FleetServiceOrderReportPage() {
   return (
     <div style={{ background: "var(--lc-surface-2)", minHeight: "100vh", padding: 20 }}>
       <div className="no-print" style={{ maxWidth: "210mm", margin: "0 auto 16px", display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-        <Link to={`/flota/ordenes/${order.id}`} className="btn btn-outline">← Volver a la orden</Link>
+        <Link to={`/ventas/ordenes-servicio/${order.id}`} className="btn btn-outline">← Volver a la orden</Link>
         <div style={{ display: "flex", gap: 8 }}>
           <button type="button" className="btn btn-outline" onClick={() => window.print()}>🖨 Imprimir</button>
           <button type="button" className="btn" disabled={downloading} onClick={() => void download()}>{downloading ? "Generando…" : "📥 Descargar PDF"}</button>
@@ -77,6 +77,7 @@ export function FleetServiceOrderReportPage() {
                 <div className="t-strong">{order.code}</div>
                 <div>Estado: {serviceOrderStatusLabel(order.status)}</div>
                 {order.salesOrderNumber && <div>Pedido {order.salesOrderNumber}</div>}
+                {order.noOrderReason && <div>{noOrderReasonLabel(order.noOrderReason)}</div>}
                 {order.remitoNumber && <div>Remito {order.remitoNumber}</div>}
               </td>
             </tr>

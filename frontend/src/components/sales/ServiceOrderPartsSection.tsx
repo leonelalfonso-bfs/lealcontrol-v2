@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../api/client";
 import type { ServiceOrder, ServiceOrderItem, ServiceOrderProduct, ServiceOrderRemitoPreview } from "../../api/types";
+import { useCan } from "../../context/PermissionsContext";
 import { useDebouncedValue } from "../../lib/useDebouncedValue";
 import { num } from "../../lib/fleet";
 
@@ -23,7 +24,10 @@ const DESTINATION: Record<string, string> = {
  * generado, los repuestos ya no se cambian.
  */
 export function ServiceOrderPartsSection({ order, onChanged }: { order: ServiceOrder; onChanged: () => Promise<void> }) {
-  const locked = Boolean(order.stockAppliedAt) || order.status === "Cancelled";
+  const canEdit = useCan("sales", "Edit");
+  // Garantía vinculada a un remito que ya existía: ese remito ya descontó sus repuestos.
+  const linked = Boolean(order.remitoId) && !order.stockAppliedAt;
+  const locked = Boolean(order.stockAppliedAt) || linked || order.status === "Cancelled" || !canEdit;
   const [rows, setRows] = useState<Row[]>([]);
   const [dirty, setDirty] = useState(false);
   const [search, setSearch] = useState("");
@@ -122,6 +126,8 @@ export function ServiceOrderPartsSection({ order, onChanged }: { order: ServiceO
       {error && <div className="alert" style={{ margin: 0 }}>{error}</div>}
       {message && <div className="alert ok" style={{ margin: 0 }}>{message}</div>}
       {order.stockAppliedAt && <p className="muted t-small" style={{ margin: 0 }}>Ya se generó el remito y se descontó el stock: los repuestos quedan como están.</p>}
+
+      {linked && <p className="muted t-small" style={{ margin: 0 }}>Los repuestos de esta garantía son los del remito {order.remitoNumber}, que ya los descontó del stock.</p>}
 
       {rows.length === 0 && locked ? <p className="muted" style={{ margin: 0 }}>Sin repuestos.</p> : (
         <div className="table-wrap">

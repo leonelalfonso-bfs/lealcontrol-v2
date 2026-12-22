@@ -185,6 +185,8 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
       { path: "/ventas", label: "Tablero de Ventas", icon: "📊", end: true },
       { path: "/presupuestos", label: "Presupuestos", icon: "📑" },
       { path: "/pedidos", label: "Pedidos de venta", icon: "📋" },
+      { path: "/ventas/ordenes-servicio", label: "Órdenes de servicio", icon: "🛠️" },
+      { path: "/ventas/agenda", label: "Agenda de trabajos", icon: "📅" },
       { path: "/remitos", label: "Remitos oficiales", icon: "🚚" },
       { path: "/facturas", label: "Facturación ARCA", icon: "🧾" },
       { path: "/ventas/ayuda", label: "Ayuda Ventas", icon: "💡" }
@@ -340,8 +342,6 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
     requiredPermission: "inventory.read",
     dependencies: [],
     items: [
-      { path: "/flota/agenda", label: "Agenda", icon: "📅" },
-      { path: "/flota/ordenes", label: "Órdenes de servicio", icon: "🧾" },
       { path: "/flota", label: "Unidades y vencimientos", icon: "🚗", end: true },
       { path: "/flota/mantenimiento", label: "Mantenimiento", icon: "🔧" },
       { path: "/flota/combustible", label: "Combustible", icon: "⛽" },

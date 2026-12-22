@@ -4,7 +4,7 @@ import { HelpManual, ManualPart, Step, Steps, Tip, Troubleshooting } from "../co
 const SECTIONS = [
   { id: "para-que", title: "Para qué sirve y quién puede hacer qué" },
   { id: "puesta-en-marcha", title: "Puesta en marcha (una sola vez)" },
-  { id: "circuito", title: "El circuito de un trabajo, paso a paso" },
+  { id: "trabajos", title: "Los trabajos de cada unidad" },
   { id: "taller", title: "Taller y plan de mantenimiento" },
   { id: "uso", title: "Kilómetros y horas de uso" },
   { id: "combustible", title: "Combustible" },
@@ -21,21 +21,19 @@ export function FleetHelpPage() {
     <HelpManual
       eyebrow="FLOTA · MANUAL"
       title="Ayuda de Flota"
-      intro="Cómo cargar las unidades y las personas, y cómo llevar cada trabajo desde el pedido hasta el remito y el informe firmado, sin mandar nunca a nadie con algo vencido."
+      intro="Cómo cargar las unidades y sus vencimientos, el taller, el combustible y los costos, para que ninguna salga a trabajar con algo vencido."
       sections={SECTIONS}
-      actions={<><Link to="/flota/agenda" className="btn">Agenda</Link><Link to="/flota" className="btn btn-outline">Unidades</Link></>}
+      actions={<><Link to="/flota" className="btn">Unidades</Link><Link to="/flota/mantenimiento" className="btn btn-outline">Mantenimiento</Link></>}
     >
       <ManualPart id="para-que" title="1. Para qué sirve y quién puede hacer qué">
         <p style={{ margin: 0 }}>
-          Flota controla las <strong>unidades</strong> (camionetas, camiones, semis, autoelevadores) y las <strong>personas</strong> que las usan,
-          con sus vencimientos, el taller, el combustible y los costos. Sobre eso se organizan los <strong>trabajos en el cliente</strong> (órdenes de servicio):
-          quién va, con qué unidad, cuándo, qué repuestos se usaron, el remito y el informe.
+          Flota controla las <strong>unidades</strong> (camionetas, camiones, semis, autoelevadores): sus vencimientos, el taller, el combustible y los costos.
+          Las personas que las manejan están en RRHH, y los trabajos a los que van, en Ventas.
         </p>
         <ul style={{ margin: 0 }}>
           <li><strong>Ver</strong> Flota: consulta todo, sin cambiar nada.</li>
-          <li><strong>Cargar</strong> en Flota: carga unidades, personas, órdenes, cargas de combustible y trabajos de taller.</li>
+          <li><strong>Cargar</strong> en Flota: carga unidades, vencimientos, cargas de combustible y trabajos de taller.</li>
           <li>Los <strong>importes</strong> (costos de taller, combustible y vencimientos) y la pantalla <em>Costos por unidad</em> los ve solo quien tiene el permiso <strong>Costos y márgenes</strong>.</li>
-          <li>Para <strong>generar el remito</strong> de una orden hace falta además poder cargar en <strong>Ventas</strong>.</li>
         </ul>
         <Tip>Los permisos se asignan en Configuración → Usuarios y permisos.</Tip>
       </ManualPart>
@@ -91,48 +89,16 @@ export function FleetHelpPage() {
         </Steps>
       </ManualPart>
 
-      <ManualPart id="circuito" title="3. El circuito de un trabajo, paso a paso">
-        <Steps>
-          <Step title="(Opcional) El pedido de venta.">
-            Si el trabajo se vendió, confirmá el pedido en Ventas → <Link to="/pedidos">Pedidos de venta</Link>. Va a aparecer en la Agenda como “pedido sin coordinar”.
-          </Step>
-          <Step title="Crear la orden de servicio.">
-            Desde <Link to="/flota/agenda">Agenda</Link> → “Pedidos de venta sin coordinar” → <em>Crear orden</em>; o desde{" "}
-            <Link to="/flota/ordenes">Órdenes de servicio</Link> → “+ Nueva orden”; o con el “+” de un día de la Agenda.
-            Elegí <strong>Cliente</strong> (buscalo en la base) o <strong>Desde un pedido de venta</strong>, y escribí qué hay que hacer y dónde.
-          </Step>
-          <Step title="Programar: inicio, fin, técnicos y unidades.">
-            Al poner inicio y fin aparecen las personas y unidades. Las que <strong>no se pueden asignar</strong> aparecen en rojo con el motivo
-            (vencida, vence antes de terminar el trabajo, sin documentación, en taller, ocupada en otra orden). Marcá a quién y qué mandás y guardá.
-            Si todavía no hay fecha, guardala sin fecha: queda “para coordinar”.
-          </Step>
-          <Step title="Seguirla en la Agenda.">
-            La semana muestra las órdenes, los vencimientos y el taller. Si después de programar algo vence o la unidad entra al taller,
-            la orden se marca en rojo y llega un aviso: cambiá la asignación o el horario.
-          </Step>
-          <Step title="El día del trabajo: “Iniciar”." />
-          <Step title="Cargar los repuestos y materiales.">
-            En la orden, sección <em>Repuestos y materiales</em>: buscá el producto por código o nombre, poné la cantidad y, si corresponde, el número de serie.
-            Lo que no tiene código va como “+ Material sin código”. Tocá “Guardar repuestos”.
-          </Step>
-          <Step title="“Terminar…”: contá qué se hizo y tocá “Terminar orden”." />
-          <Step title="“Generar remito…”.">
-            Elegí cuánto de cada línea del pedido entregás (por defecto, una unidad: un servicio por remito). El sistema muestra a dónde va cada repuesto:
-            <ul style={{ margin: "4px 0 0" }}>
-              <li><strong>va en el remito</strong>: está en el pedido; sale del stock con el remito;</li>
-              <li><strong>se descuenta como consumo</strong>: es un producto que no está en el pedido; sale del stock como “consumo en servicio”;</li>
-              <li><strong>solo queda anotado</strong>: material sin código; no mueve stock.</li>
-            </ul>
-            Tocá “Generar remito y descontar stock”. El remito queda en Ventas → <Link to="/remitos">Remitos oficiales</Link>, listo para imprimir y firmar.
-          </Step>
-          <Step title="El informe de servicio: “📄 Informe”.">
-            Imprimilo o descargalo en PDF: tiene el trabajo, los repuestos, el remito y lugar para la firma del técnico y del cliente.
-          </Step>
-          <Step title="Facturar.">
-            En <Link to="/remitos">Remitos oficiales</Link>, el remito queda “pendiente de facturar”: emití la factura vinculada desde ahí, como cualquier remito.
-          </Step>
-        </Steps>
-        <Tip warn>El stock se descuenta <strong>una sola vez</strong>, al generar el remito. Después los repuestos de la orden ya no se pueden cambiar.</Tip>
+      <ManualPart id="trabajos" title="3. Los trabajos de cada unidad">
+        <p style={{ margin: 0 }}>
+          Las <strong>órdenes de servicio</strong> y la <strong>agenda</strong> están en Ventas, porque cada trabajo sale de un pedido. Ahí se elige la unidad y quién va.
+          Flota pone el control: una unidad con algo vencido, en taller u ocupada <strong>no se puede asignar</strong>.
+        </p>
+        <ul style={{ margin: 0, display: "grid", gap: 6 }}>
+          <li>En la ficha de la unidad, <em>Próximos trabajos</em> muestra a qué órdenes está asignada, cuándo y quiénes van.</li>
+          <li>Con permiso de Flota podés consultar <Link to="/ventas/agenda">la agenda</Link> y <Link to="/ventas/ordenes-servicio">las órdenes</Link>. Para programar o cambiarlas hace falta el permiso de Ventas.</li>
+          <li>Si una unidad entra al taller o se le vence algo con un trabajo programado, la orden se marca en rojo y le llega un aviso a quien programa.</li>
+        </ul>
       </ManualPart>
 
       <ManualPart id="taller" title="4. Taller y plan de mantenimiento">
@@ -174,7 +140,7 @@ export function FleetHelpPage() {
       <ManualPart id="avisos" title="8. Avisos">
         <p style={{ margin: 0 }}>
           En <Link to="/mi-perfil/avisos">Mi perfil → Mis avisos</Link> cada persona elige qué avisos de Flota quiere ver (y recibir por correo):
-          vencimientos de unidades, services, y órdenes de servicio con problemas. También aparecen en la campanita del menú.
+          vencimientos de unidades y services. El de órdenes de servicio con problemas está en los de Ventas. También aparecen en la campanita del menú.
         </p>
       </ManualPart>
 
@@ -184,7 +150,7 @@ export function FleetHelpPage() {
             Se aceptan PDF, JPG o PNG de hasta 15 MB. “📎 Ver” lo abre; “Cambiar” lo reemplaza. Al renovar, el nuevo vencimiento lleva su propio archivo
             y el anterior queda en el historial.
           </Step>
-          <Step title="Estos archivos van al legajo para ingreso a planta, que se arma en RRHH → Ingresos a planta. Desde una orden de servicio, “🏭 Documentación para el cliente” la abre con las personas y unidades asignadas, lista para mandar por mail o bajar." />
+          <Step title="Estos archivos van al legajo para ingreso a planta, que se arma en RRHH → Ingresos a planta. Desde la orden de servicio (Ventas), “🏭 Documentación para el cliente” la abre con las personas y unidades asignadas, lista para mandar por mail o bajar." />
         </Steps>
       </ManualPart>
 
@@ -192,13 +158,8 @@ export function FleetHelpPage() {
         <Troubleshooting rows={[
           [<>“No se puede asignar: … <strong>vence el</strong> …” o “… vencida”</>, <>Renová el vencimiento de la unidad en su ficha, o la licencia en el legajo de la persona, o elegí otra. Una que vence antes del <strong>fin</strong> del trabajo también bloquea.</>],
           [<>“… sin VTV / RTO cargada” (o seguro, RUTA, habilitación, licencia, LINTI, carnet)</>, <>Cargá ese vencimiento en la ficha de la unidad o la licencia en el legajo de la persona, con su fecha de vencimiento (sin fecha no cuenta).</>],
-          [<>“… <strong>ocupada</strong> en OS-…”</>, <>Esa persona o unidad ya está en otra orden en ese horario: cambiá el horario o elegí otra.</>],
           [<>“… en taller” o “taller programado el …”</>, <>Terminá el trabajo de taller (si ya salió) o elegí otra unidad.</>],
           [<>“no está en RRHH → Choferes, técnicos y licencias” o la persona no aparece</>, <>Agregala en RRHH → Choferes, técnicos y licencias. Tiene que estar activa en RRHH.</>],
-          [<>“La orden tiene que tener un cliente de la base o un pedido de venta” (al generar el remito)</>, <>Editá la orden y elegí el cliente buscándolo en la base (no como texto suelto), o vinculala a un pedido.</>],
-          [<>“Para generar el remito necesitás permiso para cargar en Ventas”</>, <>Pedile al administrador ese permiso, o que genere el remito alguien que lo tenga.</>],
-          [<>“… quedan X por entregar”</>, <>Estás remitiendo más de lo que falta entregar del pedido: bajá la cantidad.</>],
-          [<>“Ya se generó el remito … los repuestos no se cambian”</>, <>El stock ya se descontó. Si hubo un error, registrá una devolución del remito en Ventas o corregí el stock con un ajuste en Inventario.</>],
           [<>“Los kilómetros no pueden bajar”</>, <>Si fue un error de carga, marcá “Corrección de un error” y explicá el motivo.</>],
           [<>No veo importes ni Costos por unidad</>, <>Te falta el permiso Costos y márgenes.</>]
         ]} />
@@ -206,7 +167,6 @@ export function FleetHelpPage() {
 
       <ManualPart id="estados" title="10. Qué significa cada estado">
         <ul style={{ margin: 0, display: "grid", gap: 6 }}>
-          <li><strong>Órdenes:</strong> <em>Sin fecha</em> (para coordinar) → <em>Programada</em> → <em>En curso</em> → <em>Terminada</em>; o <em>Cancelada</em> (libera a las personas y unidades).</li>
           <li><strong>Vencimientos y licencias:</strong> <em>Al día</em>, <em>Por vencer</em> (dentro de los días de aviso), <em>Vencido</em>, <em>Sin cargar</em> (obligatorio y falta).</li>
           <li><strong>Services del plan:</strong> <em>Al día</em>, <em>Próximo</em> (dentro del margen de aviso), <em>Vencido</em>.</li>
           <li><strong>Taller:</strong> <em>Programado</em>, <em>En taller ahora</em>, <em>Hecho</em>, <em>Cancelado</em>.</li>

@@ -74,7 +74,7 @@ export function HrPlantAccessOrderPage() {
         </div>
         <div className="toolbar">
           <Link to="/rrhh/ingresos-planta" className="btn btn-outline">← Ingresos</Link>
-          <Link to={`/flota/ordenes/${order.id}`} className="btn btn-outline">Orden de servicio</Link>
+          <Link to={`/ventas/ordenes-servicio/${order.id}`} className="btn btn-outline">Orden de servicio</Link>
           <Link to="/rrhh/ayuda#ingresos-planta" className="btn btn-outline">Ayuda</Link>
         </div>
       </div>
