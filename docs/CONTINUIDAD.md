@@ -36,6 +36,7 @@ Actualizado el 8 de octubre de 2026. Leer este documento primero. La versión an
 | Respaldos y prueba de restauración | [63](auditoria-2026-10-01/63-respaldos.md) |
 | Flota y órdenes de servicio: plan y avance | [64](auditoria-2026-10-01/64-flota-plan.md) |
 | Permisos personalizados y avisos personales: plan (prioridad actual) | [65](auditoria-2026-10-01/65-permisos-y-avisos-plan.md) |
+| Empleados y usuarios vinculados; facturas de proveedores leídas desde la casilla de administración: plan | [70](auditoria-2026-10-01/70-empleados-usuarios-y-facturas.md) |
 
 ## Próximos pasos (en orden)
 
