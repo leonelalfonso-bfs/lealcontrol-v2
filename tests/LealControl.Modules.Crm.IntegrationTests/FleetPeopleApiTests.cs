@@ -1,3 +1,5 @@
+using Microsoft.Extensions.DependencyInjection;
+using LealControl.BuildingBlocks.Persistence;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -108,6 +110,15 @@ public sealed class FleetPeopleApiTests : IAsyncLifetime
             await using var cmd = new NpgsqlCommand(sql, db);
             await cmd.ExecuteNonQueryAsync();
         }
+        // Lo mismo que hace el arranque sobre una base que ya existe.
+        async Task StartUpAsync()
+        {
+            SchemaInitializationGate.ForgetDatabase(db.Database);
+            using var scope = _factory.Services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<HumanResourcesDbContext>().EnsureHumanResourcesTablesAsync();
+        }
+        // El legajo como estaba antes de esta versión.
+        await Run("""ALTER TABLE hr."EmployeeDocuments" DROP COLUMN "Detail", DROP COLUMN "Number", DROP COLUMN "Issuer", DROP COLUMN "WarnDays";""");
         // La tabla como quedó en una empresa que ya usaba Flota: vigente con escaneo, su renovación anterior, una carga corregida y otra credencial.
         await Run("""
             CREATE TABLE fleet."PersonCredentials" ("Id" uuid PRIMARY KEY, "TenantId" uuid NOT NULL, "EmployeeId" uuid NOT NULL, "Type" integer NOT NULL,
@@ -123,7 +134,7 @@ public sealed class FleetPeopleApiTests : IAsyncLifetime
                 (gen_random_uuid(), '{CrmWebApplicationFactory.DemoTenantId}', '{juan}', 0, 'B1', '', NULL, '0001-01-01 00:00Z', '2072-01-10 12:00Z', 30, false, now(), NULL, NULL, NULL),
                 (gen_random_uuid(), '{CrmWebApplicationFactory.DemoTenantId}', '{juan}', 4, 'Altura', '', NULL, '0001-01-01 00:00Z', '2028-01-10 12:00Z', 30, true, now(), NULL, NULL, NULL);
             """);
-        await Run(HumanResourcesDbContext.MoveFleetCredentialsSql);
+        await StartUpAsync();
 
         var documents = $"/api/v1/hr/employees/{juan}/documents";
         var docs = (await Json(await client.GetAsync(documents))).EnumerateArray().ToList();
@@ -139,7 +150,7 @@ public sealed class FleetPeopleApiTests : IAsyncLifetime
         // Correrla de nuevo no duplica ni revive uno borrado en el legajo; la tabla vieja queda entera.
         var other = docs.Single(d => d.GetProperty("documentType").GetString() == "Otro").GetProperty("id").GetGuid();
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/v1/hr/documents/{other}")).StatusCode);
-        await Run(HumanResourcesDbContext.MoveFleetCredentialsSql);
+        await StartUpAsync();
         Assert.Equal(2, (await Json(await client.GetAsync(documents))).GetArrayLength());
         await using var count = new NpgsqlCommand("""SELECT count(*) FROM fleet."PersonCredentials" WHERE "MovedToHrAtUtc" IS NOT NULL""", db);
         Assert.Equal(4L, await count.ExecuteScalarAsync());

@@ -506,7 +506,7 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
         SchemaInitializationGate.RunOnceAsync(this, "hr", EnsureHumanResourcesTablesCoreAsync);
 
     /// <summary>Copia única de las credenciales de Flota al legajo. Se puede correr las veces que sea.</summary>
-    public const string MoveFleetCredentialsSql = """
+    private const string MoveFleetCredentialsSql = """
         -- Licencias, LINTI, carnets y aptos estaban en Flota: se copian al legajo una sola vez (MovedToHrAtUtc evita que
         -- vuelva uno borrado después). La tabla vieja no se toca: queda de respaldo y ya nadie la lee.
         DO $$
@@ -657,7 +657,6 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
         ";
 
         await Database.ExecuteSqlRawAsync(sql, ct);
-        await Database.ExecuteSqlRawAsync(MoveFleetCredentialsSql, ct);
         await Database.ExecuteSqlRawAsync(@"
             CREATE TABLE IF NOT EXISTS hr.""CompanyDocuments"" (
                 ""Id"" uuid PRIMARY KEY, ""TenantId"" uuid NOT NULL, ""Category"" character varying(30) NOT NULL, ""Title"" character varying(160) NOT NULL,
@@ -957,6 +956,8 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
             CREATE UNIQUE INDEX IF NOT EXISTS ""IX_PayrollConceptMappings_Code"" ON hr.""PayrollConceptMappings"" (""TenantId"", ""Code"");
         ", ct);
         await Payroll.PayrollLegalSeed.EnsureAsync(this, ct);
+        // Al final: necesita las columnas que se agregan arriba.
+        await Database.ExecuteSqlRawAsync(MoveFleetCredentialsSql, ct);
     }
 }
 
