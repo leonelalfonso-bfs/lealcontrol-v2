@@ -14,6 +14,8 @@ export type EmailContext = {
   entityType: string;
   entityId: string;
   conversationId?: string;
+  /** Al responder: la casilla que recibió el mail, para seguir en la misma conversación. */
+  mailAccountId?: string | null;
   to?: string;
   subject: string;
   body: string;
@@ -74,7 +76,8 @@ export function EmailComposer({ context, onClose, onSent }: { context: EmailCont
     api.listMailAccounts().then((items) => {
       const active = items.filter((x) => x.isActive);
       setAccounts(active);
-      setAccountId(active.find((x) => x.isDefaultSender)?.id ?? active[0]?.id ?? "");
+      setAccountId((active.find((x) => x.id === context.mailAccountId) ?? active.find((x) => x.isDefaultSender)
+        ?? active.find((x) => x.use === "Commercial") ?? active[0])?.id ?? "");
     }).catch((e: Error) => setError(e.message));
   }, []);
 
@@ -200,7 +203,7 @@ export function EmailComposer({ context, onClose, onSent }: { context: EmailCont
         )}
         <div className="row" style={{ justifyContent: "space-between", alignItems: "center", gap: 8 }}>
           <span className="t-small t-strong">Mensaje</span>
-          {context.conversationId && (
+          {circuit && (
             <button type="button" className="btn btn-outline compact" disabled={drafting || busy} onClick={() => void suggestReply()}>
               {drafting ? "Armando borrador…" : "✨ Sugerir respuesta (IA)"}
             </button>

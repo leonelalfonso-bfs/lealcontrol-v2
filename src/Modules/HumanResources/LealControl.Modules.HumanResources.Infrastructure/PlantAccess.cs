@@ -284,7 +284,7 @@ public static class PlantAccess
             var to = Emails(rule.ContactEmails);
             if (to.Length == 0) return Bad("El cliente no tiene contacto de ingresos.");
             if (Clean(req.Subject) is not { Length: <= 300 } subject || Clean(req.Body) is not { Length: <= 20000 } body) return Bad("Completá el asunto y el mensaje.");
-            if (await SenderAsync(db, mail, tenantId, ct) is not { } sender) return Bad("Falta configurar la casilla rrhh@ en Comunicaciones → Configuración de correo.");
+            if (await SenderAsync(db, mail, tenantId, ct) is not { } sender) return Bad("Falta configurar la casilla rrhh@ en Configuración → Comunicaciones.");
 
             var chosen = p.Entries.Where(e => (req.Items ?? []).Any(i => i.Source == e.Item.Source && i.Id == e.Item.Id)).ToList();
             if (chosen.Count != (req.Items ?? []).Distinct().Count()) return Bad("Alguno de los documentos ya no corresponde a esta orden: actualizá la página.");

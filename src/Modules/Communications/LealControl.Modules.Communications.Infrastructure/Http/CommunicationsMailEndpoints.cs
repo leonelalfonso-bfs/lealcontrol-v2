@@ -27,11 +27,14 @@ internal static class CommunicationsMailEndpoints
 {
     public static RouteGroupBuilder MapCommunicationsMailEndpoints(this RouteGroupBuilder group)
     {
-        group.MapGet("/accounts", async (CommunicationsDbContext db, ITenantContext tenant, IConfiguration configuration, CancellationToken ct) => {
+        // Para escribir: las casillas que el usuario ve. Para configurar (all=true): todas, si administra la empresa.
+        group.MapGet("/accounts", async (bool? all, CommunicationsDbContext db, ITenantContext tenant, IMailboxAccess access, IConfiguration configuration, CancellationToken ct) => {
+            var permissions = await access.ForCurrentUserAsync(ct);
+            var uses = all == true && permissions.CanManage ? Enum.GetValues<MailUse>() : [.. permissions.Readable];
             var globalAutoSyncEnabled = configuration.GetValue<bool>("Communications:BackgroundSyncEnabled");
-            return Results.Ok(await db.MailAccounts.AsNoTracking().Where(x => x.TenantId == tenant.TenantId.Value)
+            return Results.Ok(await db.MailAccounts.AsNoTracking().Where(x => x.TenantId == tenant.TenantId.Value && uses.Contains(x.Use))
                 .OrderBy(x => x.DisplayName).Select(x => new {
-                    x.Id, x.DisplayName, x.EmailAddress,
+                    x.Id, x.DisplayName, x.EmailAddress, Use = x.Use.ToString(),
                     Provider = x.Provider.ToString(), AuthMode = x.AuthMode.ToString(),
                     x.ImapHost, x.ImapPort, x.ImapUseSsl, x.SmtpHost, x.SmtpPort, x.SmtpUseSsl, x.Username,
                     x.IsActive, x.AutoSyncEnabled, GlobalAutoSyncEnabled = globalAutoSyncEnabled,
@@ -95,7 +98,7 @@ internal static class CommunicationsMailEndpoints
             {
                 return Results.BadRequest(new { detail = ex.Message });
             }
-        });
+        }).AddEndpointFilter<ManageMailboxesFilter>();
 
         group.MapGet("/accounts/oauth/callback", async (
             string? code, string? state, string? error, string? error_description,
@@ -157,7 +160,7 @@ internal static class CommunicationsMailEndpoints
             account.DisconnectOAuth(DateTime.UtcNow);
             await db.SaveChangesAsync(ct);
             return Results.Ok(new { id = account.Id, oauthConnected = false });
-        });
+        }).AddEndpointFilter<ManageMailboxesFilter>();
 
         group.MapPost("/accounts", async (SaveMailAccountRequest request, CommunicationsDbContext db, ITenantContext tenant, MailSecretProtector protector, CancellationToken ct) => {
             var normalizedEmail = request.Settings.EmailAddress.Trim().ToLowerInvariant();
@@ -175,13 +178,22 @@ internal static class CommunicationsMailEndpoints
                 account = MailAccount.Create(tenant.TenantId.Value, request.Settings, protectedSecret ?? string.Empty, DateTime.UtcNow);
                 db.Add(account);
             }
-            else account.Update(request.Settings, protectedSecret, DateTime.UtcNow);
+            else
+            {
+                var previousUse = account.Use;
+                account.Update(request.Settings, protectedSecret, DateTime.UtcNow);
+                // Pasa a ser reservada: sus conversaciones van con ella, aunque también tuvieran mails de otra casilla.
+                if (account.Use != previousUse && account.Use != MailUse.Commercial)
+                    foreach (var conversation in await db.Conversations.IgnoreQueryFilters().Where(c => c.TenantId == account.TenantId && c.MailAccountId != account.Id
+                        && db.EmailMessages.Any(m => m.ConversationId == c.Id && m.MailAccountId == account.Id && m.ChannelType == CommunicationChannelHelper.Email)).ToListAsync(ct))
+                        conversation.SetMailAccount(account.Id);
+            }
             try { await db.SaveChangesAsync(ct); return Results.Ok(new { account.Id }); }
             catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: "23505" })
             {
                 return Results.Conflict(new { detail = "Ya existe una cuenta con ese email. Usá Editar para actualizar sus credenciales." });
             }
-        });
+        }).AddEndpointFilter<ManageMailboxesFilter>();
 
         group.MapPut("/accounts/{id:guid}/auto-sync", async (Guid id, SetMailAutoSyncRequest request, CommunicationsDbContext db, ITenantContext tenant, IConfiguration configuration, CancellationToken ct) => {
             if (configuration.GetValue<bool>("Communications:BackgroundSyncEnabled"))
@@ -193,7 +205,7 @@ internal static class CommunicationsMailEndpoints
             account.SetAutoSyncEnabled(request.Enabled, DateTime.UtcNow);
             await db.SaveChangesAsync(ct);
             return Results.Ok(new { account.Id, account.AutoSyncEnabled });
-        });
+        }).AddEndpointFilter<ManageMailboxesFilter>();
 
         group.MapPost("/accounts/{id:guid}/test", async (Guid id, CommunicationsDbContext db, ITenantContext tenant, MailTransportService transport, MailOAuthService oauth, CancellationToken ct) => {
             var account = await db.MailAccounts.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenant.TenantId.Value, ct);
@@ -208,11 +220,11 @@ internal static class CommunicationsMailEndpoints
                 return Results.Ok(new { connected = true });
             }
             catch (Exception ex) { var detail = CommunicationsEndpointHelpers.FriendlyMailError(account, ex); account.RecordError(detail, DateTime.UtcNow); await db.SaveChangesAsync(ct); return Results.BadRequest(new { detail }); }
-        });
+        }).AddEndpointFilter<ManageMailboxesFilter>();
 
         group.MapPost("/accounts/{id:guid}/send", async (Guid id, SendEmailRequest request, CommunicationsDbContext db, ITenantContext tenant, MailTransportService transport, MailOAuthService oauth, ConversationService conversationService, CancellationToken ct) => {
             var account = await db.MailAccounts.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenant.TenantId.Value && x.IsActive, ct);
-            if (account is null) return Results.NotFound();
+            if (account is null || db.HiddenMailAccountIds.Contains(account.Id)) return Results.NotFound();
             MimeMessage mime;
             try
             {
@@ -223,7 +235,7 @@ internal static class CommunicationsMailEndpoints
             catch (Exception ex) { return Results.BadRequest(new { detail = CommunicationsEndpointHelpers.FriendlyMailError(account, ex) }); }
             var cleanPreview = !string.IsNullOrWhiteSpace(request.TextBody) ? request.TextBody.Trim() : CommunicationsEndpointHelpers.StripHtml(request.HtmlBody ?? "");
             if (cleanPreview.Length > 500) cleanPreview = cleanPreview[..500];
-            var stored = EmailMessage.Create(tenant.TenantId.Value, account.Id, mime.MessageId ?? $"sent-{Guid.NewGuid():N}", mime.InReplyTo, MailTransportService.ThreadKey(mime), EmailDirection.Outgoing, mime.Subject ?? request.Subject, account.EmailAddress, string.Join(",", request.To), cleanPreview, DateTime.UtcNow, request.RelatedEntityType, request.RelatedEntityId, request.HtmlBody, CommunicationChannelHelper.Email);
+            var stored = EmailMessage.Create(tenant.TenantId.Value, account.Id, mime.MessageId ?? $"sent-{Guid.NewGuid():N}", mime.InReplyTo, MailUses.ThreadKey(account.Use, MailTransportService.ThreadKey(mime)), EmailDirection.Outgoing, mime.Subject ?? request.Subject, account.EmailAddress, string.Join(",", request.To), cleanPreview, DateTime.UtcNow, request.RelatedEntityType, request.RelatedEntityId, request.HtmlBody, CommunicationChannelHelper.Email);
             await CommunicationsEndpointHelpers.AttachMessageToConversationAsync(db, conversationService, stored, ct: ct);
             db.Add(stored);
             foreach (var attachment in request.Attachments ?? Array.Empty<OutgoingEmailAttachment>())
@@ -263,7 +275,7 @@ internal static class CommunicationsMailEndpoints
 
         group.MapPost("/accounts/{id:guid}/sync", async (Guid id, CommunicationsDbContext db, ITenantContext tenant, MailSyncService mailSync, MailOAuthService oauth, ConversationService conversationService, CancellationToken ct) => {
             var account = await db.MailAccounts.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenant.TenantId.Value && x.IsActive, ct);
-            if (account is null) return Results.NotFound();
+            if (account is null || db.HiddenMailAccountIds.Contains(account.Id)) return Results.NotFound();
             try
             {
                 await oauth.EnsureFreshAccessTokenAsync(account, ct);
@@ -291,7 +303,7 @@ internal static class CommunicationsMailEndpoints
 
         group.MapGet("/messages/{messageId:guid}/attachments/{attachmentId:guid}/download", async (Guid messageId, Guid attachmentId, CommunicationsDbContext db, ITenantContext tenant, CancellationToken ct) => {
             var att = await db.EmailAttachments.AsNoTracking().FirstOrDefaultAsync(x => x.Id == attachmentId && x.EmailMessageId == messageId && x.TenantId == tenant.TenantId.Value, ct);
-            if (att is null) return Results.NotFound();
+            if (att is null || !await db.EmailMessages.AnyAsync(x => x.Id == messageId, ct)) return Results.NotFound();
             return Results.File(att.Data, att.ContentType, att.FileName);
         });
 
@@ -301,7 +313,7 @@ internal static class CommunicationsMailEndpoints
             db.Remove(message); await db.SaveChangesAsync(ct); return Results.NoContent();
         });
 
-        group.MapGet("/conversations", async (string? channel, string? folder, string? search, Guid? customerId, Guid? assignedTo, string? status, Guid? opportunityId, HttpContext http, CommunicationsDbContext db, ITenantContext tenant, ConversationService conversationService, CancellationToken ct) => {
+        group.MapGet("/conversations", async (string? channel, string? folder, string? search, Guid? customerId, Guid? assignedTo, string? status, Guid? opportunityId, Guid? mailAccountId, HttpContext http, CommunicationsDbContext db, ITenantContext tenant, ConversationService conversationService, CancellationToken ct) => {
             var tenantId = tenant.TenantId.Value;
             if (tenantId == Guid.Empty) return Results.Unauthorized();
 
@@ -316,6 +328,7 @@ internal static class CommunicationsMailEndpoints
 
             // Sin atender: horas hábiles configuradas sin respuesta nuestra (ConversationAttention).
             var slaCutoff = await ConversationAttention.CutoffForTenantAsync(db, tenantId, ct);
+            var withoutDeadline = await ConversationAttention.MailboxesWithoutDeadlineAsync(db, tenantId, ct);
             var query = db.Conversations.AsNoTracking().Where(x => x.TenantId == tenantId);
             if (!string.IsNullOrWhiteSpace(channel) && !channel.Equals("all", StringComparison.OrdinalIgnoreCase))
             {
@@ -323,6 +336,7 @@ internal static class CommunicationsMailEndpoints
             }
 
             if (customerId.HasValue) query = query.Where(x => x.RelatedCustomerId == customerId);
+            if (mailAccountId.HasValue) query = query.Where(x => x.MailAccountId == mailAccountId);
             if (opportunityId.HasValue) query = query.Where(x => x.RelatedOpportunityId == opportunityId);
             // Las descartadas no se listan salvo que se pidan explícitamente.
             if (!string.Equals(status, Conversation.DiscardedStatus, StringComparison.OrdinalIgnoreCase))
@@ -358,7 +372,7 @@ internal static class CommunicationsMailEndpoints
             else if (string.Equals(folder, "Unlinked", StringComparison.OrdinalIgnoreCase))
                 query = query.Where(c => c.RelatedCustomerId == null && c.RelatedLeadId == null);
             else if (string.Equals(folder, "NeedsResponse", StringComparison.OrdinalIgnoreCase))
-                query = ConversationAttention.Unattended(query, slaCutoff);
+                query = ConversationAttention.Unattended(query, slaCutoff, withoutDeadline);
 
             var conversations = await query
                 .OrderByDescending(x => x.LastMessageAtUtc)
@@ -397,6 +411,7 @@ internal static class CommunicationsMailEndpoints
                 {
                     x.Id,
                     x.ChannelType,
+                    x.MailAccountId,
                     x.ThreadKey,
                     x.ParticipantId,
                     x.ParticipantName,
@@ -419,7 +434,7 @@ internal static class CommunicationsMailEndpoints
                     x.AiUrgency,
                     x.AiSummary,
                     Tags = tagsById.TryGetValue(x.Id, out var conversationTags) ? conversationTags : Array.Empty<string>(),
-                    NeedsResponse = x.LastIncomingAtUtc != null && x.LastIncomingAtUtc <= slaCutoff && (x.LastOutgoingAtUtc == null || x.LastOutgoingAtUtc < x.LastIncomingAtUtc) && x.Status != "resolved" && x.Status != "archived",
+                    NeedsResponse = (x.MailAccountId == null || !withoutDeadline.Contains(x.MailAccountId.Value)) && x.LastIncomingAtUtc != null && x.LastIncomingAtUtc <= slaCutoff && (x.LastOutgoingAtUtc == null || x.LastOutgoingAtUtc < x.LastIncomingAtUtc) && x.Status != "resolved" && x.Status != "archived",
                     HasIncoming = flags?.HasIncoming ?? false,
                     HasOutgoing = flags?.HasOutgoing ?? false
                 };
@@ -498,6 +513,7 @@ internal static class CommunicationsMailEndpoints
         group.MapDelete("/conversations/{id:guid}/tags/{tagId:guid}", async (Guid id, Guid tagId, CommunicationsDbContext db, ITenantContext tenant, CancellationToken ct) => {
             var tenantId = tenant.TenantId.Value;
             if (tenantId == Guid.Empty) return Results.Unauthorized();
+            if (!await db.Conversations.AnyAsync(x => x.Id == id && x.TenantId == tenantId, ct)) return Results.NotFound();
             var tag = await db.ConversationTags.FirstOrDefaultAsync(x =>
                 x.Id == tagId && x.ConversationId == id && x.TenantId == tenantId, ct);
             if (tag is null) return Results.NotFound();
@@ -629,12 +645,13 @@ internal static class CommunicationsMailEndpoints
 
             // Sin atender: horas hábiles configuradas sin respuesta nuestra (ConversationAttention).
             var slaCutoff = await ConversationAttention.CutoffForTenantAsync(db, tenantId, ct);
+            var withoutDeadline = await ConversationAttention.MailboxesWithoutDeadlineAsync(db, tenantId, ct);
             var unreadTotal = await db.Conversations.Where(x => x.TenantId == tenantId && x.Status != Conversation.DiscardedStatus).SumAsync(x => x.UnreadCount, ct);
-            var needsResponseCount = await ConversationAttention.Unattended(db.Conversations.Where(x => x.TenantId == tenantId), slaCutoff).CountAsync(ct);
+            var needsResponseCount = await ConversationAttention.Unattended(db.Conversations.Where(x => x.TenantId == tenantId), slaCutoff, withoutDeadline).CountAsync(ct);
 
             var recent = await db.Conversations.AsNoTracking()
                 .Where(x => x.TenantId == tenantId && x.Status != Conversation.DiscardedStatus && (x.UnreadCount > 0 ||
-                    (x.LastIncomingAtUtc != null && x.LastIncomingAtUtc <= slaCutoff && (x.LastOutgoingAtUtc == null || x.LastOutgoingAtUtc < x.LastIncomingAtUtc) && x.Status != "resolved" && x.Status != "archived")))
+                    ((x.MailAccountId == null || !withoutDeadline.Contains(x.MailAccountId.Value)) && x.LastIncomingAtUtc != null && x.LastIncomingAtUtc <= slaCutoff && (x.LastOutgoingAtUtc == null || x.LastOutgoingAtUtc < x.LastIncomingAtUtc) && x.Status != "resolved" && x.Status != "archived")))
                 .OrderByDescending(x => x.LastMessageAtUtc)
                 .Take(8)
                 .Select(x => new {
@@ -645,7 +662,7 @@ internal static class CommunicationsMailEndpoints
                     x.LastMessagePreview,
                     x.UnreadCount,
                     x.LastMessageAtUtc,
-                    NeedsResponse = x.LastIncomingAtUtc != null && x.LastIncomingAtUtc <= slaCutoff && (x.LastOutgoingAtUtc == null || x.LastOutgoingAtUtc < x.LastIncomingAtUtc) && x.Status != "resolved" && x.Status != "archived"
+                    NeedsResponse = (x.MailAccountId == null || !withoutDeadline.Contains(x.MailAccountId.Value)) && x.LastIncomingAtUtc != null && x.LastIncomingAtUtc <= slaCutoff && (x.LastOutgoingAtUtc == null || x.LastOutgoingAtUtc < x.LastIncomingAtUtc) && x.Status != "resolved" && x.Status != "archived"
                 })
                 .ToListAsync(ct);
 

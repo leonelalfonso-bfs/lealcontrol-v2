@@ -42,9 +42,11 @@ public sealed class MailThreadingTests
         await using var db = new CommunicationsDbContext(options);
         await db.EnsureTablesCreatedAsync();
 
+        var ventas = Guid.NewGuid();
+        Guid[] comerciales = [ventas];
         // Un hilo ya cargado: la consulta original (raíz) y nuestra respuesta, que cita la raíz.
         EmailMessage Stored(string id, string key, string subject, string from, string to, DateTime at) =>
-            EmailMessage.Create(tenantId, Guid.NewGuid(), id, null, key, EmailDirection.Incoming, subject, from, to, "", at, null, null, null, CommunicationChannelHelper.Email);
+            EmailMessage.Create(tenantId, ventas, id, null, key, EmailDirection.Incoming, subject, from, to, "", at, null, null, null, CommunicationChannelHelper.Email);
         db.EmailMessages.Add(Stored("raiz@cliente", "HILO-1", "Cotización balanza", "compras@cliente.com", "ventas@empresa.com", Now.AddDays(-3)));
         db.EmailMessages.Add(Stored("resp@empresa", "HILO-1", "RE: Cotización balanza", "ventas@empresa.com", "compras@cliente.com", Now.AddDays(-2)));
         await db.SaveChangesAsync();
@@ -59,12 +61,15 @@ public sealed class MailThreadingTests
         }
 
         // Cita solo nuestra respuesta (sin la cadena completa): igual va al hilo.
-        Assert.Equal("HILO-1", await MailThreading.ResolveThreadKeyAsync(db, tenantId, Mail("RE: RE: Cotización balanza", "resp@empresa"), "compras@cliente.com", Now, default));
+        Assert.Equal("HILO-1", await MailThreading.ResolveThreadKeyAsync(db, tenantId, MailUse.Commercial, comerciales, Mail("RE: RE: Cotización balanza", "resp@empresa"), "compras@cliente.com", Now, default));
         // No cita nada pero es una respuesta al mismo asunto, del mismo contacto.
-        Assert.Equal("HILO-1", await MailThreading.ResolveThreadKeyAsync(db, tenantId, Mail("RV: Cotización  balanza"), "compras@cliente.com", Now, default));
+        Assert.Equal("HILO-1", await MailThreading.ResolveThreadKeyAsync(db, tenantId, MailUse.Commercial, comerciales, Mail("RV: Cotización  balanza"), "compras@cliente.com", Now, default));
         // Mismo asunto sin "RE:", de otro contacto, o de otra empresa del sistema: conversación nueva.
-        Assert.NotEqual("HILO-1", await MailThreading.ResolveThreadKeyAsync(db, tenantId, Mail("Cotización balanza"), "compras@cliente.com", Now, default));
-        Assert.NotEqual("HILO-1", await MailThreading.ResolveThreadKeyAsync(db, tenantId, Mail("RE: Cotización balanza"), "otro@cliente.com", Now, default));
-        Assert.NotEqual("HILO-1", await MailThreading.ResolveThreadKeyAsync(db, Guid.NewGuid(), Mail("RE: Cotización balanza", "resp@empresa"), "compras@cliente.com", Now, default));
+        Assert.NotEqual("HILO-1", await MailThreading.ResolveThreadKeyAsync(db, tenantId, MailUse.Commercial, comerciales, Mail("Cotización balanza"), "compras@cliente.com", Now, default));
+        Assert.NotEqual("HILO-1", await MailThreading.ResolveThreadKeyAsync(db, tenantId, MailUse.Commercial, comerciales, Mail("RE: Cotización balanza"), "otro@cliente.com", Now, default));
+        Assert.NotEqual("HILO-1", await MailThreading.ResolveThreadKeyAsync(db, Guid.NewGuid(), MailUse.Commercial, comerciales, Mail("RE: Cotización balanza", "resp@empresa"), "compras@cliente.com", Now, default));
+        // El mismo mail recibido en rrhh@: conversación aparte, aunque cite un mail de ventas@.
+        var inHr = await MailThreading.ResolveThreadKeyAsync(db, tenantId, MailUse.HumanResources, [Guid.NewGuid()], Mail("RE: Cotización balanza", "resp@empresa"), "compras@cliente.com", Now, default);
+        Assert.StartsWith("HumanResources:", inHr);
     }
 }

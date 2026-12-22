@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
-import type { MailAccount, MailOAuthProvider } from "../api/types";
+import type { MailAccount, MailUse, MailOAuthProvider } from "../api/types";
 import { AiSettingsCard } from "../components/communications/AiSettingsCard";
 import { buildSignatureHtml, readLogoAsDataUrl } from "../components/communications/emailSignature";
 
@@ -13,7 +13,19 @@ const presets: Record<Provider, { imapHost: string; imapPort: number; smtpHost: 
   Custom: { imapHost: "", imapPort: 993, smtpHost: "", smtpPort: 587, authMode: "Password" }
 };
 
+const USES: { value: MailUse; label: string; hint: string; address: string[] }[] = [
+  { value: "Commercial", label: "Comercial", hint: "La ven todos los que usan Comunicaciones. Es la única que lee la IA.", address: [] },
+  { value: "Service", label: "Servicios", hint: "La ven todos los que usan Comunicaciones. La IA no la lee.", address: ["servicios", "servicio"] },
+  { value: "Administration", label: "Administración", hint: "La ven quienes tienen Finanzas o Compras. La IA no la lee.", address: ["admin", "administracion"] },
+  { value: "Metrology", label: "Metrología", hint: "La ven quienes tienen Metrología o Calidad. La IA no la lee.", address: ["metrologia"] },
+  { value: "HumanResources", label: "RRHH", hint: "La ven solo quienes tienen RRHH. La IA no la lee.", address: ["rrhh"] },
+  { value: "Management", label: "Gerencia", hint: "La ven solo quienes administran la empresa. La IA no la lee.", address: ["gerencia"] }
+];
+const useFor = (email: string): MailUse =>
+  USES.find((u) => u.address.includes(email.trim().toLowerCase().split("@")[0]))?.value ?? "Commercial";
+
 const empty = {
+  use: "" as MailUse | "",
   id: "", displayName: "", emailAddress: "", provider: "Custom" as Provider, authMode: "Password",
   imapHost: "", imapPort: 993, imapUseSsl: true, smtpHost: "", smtpPort: 587, smtpUseSsl: true,
   username: "", secret: "", signature: "", signatureLogoUrl: "", isActive: true, isDefaultSender: false,
@@ -52,7 +64,7 @@ export function MailSettingsPage({ embedded = false }: { embedded?: boolean }) {
 
   const load = async () => {
     const [list, providers] = await Promise.all([
-      api.listMailAccounts(),
+      api.listMailAccounts(true),
       api.listMailOAuthProviders().catch(() => [] as MailOAuthProvider[])
     ]);
     setAccounts(list);
@@ -104,7 +116,8 @@ export function MailSettingsPage({ embedded = false }: { embedded?: boolean }) {
           signature: form.signature || null,
           signatureLogoUrl: form.signatureLogoUrl || null,
           incomingFolders: form.incomingFolders || "INBOX",
-          sentFolder: form.sentFolder || null
+          sentFolder: form.sentFolder || null,
+          use: form.use || useFor(form.emailAddress)
         },
         secret: form.secret || null
       });
@@ -159,7 +172,7 @@ export function MailSettingsPage({ embedded = false }: { embedded?: boolean }) {
   const edit = (account: MailAccount) => {
     setError(null); setMessage(null);
     setForm({
-      id: account.id, displayName: account.displayName, emailAddress: account.emailAddress,
+      id: account.id, use: account.use, displayName: account.displayName, emailAddress: account.emailAddress,
       provider: account.provider as Provider,
       authMode: account.provider === "Gmail" && account.authMode !== "OAuth2" ? "AppPassword" : account.authMode,
       imapHost: account.imapHost, imapPort: account.imapPort, imapUseSsl: account.imapUseSsl,
@@ -193,6 +206,7 @@ export function MailSettingsPage({ embedded = false }: { embedded?: boolean }) {
               <div className="mail-account-main">
                 <strong>{account.displayName}</strong>
                 <span>{account.emailAddress}</span>
+                <span className="badge info" style={{ justifySelf: "start" }}>{USES.find((u) => u.value === account.use)?.label}</span>
                 <span className={`mail-health mail-health-${health.tone}`}>{health.label}</span>
                 <small>{account.provider} · {account.authMode}{account.oauthConnected ? " · OAuth conectado" : ""}{account.lastSyncAtUtc ? ` · Última sincronización: ${new Date(account.lastSyncAtUtc).toLocaleString("es-AR")}` : ""}</small>
                 <small>{account.globalAutoSyncEnabled ? "Recepción automática controlada por el servidor" : account.autoSyncEnabled ? "Recepción automática activada" : "Recepción automática pausada"}</small>
@@ -223,6 +237,12 @@ export function MailSettingsPage({ embedded = false }: { embedded?: boolean }) {
         {form.provider === "Gmail" && <div className="oauth-notice"><strong>Gmail</strong><span>Podés usar una contraseña de aplicación, o guardar la casilla y conectar con Google OAuth si el servidor tiene ClientId configurado{providerConfigured("Google") ? " (disponible)." : " (aún no configurado)."}</span></div>}
         {form.provider === "Microsoft" && <div className="oauth-notice"><strong>Microsoft requiere conexión OAuth</strong><span>{providerConfigured("Microsoft") ? "Guardá la casilla y usá «Conectar con Microsoft»." : "Definí ClientId y ClientSecret de Microsoft en el servidor para habilitar el botón Conectar."}</span></div>}
         <div className="grid-2"><label>Nombre visible *<input required value={form.displayName} onChange={(e) => setForm({...form,displayName:e.target.value})} placeholder="Equipo Comercial" /></label><label>Email *<input required type="email" value={form.emailAddress} onChange={(e) => setForm({...form,emailAddress:e.target.value,username:e.target.value})} /></label></div>
+        <label>Uso de la casilla
+          <select value={form.use || useFor(form.emailAddress)} onChange={(e) => setForm({ ...form, use: e.target.value as MailUse })}>
+            {USES.map((u) => <option key={u.value} value={u.value}>{u.label}</option>)}
+          </select>
+          <small className="muted">{USES.find((u) => u.value === (form.use || useFor(form.emailAddress)))?.hint}</small>
+        </label>
         <label>Usuario<input value={form.username} onChange={(e) => setForm({...form,username:e.target.value})} placeholder="Normalmente el email completo" /></label>
         {form.provider === "Gmail" && (
           <label className="check-label">

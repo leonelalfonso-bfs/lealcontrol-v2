@@ -32,7 +32,10 @@ public sealed class UnattendedMailNotices : INoticeProvider
         var cutoff = ConversationAttention.Cutoff(now, hours);
         // El doble del plazo: en rojo.
         var lateCutoff = ConversationAttention.Cutoff(now, hours * 2);
-        var rows = await ConversationAttention.Unattended(db.Conversations.AsNoTracking().Where(c => c.TenantId == context.TenantId), cutoff)
+        var rows = await ConversationAttention.Unattended(
+                // Sin usuario es el supervisor con IA, que solo puede leer lo comercial.
+                context.AllowedModules is null ? ConversationAttention.Commercial(db, context.TenantId).AsNoTracking() : db.Conversations.AsNoTracking().Where(c => c.TenantId == context.TenantId),
+                cutoff, await ConversationAttention.MailboxesWithoutDeadlineAsync(db, context.TenantId, cancellationToken))
             .OrderBy(c => c.LastIncomingAtUtc)
             .Select(c => new { c.Id, c.ParticipantName, c.LastMessagePreview, c.LastIncomingAtUtc })
             .Take(50)

@@ -10,6 +10,7 @@ using LealControl.BuildingBlocks.Tenancy;
 using LealControl.BuildingBlocks.Time;
 using LealControl.Modules.Communications.Infrastructure.Domain;
 using LealControl.Modules.Communications.Infrastructure.Persistence;
+using LealControl.Modules.Communications.Infrastructure.Services;
 using LealControl.Modules.Crm.Domain.Customers;
 using LealControl.Modules.Crm.Domain.Leads;
 using LealControl.Modules.Crm.Domain.Opportunities;
@@ -64,8 +65,8 @@ public static class CommercialCircuitChecker
         string connectionString, Guid tenantId, Guid conversationId, bool seesAmounts, DateTime nowUtc, CancellationToken ct)
     {
         await using var comms = new CommunicationsDbContext(new DbContextOptionsBuilder<CommunicationsDbContext>().UseNpgsql(connectionString).Options);
-        var conversation = await comms.Conversations.AsNoTracking()
-            .FirstOrDefaultAsync(c => c.Id == conversationId && c.TenantId == tenantId, ct);
+        var conversation = await ConversationAttention.Commercial(comms, tenantId).AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Id == conversationId, ct);
         if (conversation is null) return null;
 
         await using var crm = new CrmDbContext(new DbContextOptionsBuilder<CrmDbContext>().UseNpgsql(connectionString).Options);
@@ -487,7 +488,7 @@ public sealed class AiReplyDrafter(IAiClient ai, AiKeyProtector keys, ILogger<Ai
         string connectionString, Guid tenantId, Guid conversationId, bool seesAmounts, DateTime nowUtc, CancellationToken ct, string? focus = null)
     {
         var circuit = await CommercialCircuitChecker.CheckAsync(connectionString, tenantId, conversationId, seesAmounts, nowUtc, ct);
-        if (circuit is null) return new(false, null, "No se encontró la conversación.", null);
+        if (circuit is null) return new(false, null, "La IA lee solo las conversaciones de casillas comerciales.", null);
 
         await using var aiDb = await AiEndpoints.OpenAsync(connectionString, ct);
         var settings = await aiDb.Settings.FirstOrDefaultAsync(s => s.TenantId == tenantId, ct);

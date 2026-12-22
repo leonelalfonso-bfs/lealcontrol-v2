@@ -11,6 +11,8 @@ public sealed class Conversation
     public Guid TenantId { get; private set; }
     public string ChannelType { get; private set; } = CommunicationChannelHelper.Email;
     public string ThreadKey { get; private set; } = string.Empty;
+    /// <summary>La casilla de la conversación (los mails); decide quién la ve. Vacío en Instagram y Facebook.</summary>
+    public Guid? MailAccountId { get; private set; }
     public string ParticipantId { get; private set; } = string.Empty;
     public string ParticipantName { get; private set; } = string.Empty;
     public string? ParticipantEmail { get; private set; }
@@ -84,6 +86,8 @@ public sealed class Conversation
     }
     public DateTime CreatedAtUtc { get; private set; }
     public DateTime UpdatedAtUtc { get; private set; }
+
+    public void SetMailAccount(Guid mailAccountId) => MailAccountId = mailAccountId;
 
     public static Conversation Create(
         Guid tenantId,

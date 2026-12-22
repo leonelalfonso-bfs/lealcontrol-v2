@@ -137,12 +137,13 @@ La empresa no usa casillas personales: cada área tiene una general. El sistema 
 | RRHH | rrhh@ | Avisos de ingreso a planta con la documentación del personal, y temas del personal ([plan 71](71-legajo-del-personal.md)). Sin IA comercial |
 | Gerencia | gerencia@ | Sin ninguna IA |
 
-- Todos los mails siguen apareciendo en la Bandeja, como hoy. El uso decide qué lectura automática se aplica, no si se ven.
-- Fuera de este plan, y para más adelante: con qué casilla sale cada documento (presupuestos desde ventas@, órdenes de pago desde admin@, certificados desde metrologia@) y quién ve cada casilla.
+- **Hecho (22/12/2026):** el uso se elige en Configuración → Comunicaciones. Decide qué lee la IA (solo lo comercial) y quién ve la casilla: Comercial y Servicios, todos los que usan Comunicaciones; Administración, Finanzas o Compras; Metrología, Metrología o Calidad; RRHH, solo RRHH; Gerencia, quien administra la empresa.
+- Un mail recibido en dos casillas de distinto uso queda en las dos, en conversaciones separadas. Solo Comercial y Servicios avisan "sin atender".
+- Fuera de este plan, y para más adelante: con qué casilla sale cada documento (presupuestos desde ventas@, órdenes de pago desde admin@, certificados desde metrologia@).
 
 ### PR 2.1: recepción, sin IA
 
-- Uso de cada casilla en `MailAccount` (Comercial, Servicios, Administración, Metrología, RRHH, Gerencia), elegido en la configuración de la casilla. `AiMailReader` lee **solo** las comerciales.
+- (Hecho) Uso de cada casilla en `MailAccount` (Comercial, Servicios, Administración, Metrología, RRHH, Gerencia), elegido en la configuración de la casilla. `AiMailReader` lee **solo** las comerciales.
 - Tabla `purchases.invoice_inbox`: mail y adjunto de origen, huella SHA-256, archivo, estado, datos leídos, de dónde salió cada dato, factura creada, quién cerró y cuándo.
 - Proceso que toma los adjuntos nuevos. Correrlo dos veces no duplica: índice único por empresa y huella.
 - Acepta PDF, JPG y PNG. Ignora imágenes incrustadas y firmas. Lo no admitido se muestra con el motivo.
