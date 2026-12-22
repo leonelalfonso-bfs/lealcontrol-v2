@@ -65,6 +65,7 @@ internal sealed class TenantUserConfiguration : IEntityTypeConfiguration<TenantU
         builder.Property(u => u.LastLoginUtc).IsRequired(false);
         builder.Property(u => u.ProfileId).IsRequired(false);
         builder.Property(u => u.PermissionOverridesJson).IsRequired(false);
+        builder.Property(u => u.PersonId).IsRequired(false);
     }
 }
 

@@ -121,6 +121,9 @@ public sealed class CrmDbContext : DbContext, IUnitOfWork
                 ALTER TABLE public.tenant_users ADD COLUMN IF NOT EXISTS ""IsActive"" boolean DEFAULT true;
                 ALTER TABLE public.tenant_users ADD COLUMN IF NOT EXISTS ""AllowedModulesJson"" text DEFAULT '[""sales"", ""crm"", ""purchases"", ""inventory"", ""finance"", ""fleet"", ""hr"", ""grains""]';
                 ALTER TABLE public.tenant_users ADD COLUMN IF NOT EXISTS ""IsTechnicalDirector"" boolean NOT NULL DEFAULT false;
+                -- Persona a la que pertenece el acceso (public.people, la crea el Host): una persona, un usuario.
+                ALTER TABLE public.tenant_users ADD COLUMN IF NOT EXISTS ""PersonId"" uuid;
+                CREATE UNIQUE INDEX IF NOT EXISTS ""UX_tenant_users_PersonId"" ON public.tenant_users (""PersonId"") WHERE ""PersonId"" IS NOT NULL;
             ", cancellationToken);
 
         // Huecos de producción: opportunities/activities. No crear crm.customers a mano.

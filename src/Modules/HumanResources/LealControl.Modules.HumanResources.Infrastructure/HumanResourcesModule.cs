@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using LealControl.BuildingBlocks.People;
 using LealControl.BuildingBlocks.Persistence;
 using LealControl.BuildingBlocks.Tenancy;
 using Microsoft.AspNetCore.Builder;
@@ -61,6 +62,8 @@ public sealed class Employee
     public string BankAlias { get; set; } = "";
     public EmployeeStatus Status { get; set; } = EmployeeStatus.Active;
     public string? PhotoPath { get; set; }
+    /// <summary>Persona (public.people): la misma en todos los módulos. La asigna el sistema, nunca el pedido.</summary>
+    public Guid? PersonId { get; set; }
     public string? Notes { get; set; }
     public DateTime CreatedAtUtc { get; set; }
 
@@ -611,6 +614,8 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
                     DROP TABLE fleet.""CompanyDocuments"";
                 END IF;
             END $$;
+            ALTER TABLE hr.""Employees"" ADD COLUMN IF NOT EXISTS ""PersonId"" uuid;
+            CREATE INDEX IF NOT EXISTS ""IX_Employees_PersonId"" ON hr.""Employees"" (""PersonId"");
             ALTER TABLE hr.""Employees"" ADD COLUMN IF NOT EXISTS ""IsUnionMember"" boolean NOT NULL DEFAULT false;
             ALTER TABLE hr.""Employees"" ADD COLUMN IF NOT EXISTS ""SocialSecuritySituation"" integer NOT NULL DEFAULT 1;
             ALTER TABLE hr.""Employees"" ADD COLUMN IF NOT EXISTS ""SocialSecurityCondition"" integer NOT NULL DEFAULT 1;
@@ -844,6 +849,9 @@ public static class HumanResourcesModule
         return services;
     }
 
+    private static PersonData PersonDataOf(Employee e) =>
+        new(e.FirstName, e.LastName, e.DocumentNumber, e.Cuil, e.Email, e.Phone);
+
     public static IEndpointRouteBuilder MapHumanResourcesModule(this IEndpointRouteBuilder endpoints)
     {
         var group = endpoints.MapGroup("/api/v1/hr").WithTags("HumanResources");
@@ -938,6 +946,10 @@ public static class HumanResourcesModule
             if (await Payroll.EmployeeRules.ValidateAgreementAsync(db, tenantId, body, ct) is { } badAgreement)
                 return Results.BadRequest(new { message = badAgreement });
 
+            // La persona la busca o la crea el sistema: el pedido no puede elegirla.
+            body.PersonId = null;
+            if (http.RequestServices.GetService<IPeople>() is { } people)
+                body.PersonId = await people.SaveFromEmployeeAsync(body.Id, null, PersonDataOf(body), ct);
             db.Employees.Add(body);
             await db.SaveChangesAsync(ct);
             return Results.Created($"/api/v1/hr/employees/{body.Id}", body);
@@ -1012,6 +1024,16 @@ public static class HumanResourcesModule
             emp.Notes = body.Notes;
 
             await db.SaveChangesAsync(ct);
+            // RRHH es dueño de los datos personales del empleado: se escriben en su persona (y en el nombre de su usuario).
+            if (http.RequestServices.GetService<IPeople>() is { } people)
+            {
+                var personId = await people.SaveFromEmployeeAsync(emp.Id, emp.PersonId, PersonDataOf(emp), ct);
+                if (emp.PersonId != personId)
+                {
+                    emp.PersonId = personId;
+                    await db.SaveChangesAsync(ct);
+                }
+            }
             return Results.Ok(emp);
         });
 

@@ -61,6 +61,16 @@ public sealed class TenantUser : Entity<Guid>
     /// <summary>Excepciones del usuario sobre su perfil (JSON de <see cref="PermissionOverrides"/>).</summary>
     public string? PermissionOverridesJson { get; private set; }
 
+    /// <summary>Persona a la que pertenece este acceso (public.people). Su nombre manda sobre el del usuario.</summary>
+    public Guid? PersonId { get; private set; }
+
+    public void SetPerson(Guid personId, string displayName)
+    {
+        PersonId = personId;
+        var name = (displayName ?? "").Trim();
+        if (name.Length > 0) FullName = name.Length <= 128 ? name : name[..128];
+    }
+
     /// <summary>
     /// Aplica perfil y excepciones. Se guardan también la lista de módulos y el rol derivados,
     /// que son los que hoy usan el token, el menú y el control por ruta.

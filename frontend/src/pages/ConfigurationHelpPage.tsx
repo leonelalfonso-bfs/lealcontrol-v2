@@ -127,6 +127,9 @@ export function ConfigurationHelpPage() {
           <li><strong>Niveles por módulo:</strong> Ver (consultar y exportar), Cargar (crear y editar), Aprobar (autorizar, anular, confirmar) y Administrar (configurar el módulo).</li>
           <li><strong>Datos sensibles:</strong> <em>Importes y saldos</em> (Finanzas, Contabilidad, cuentas corrientes), <em>Costos y márgenes</em> (Compras, costos, precios de compra) y <em>Sueldos</em>. Sin ese permiso, esos datos no salen del servidor.</li>
           <li>Para que alguien no entre más, desmarcá “Usuario activo”: no se borra su historial.</li>
+          <li><strong>Cada usuario es una persona.</strong> Si ya es colaborador en RRHH con el mismo mail, el usuario queda unido a su legajo
+            y toma el nombre de ahí (el nombre se corrige en RRHH, no acá). Si no es colaborador (por ejemplo, el contador), el nombre se
+            maneja desde acá.</li>
         </ul>
         <Tip>Los cambios de permisos se aplican en menos de un minuto, sin que la persona tenga que volver a entrar.</Tip>
       </ManualPart>

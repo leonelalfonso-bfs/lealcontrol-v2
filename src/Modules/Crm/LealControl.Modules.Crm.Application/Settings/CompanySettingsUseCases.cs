@@ -81,14 +81,15 @@ public sealed record TenantUserDto(
     string? ProfileName = null,
     LealControl.Modules.Crm.Domain.Settings.PermissionOverrides? Overrides = null,
     IReadOnlyDictionary<string, LealControl.Modules.Crm.Domain.Settings.PermissionLevel>? EffectiveModules = null,
-    LealControl.Modules.Crm.Domain.Settings.SensitivePermissions? EffectiveSensitive = null);
+    LealControl.Modules.Crm.Domain.Settings.SensitivePermissions? EffectiveSensitive = null,
+    Guid? PersonId = null);
 
 /// <summary>
 /// Alta de usuario. Con <paramref name="ProfileId"/> los módulos y el rol salen del perfil y las
 /// excepciones; sin perfil se usa el de fábrica que corresponde al rol.
 /// </summary>
 public sealed record CreateTenantUserCommand(string FullName, string Email, string Role, string? Password = null, string? AllowedModulesJson = null, bool IsTechnicalDirector = false,
-    Guid? ProfileId = null, LealControl.Modules.Crm.Domain.Settings.PermissionOverrides? Overrides = null)
+    Guid? ProfileId = null, LealControl.Modules.Crm.Domain.Settings.PermissionOverrides? Overrides = null, Guid? PersonId = null)
     : IRequest<Result<TenantUserDto>>;
 
 public sealed record UpdateTenantUserCommand(Guid Id, string FullName, string Role, bool IsActive, string? Password = null, string? AllowedModulesJson = null, bool? IsTechnicalDirector = null,
