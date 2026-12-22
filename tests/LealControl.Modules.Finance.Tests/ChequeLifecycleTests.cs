@@ -190,6 +190,22 @@ public sealed class ChequeLifecycleTests : IClassFixture<FinanceWebApplicationFa
         // Un movimiento ya vinculado no se usa dos veces.
         (await client.PostAsJsonAsync($"/api/v1/finance/echeqs/{chequeId}/link-movement", Link())).StatusCode.Should().Be(System.Net.HttpStatusCode.Conflict);
 
+        // Desvincular deshace solo el vínculo: la orden sigue, y se puede volver a vincular.
+        (await client.PostAsync($"/api/v1/finance/echeqs/{chequeId}/unlink-movement", null)).EnsureSuccessStatusCode();
+        await _factory.WithDbAsync(async db =>
+        {
+            var cheque = await db.ReceivedCheques.SingleAsync(x => x.Id == chequeId);
+            cheque.Status.Should().Be(ReceivedChequeStatus.Issued);
+            cheque.BankMovementId.Should().BeNull();
+            cheque.PaymentOrderId.Should().Be(orderId);
+            var movement = await db.Movements.SingleAsync(x => x.Id == movementId);
+            movement.ReconciliationStatus.Should().Be(FinancialReconciliationStatus.Available);
+            movement.LinkedEntityId.Should().BeNull();
+            (await db.PaymentOrders.SingleAsync(x => x.Id == orderId)).Status.Should().Be("Confirmed");
+        });
+        (await client.PostAsync($"/api/v1/finance/echeqs/{chequeId}/unlink-movement", null)).StatusCode.Should().Be(System.Net.HttpStatusCode.Conflict);
+        (await client.PostAsJsonAsync($"/api/v1/finance/echeqs/{chequeId}/link-movement", Link())).EnsureSuccessStatusCode();
+
         // Anular la orden libera las dos puntas: el cheque vuelve a emitido y el débito queda disponible.
         (await client.PostAsJsonAsync($"/api/v1/finance/payments/{orderId}/void", new { reason = "Error de carga" })).EnsureSuccessStatusCode();
         await _factory.WithDbAsync(async db =>

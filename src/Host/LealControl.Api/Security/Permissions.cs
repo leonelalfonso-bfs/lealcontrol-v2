@@ -80,7 +80,7 @@ public static class PermissionRules
     /// <summary>Acciones que comprometen: autorizar, anular, confirmar, cerrar, asentar.</summary>
     private static readonly HashSet<string> ApproveSegments = new(StringComparer.OrdinalIgnoreCase)
     {
-        "authorize-arca", "recover-arca", "apply-arca-rate", "authorize", "approve", "void", "cancel", "reject", "deposit", "reconcile",
+        "authorize-arca", "recover-arca", "apply-arca-rate", "authorize", "approve", "void", "cancel", "reject", "deposit", "reconcile", "link-movement", "unlink-movement",
         "lock", "unlock", "revert", "confirm", "quick-post", "execute", "fiscal-years", "fx-revaluation", "inventory-valuation", "depreciation", "inflation-adjustment", "close", "reopen"
     };
 

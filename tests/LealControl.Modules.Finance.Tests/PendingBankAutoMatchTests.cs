@@ -94,6 +94,19 @@ public sealed class PendingBankAutoMatchTests : IClassFixture<FinanceWebApplicat
         var rows = await client.GetFromJsonAsync<JsonElement>($"/api/v1/finance/accounts/{account}/movements-detail");
         rows.GetArrayLength().Should().Be(1);
         rows[0].GetProperty("id").GetGuid().Should().Be(row);
+
+        // Desvincular: el depósito vuelve a esperar al banco, el cheque a Depositado y el renglón queda libre.
+        (await client.PostAsync($"/api/v1/finance/echeqs/{chequeId}/unlink-movement", null)).EnsureSuccessStatusCode();
+        await _factory.WithDbAsync(async db =>
+        {
+            var cheque = await db.ReceivedCheques.SingleAsync(x => x.Id == chequeId);
+            cheque.Status.Should().Be(ReceivedChequeStatus.Deposited);
+            var system = await db.Movements.SingleAsync(x => x.AccountId == account && x.Origin == FinancialMovementOrigin.System);
+            cheque.BankMovementId.Should().Be(system.Id);
+            system.ReconciliationStatus.Should().Be(FinancialReconciliationStatus.PendingBank);
+            system.MatchedMovementId.Should().BeNull();
+            (await db.Movements.SingleAsync(x => x.Id == row)).LinkedEntityId.Should().BeNull();
+        });
     }
 
     [Fact]

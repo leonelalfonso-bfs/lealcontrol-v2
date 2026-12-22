@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import { Modal } from "../components/ui/Modal";
 import { ResetStatementModal } from "../components/finance/ResetStatementModal";
 import { TreasuryResetModal } from "../components/finance/TreasuryResetModal";
+import { useCan } from "../context/PermissionsContext";
 import type { ReceivedCheque } from "../api/types/finance";
 import { LinkPendingModal } from "../components/finance/LinkPendingModal";
 import { useAuth } from "../context/AuthContext";
@@ -98,6 +99,8 @@ function parseMovementDetails(description: string) {
 }
 
 export function FinanceAccountsPage() {
+  // Vincular o desvincular un cheque pide Finanzas en nivel Aprobar.
+  const canApprove = useCan("finance", "Approve");
   const navigate = useNavigate();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [concepts, setConcepts] = useState<Concept[]>([]);
@@ -367,10 +370,21 @@ export function FinanceAccountsPage() {
   };
 
   /** El renglón del banco puede ser un cheque ya entregado (débito) o en cartera (crédito) del mismo importe. */
-  const mayBeCheque = (m: Movement) => m.origin === "Imported" && !m.linkedEntityId && !m.transferId && cheques.some((c) =>
+  const mayBeCheque = (m: Movement) => canApprove && m.origin === "Imported" && !m.linkedEntityId && !m.transferId && cheques.some((c) =>
     !c.bankMovementId && c.amount === m.amount && c.currency === m.currency && (isCreditKind(m.kind)
       ? c.direction === "Received" && c.status === "Available" && !!c.collectionReceiptId
       : c.direction === "Issued" && c.status === "Issued" && !!c.paymentOrderId));
+
+  const unlinkCheque = async (cheque: ReceivedCheque) => {
+    if (!selectedAccount || !window.confirm(`¿Desvincular el cheque N° ${cheque.checkNumber} de este movimiento? El cheque vuelve a ${cheque.direction === "Issued" ? "Emitido; la orden de pago no cambia" : "cartera; el recibo no cambia"}.`)) return;
+    try {
+      await api.unlinkChequeFromBank(cheque.id);
+      await openAccount(selectedAccount);
+      setSuccessMsg(`Cheque N° ${cheque.checkNumber} desvinculado: el movimiento quedó libre para vincularlo de nuevo.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo desvincular.");
+    }
+  };
 
   const handleClassifyInline = async (movementId: string) => {
     const movement = movements.find((m) => m.id === movementId);
@@ -1082,6 +1096,7 @@ export function FinanceAccountsPage() {
                     const { mainDesc, titular, cuit, extra } = parseMovementDetails(x.description);
                     const conceptMeta = concepts.find((c) => c.id === (inlineConcepts[x.id] || x.conceptId));
                     const usable = conceptMeta?.usableIn || "";
+                    const linkedCheque = cheques.find((c) => c.bankMovementId === x.id && ["Debited", "Credited"].includes(c.status));
 
                     return (
                       <tr
@@ -1277,6 +1292,12 @@ export function FinanceAccountsPage() {
                                 ✏️
                               </button>
                             </div>
+                          )}
+                          {canApprove && linkedCheque && (
+                            <button type="button" className="btn ghost compact" style={{ marginLeft: 4 }} onClick={() => void unlinkCheque(linkedCheque)}
+                              title={`Vinculado al cheque N° ${linkedCheque.checkNumber}: deshacer el vínculo`}>
+                              Desvincular
+                            </button>
                           )}
                           {mayBeCheque(x) ? (
                             <button type="button" className="btn compact" style={{ marginLeft: 4 }} onClick={() => setLinkTarget(x)}

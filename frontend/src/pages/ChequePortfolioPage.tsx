@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useCan } from "../context/PermissionsContext";
 import { api } from "../api/client";
 import type { CustomerSummary } from "../api/types";
 import { CustomerPicker } from "../components/pickers";
@@ -19,7 +20,7 @@ type Cheque = {
   direction: string;
   notes?: string;
   supplierId?: string | null;
-  paymentOrderId?: string | null;
+  paymentOrderId?: string | null; bankMovementId?: string | null;
   customerId?: string | null;
   collectionReceiptId?: string | null;
   receivedFrom?: string | null;
@@ -42,6 +43,8 @@ const labels: Record<string, string> = {
 };
 
 export function ChequePortfolioPage() {
+  // Conciliar o desvincular un cheque pide Finanzas en nivel Aprobar.
+  const canApprove = useCan("finance", "Approve");
   const [rows, setRows] = useState<Cheque[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [suppliers, setSuppliers] = useState<CustomerSummary[]>([]);
@@ -239,6 +242,19 @@ export function ChequePortfolioPage() {
     }
   };
 
+  const unlink = async (cheque: Cheque) => {
+    if (!window.confirm(`¿Desvincular el cheque N° ${cheque.checkNumber} del movimiento del banco? ${cheque.direction === "Issued" ? "Vuelve a Emitido; la orden de pago no cambia." : "Deja de estar Acreditado; el recibo no cambia."}`)) return;
+    setBusy(true);
+    try {
+      await api.unlinkChequeFromBank(cheque.id);
+      await load();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "No se pudo desvincular.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="page-wide">
       <div className="page-head">
@@ -413,6 +429,7 @@ export function ChequePortfolioPage() {
                       <button className="btn btn-sm btn-outline" disabled={busy} onClick={() => navigate(`/finanzas/ordenes-pago/nueva?chequeId=${x.id}`)}>Endosar</button>
                     )}
                     {tab === "Received" && ["Available", "Deposited", "Presented"].includes(x.status) && <button className="btn btn-sm btn-outline" disabled={busy} onClick={() => void reject(x)}>Rechazar</button>}
+                    {canApprove && ["Debited", "Credited"].includes(x.status) && x.bankMovementId && <button className="btn btn-sm ghost" disabled={busy} title="Deshacer el vínculo con el movimiento del banco" onClick={() => void unlink(x)}>Desvincular</button>}
                     {!["UsedForPayment", "Credited", "Debited", "Cancelled"].includes(x.status) && <button className="btn btn-sm ghost" disabled={busy} onClick={() => void cancel(x)}>Anular</button>}
                   </div>
                 )
