@@ -20,14 +20,6 @@ public sealed record FleetEmployee(Guid Id, string FileNumber, string FirstName,
 
 public sealed record SaveFleetMemberRequest(Guid EmployeeId, bool IsDriver, bool IsCargoDriver, bool IsForkliftOperator, bool IsTechnician, string? Notes = null);
 
-public sealed record SavePersonCredentialRequest(
-    CredentialType Type, string? ExpirationDate, string? Category = null, string? Number = null, string? Issuer = null,
-    string? IssueDate = null, int AlertDaysBefore = 30);
-
-public sealed record PersonCredentialView(
-    Guid Id, Guid EmployeeId, CredentialType Type, string? Category, string Number, string? Issuer, string? IssueDate,
-    string ExpirationDate, int AlertDaysBefore, bool IsActive, int DaysRemaining, ExpirationState State, string? FileName = null);
-
 public sealed record FleetMemberView(
     Guid Id, Guid EmployeeId, string FullName, string FileNumber, string DocumentNumber, string JobTitle, bool EmployeeActive,
     bool IsDriver, bool IsCargoDriver, bool IsForkliftOperator, bool IsTechnician, string? Notes,
@@ -37,7 +29,7 @@ public sealed record PersonExpirationItem(
     Guid MemberId, Guid EmployeeId, string FullName, CredentialType Type, Guid? CredentialId, string? ExpirationDate, int? DaysRemaining,
     ExpirationState State);
 
-/// <summary>Personas de la flota (choferes, autoelevadoristas, técnicos) y sus credenciales con vencimiento.</summary>
+/// <summary>Personas de la flota (choferes, autoelevadoristas, técnicos): roles, y sus licencias leídas del legajo.</summary>
 public static class FleetPeople
 {
     /// <summary>Empleados de RRHH leídos de su tabla (Flota no los duplica). Vacío si la empresa no tiene RRHH.</summary>
@@ -54,13 +46,35 @@ public static class FleetPeople
         return rows.ToDictionary(e => e.Id);
     }
 
-    public static PersonCredentialView ToView(PersonCredential c, DateOnly today)
+    // Códigos del catálogo de RRHH (HrDossier). "Otro" no entra: no habilita ni frena un trabajo.
+    private static readonly Dictionary<string, CredentialType> HrCodes = new(StringComparer.OrdinalIgnoreCase)
     {
-        var expiration = FleetRules.FromStoredDate(c.ExpirationDateUtc);
-        var (state, days) = FleetRules.Evaluate(expiration, c.AlertDaysBefore, today);
-        return new PersonCredentialView(c.Id, c.EmployeeId, c.Type, c.Category, c.Number, c.Issuer,
-            c.IssueDateUtc == default ? null : FleetRules.FromStoredDate(c.IssueDateUtc).ToString("yyyy-MM-dd"),
-            expiration.ToString("yyyy-MM-dd"), c.AlertDaysBefore, c.IsActive, days, c.IsActive ? state : ExpirationState.Ok, c.FileName);
+        ["LicenciaConducir"] = CredentialType.DrivingLicense, ["Linti"] = CredentialType.Linti,
+        ["CarnetAutoelevador"] = CredentialType.ForkliftOperator, ["AptoMedico"] = CredentialType.MedicalFitness
+    };
+
+    private sealed record CredentialRow(Guid Id, Guid EmployeeId, string DocumentType, DateOnly Expiration, int WarnDays);
+
+    /// <summary>
+    /// Credenciales leídas del legajo de RRHH: de cada tipo, la de vencimiento más lejano (la cargada o emisión + vigencia del
+    /// tipo). Sin fecha de vencimiento no cuenta.
+    /// </summary>
+    public static async Task<List<PersonCredential>> CredentialsAsync(FleetDbContext db, Guid tenantId, CancellationToken ct)
+    {
+        var exists = await db.Database.SqlQuery<bool>($"""SELECT to_regclass('hr."DocumentTypes"') IS NOT NULL AS "Value" """).SingleAsync(ct);
+        if (!exists) return [];
+        var codes = HrCodes.Keys.ToArray();
+        var rows = await db.Database.SqlQuery<CredentialRow>($"""
+            SELECT DISTINCT ON (d."EmployeeId", d."DocumentType") d."Id", d."EmployeeId", d."DocumentType", x."Expiration",
+                   COALESCE(d."WarnDays", t."WarnDays", 30) AS "WarnDays"
+            FROM hr."EmployeeDocuments" d
+            LEFT JOIN hr."DocumentTypes" t ON t."TenantId" = d."TenantId" AND t."Code" = d."DocumentType"
+            CROSS JOIN LATERAL (SELECT COALESCE((d."ExpiryDate" AT TIME ZONE 'UTC')::date,
+                CASE WHEN t."Expires" THEN ((d."IssueDate" AT TIME ZONE 'UTC')::date + make_interval(months => t."ValidityMonths"))::date - 1 END) AS "Expiration") x
+            WHERE d."TenantId" = {tenantId} AND d."DocumentType" = ANY({codes}) AND x."Expiration" IS NOT NULL
+            ORDER BY d."EmployeeId", d."DocumentType", x."Expiration" DESC, d."UploadedAtUtc" DESC
+            """).ToListAsync(ct);
+        return rows.Select(r => new PersonCredential(r.Id, r.EmployeeId, HrCodes[r.DocumentType], r.Expiration, r.WarnDays)).ToList();
     }
 
     /// <summary>Vencidas, por vencer y faltantes de cada persona (solo empleados activos).</summary>
@@ -75,9 +89,9 @@ public static class FleetPeople
             var creds = byEmployee.TryGetValue(m.EmployeeId, out var list) ? list : [];
             foreach (var c in creds)
             {
-                var view = ToView(c, today);
-                if (view.State != ExpirationState.Ok)
-                    items.Add(new PersonExpirationItem(m.Id, m.EmployeeId, employee.FullName, c.Type, c.Id, view.ExpirationDate, view.DaysRemaining, view.State));
+                var (state, days) = FleetRules.Evaluate(c.Expiration, c.AlertDaysBefore, today);
+                if (state != ExpirationState.Ok)
+                    items.Add(new PersonExpirationItem(m.Id, m.EmployeeId, employee.FullName, c.Type, c.Id, c.Expiration.ToString("yyyy-MM-dd"), days, state));
             }
             foreach (var required in FleetRules.RequiredCredentials(m).Where(t => creds.All(c => c.Type != t)))
                 items.Add(new PersonExpirationItem(m.Id, m.EmployeeId, employee.FullName, required, null, null, null, ExpirationState.Missing));
@@ -93,7 +107,7 @@ public static class FleetPeople
     {
         var mine = problems.Where(p => p.MemberId == m.Id).ToList();
         var next = creds.Where(c => c.EmployeeId == m.EmployeeId)
-            .Select(c => FleetRules.FromStoredDate(c.ExpirationDateUtc)).Where(d => d >= today).OrderBy(d => d)
+            .Select(c => c.Expiration).Where(d => d >= today).OrderBy(d => d)
             .Select(d => (DateOnly?)d).FirstOrDefault();
         return new FleetMemberView(m.Id, m.EmployeeId, e?.FullName ?? "(empleado no encontrado en RRHH)", e?.FileNumber ?? "",
             e?.DocumentNumber ?? "", e?.JobTitle ?? "", e?.IsActive ?? false, m.IsDriver, m.IsCargoDriver, m.IsForkliftOperator,
@@ -103,31 +117,13 @@ public static class FleetPeople
 
     private static IResult Problem(string message) => Results.BadRequest(new { detail = message });
 
-    private static string? ValidateCredential(SavePersonCredentialRequest req, out DateOnly expiration, out DateOnly? issue)
-    {
-        issue = null;
-        expiration = default;
-        if (!Enum.IsDefined(req.Type)) return "Tipo de credencial inválido.";
-        if (!FleetRules.TryParseDate(req.ExpirationDate, out expiration)) return "La fecha de vencimiento es obligatoria.";
-        if (!string.IsNullOrWhiteSpace(req.IssueDate))
-        {
-            if (!FleetRules.TryParseDate(req.IssueDate, out var parsed)) return "Fecha de emisión inválida.";
-            if (parsed > expiration) return "La emisión no puede ser posterior al vencimiento.";
-            issue = parsed;
-        }
-        if (req.AlertDaysBefore is < 0 or > 365) return "Los días de aviso van de 0 a 365.";
-        if ((req.Number ?? "").Trim().Length > 60 || (req.Issuer ?? "").Trim().Length > 120 || (req.Category ?? "").Trim().Length > 40)
-            return "Número, emisor o categoría demasiado largos.";
-        return null;
-    }
-
     public static void MapFleetPeople(this RouteGroupBuilder group)
     {
         group.MapGet("/people", async (FleetDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct) =>
         {
             var tenantId = tenant.TenantId.Value;
             var members = await db.Members.AsNoTracking().Where(m => m.TenantId == tenantId).ToListAsync(ct);
-            var creds = await db.PersonCredentials.AsNoTracking().Where(c => c.TenantId == tenantId && c.IsActive).ToListAsync(ct);
+            var creds = await CredentialsAsync(db, tenantId, ct);
             var employees = await EmployeesAsync(db, tenantId, ct);
             var today = FleetRules.TodayInArgentina(clock.GetUtcNow());
             var problems = Expirations(members, creds, employees, today);
@@ -151,7 +147,7 @@ public static class FleetPeople
             var tenantId = tenant.TenantId.Value;
             var m = await db.Members.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, ct);
             if (m is null) return Results.NotFound(new { detail = "Persona no encontrada en la flota." });
-            var creds = await db.PersonCredentials.AsNoTracking().Where(c => c.TenantId == tenantId && c.EmployeeId == m.EmployeeId && c.IsActive).ToListAsync(ct);
+            var creds = (await CredentialsAsync(db, tenantId, ct)).Where(c => c.EmployeeId == m.EmployeeId).ToList();
             var employees = await EmployeesAsync(db, tenantId, ct);
             var today = FleetRules.TodayInArgentina(clock.GetUtcNow());
             return Results.Ok(ToView(m, employees.GetValueOrDefault(m.EmployeeId), Expirations([m], creds, employees, today), creds, today));
@@ -176,7 +172,8 @@ public static class FleetPeople
             db.Members.Add(member);
             await db.SaveChangesAsync(ct);
             var today = FleetRules.TodayInArgentina(clock.GetUtcNow());
-            return Results.Created($"/api/v1/fleet/people/{member.Id}", ToView(member, employee, Expirations([member], [], employees, today), [], today));
+            var creds = (await CredentialsAsync(db, tenantId, ct)).Where(c => c.EmployeeId == member.EmployeeId).ToList();
+            return Results.Created($"/api/v1/fleet/people/{member.Id}", ToView(member, employee, Expirations([member], creds, employees, today), creds, today));
         });
 
         group.MapPut("/people/{id:guid}", async (Guid id, SaveFleetMemberRequest req, FleetDbContext db, ITenantContext tenant, CancellationToken ct) =>
@@ -195,7 +192,7 @@ public static class FleetPeople
             return Results.NoContent();
         });
 
-        // Sacarla de la flota: sus credenciales quedan (si vuelve, reaparecen).
+        // Sacarla de la flota: sus licencias siguen en su legajo.
         group.MapDelete("/people/{id:guid}", async (Guid id, FleetDbContext db, ITenantContext tenant, CancellationToken ct) =>
         {
             var tenantId = tenant.TenantId.Value;
@@ -206,84 +203,11 @@ public static class FleetPeople
             return Results.NoContent();
         });
 
-        group.MapGet("/people/{id:guid}/credentials", async (Guid id, bool? history, FleetDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct) =>
-        {
-            var tenantId = tenant.TenantId.Value;
-            var m = await db.Members.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, ct);
-            if (m is null) return Results.NotFound(new { detail = "Persona no encontrada en la flota." });
-            var q = db.PersonCredentials.AsNoTracking().Where(c => c.TenantId == tenantId && c.EmployeeId == m.EmployeeId);
-            if (history != true) q = q.Where(c => c.IsActive);
-            var list = await q.OrderBy(c => c.Type).ThenByDescending(c => c.ExpirationDateUtc).ToListAsync(ct);
-            var today = FleetRules.TodayInArgentina(clock.GetUtcNow());
-            return Results.Ok(list.Select(c => ToView(c, today)));
-        });
-
-        group.MapPost("/people/{id:guid}/credentials", async (Guid id, SavePersonCredentialRequest req, FleetDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct) =>
-        {
-            var tenantId = tenant.TenantId.Value;
-            var now = clock.GetUtcNow();
-            var m = await db.Members.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, ct);
-            if (m is null) return Results.NotFound(new { detail = "Persona no encontrada en la flota." });
-            if (ValidateCredential(req, out var expiration, out var issue) is { } error) return Problem(error);
-            if (req.Type != CredentialType.Other)
-            {
-                var previous = await db.PersonCredentials
-                    .Where(c => c.TenantId == tenantId && c.EmployeeId == m.EmployeeId && c.Type == req.Type && c.IsActive).ToListAsync(ct);
-                foreach (var p in previous) p.IsActive = false;
-            }
-            var credential = new PersonCredential
-            {
-                Id = Guid.NewGuid(), TenantId = tenantId, EmployeeId = m.EmployeeId, Type = req.Type,
-                Category = string.IsNullOrWhiteSpace(req.Category) ? null : req.Category.Trim().ToUpperInvariant(),
-                Number = (req.Number ?? "").Trim(), Issuer = string.IsNullOrWhiteSpace(req.Issuer) ? null : req.Issuer.Trim(),
-                IssueDateUtc = issue is { } i ? FleetRules.ToStoredDate(i) : default, ExpirationDateUtc = FleetRules.ToStoredDate(expiration),
-                AlertDaysBefore = req.AlertDaysBefore, IsActive = true, CreatedAtUtc = now.UtcDateTime
-            };
-            db.PersonCredentials.Add(credential);
-            await db.SaveChangesAsync(ct);
-            return Results.Created($"/api/v1/fleet/credentials/{credential.Id}", ToView(credential, FleetRules.TodayInArgentina(now)));
-        });
-
-        group.MapPut("/credentials/{id:guid}", async (Guid id, SavePersonCredentialRequest req, FleetDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct) =>
-        {
-            var tenantId = tenant.TenantId.Value;
-            var c = await db.PersonCredentials.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, ct);
-            if (c is null) return Results.NotFound(new { detail = "Credencial no encontrada." });
-            if (req.Type != c.Type) return Problem("El tipo no se cambia: borrá esta y cargá una nueva.");
-            if (ValidateCredential(req, out var expiration, out var issue) is { } error) return Problem(error);
-            c.Category = string.IsNullOrWhiteSpace(req.Category) ? null : req.Category.Trim().ToUpperInvariant();
-            c.Number = (req.Number ?? "").Trim();
-            c.Issuer = string.IsNullOrWhiteSpace(req.Issuer) ? null : req.Issuer.Trim();
-            c.IssueDateUtc = issue is { } i ? FleetRules.ToStoredDate(i) : default;
-            c.ExpirationDateUtc = FleetRules.ToStoredDate(expiration);
-            c.AlertDaysBefore = req.AlertDaysBefore;
-            await db.SaveChangesAsync(ct);
-            return Results.Ok(ToView(c, FleetRules.TodayInArgentina(clock.GetUtcNow())));
-        });
-
-        group.MapDelete("/credentials/{id:guid}", async (Guid id, FleetDbContext db, ITenantContext tenant, CancellationToken ct) =>
-        {
-            var tenantId = tenant.TenantId.Value;
-            var c = await db.PersonCredentials.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, ct);
-            if (c is null) return Results.NoContent();
-            db.PersonCredentials.Remove(c);
-            // Si se borra la vigente (carga equivocada), vuelve a regir la anterior del mismo tipo.
-            if (c.IsActive && c.Type != CredentialType.Other)
-            {
-                var previous = await db.PersonCredentials
-                    .Where(x => x.TenantId == tenantId && x.EmployeeId == c.EmployeeId && x.Type == c.Type && x.Id != id)
-                    .OrderByDescending(x => x.ExpirationDateUtc).ThenByDescending(x => x.CreatedAtUtc).FirstOrDefaultAsync(ct);
-                if (previous is not null) previous.IsActive = true;
-            }
-            await db.SaveChangesAsync(ct);
-            return Results.NoContent();
-        });
-
         group.MapGet("/people/expirations", async (FleetDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct) =>
         {
             var tenantId = tenant.TenantId.Value;
             var members = await db.Members.AsNoTracking().Where(m => m.TenantId == tenantId).ToListAsync(ct);
-            var creds = await db.PersonCredentials.AsNoTracking().Where(c => c.TenantId == tenantId && c.IsActive).ToListAsync(ct);
+            var creds = await CredentialsAsync(db, tenantId, ct);
             var items = Expirations(members, creds, await EmployeesAsync(db, tenantId, ct), FleetRules.TodayInArgentina(clock.GetUtcNow()));
             return Results.Ok(new
             {

@@ -51,19 +51,5 @@ public static class FleetFiles
             var doc = await db.VehicleDocuments.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id && d.TenantId == tenant.TenantId.Value, ct);
             return doc is null ? Results.NotFound() : await OpenAsync(doc.FileStorageKey, doc.FileName, doc.FileContentType, storage, ct);
         });
-        group.MapPost("/credentials/{id:guid}/file", async (Guid id, IFormFile? file, FleetDbContext db, ITenantContext tenant, IFileStorage storage, CancellationToken ct) =>
-        {
-            var t = tenant.TenantId.Value;
-            var credential = await db.PersonCredentials.FirstOrDefaultAsync(c => c.Id == id && c.TenantId == t, ct);
-            if (credential is null) return Results.NotFound(new { detail = "Credencial no encontrada." });
-            var result = await SaveFileAsync(file, t, storage, (k, n, c) => (credential.FileStorageKey, credential.FileName, credential.FileContentType) = (k, n, c), ct);
-            await db.SaveChangesAsync(ct);
-            return result;
-        }).DisableAntiforgery();
-        group.MapGet("/credentials/{id:guid}/file", async (Guid id, FleetDbContext db, ITenantContext tenant, IFileStorage storage, CancellationToken ct) =>
-        {
-            var c = await db.PersonCredentials.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenant.TenantId.Value, ct);
-            return c is null ? Results.NotFound() : await OpenAsync(c.FileStorageKey, c.FileName, c.FileContentType, storage, ct);
-        });
     }
 }

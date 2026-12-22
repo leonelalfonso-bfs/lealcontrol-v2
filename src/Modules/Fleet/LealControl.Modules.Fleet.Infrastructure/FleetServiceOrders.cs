@@ -83,7 +83,7 @@ public static class FleetServiceOrders
                 .Where(m => m.TenantId == tenantId && (m.Status == MaintenanceStatus.Scheduled || m.Status == MaintenanceStatus.InProgress)).ToListAsync(ct);
             var dues = await FleetMaintenance.ServicesDueAsync(db, tenantId, today, ct);
             var members = await db.Members.AsNoTracking().Where(m => m.TenantId == tenantId).ToListAsync(ct);
-            var creds = await db.PersonCredentials.AsNoTracking().Where(c => c.TenantId == tenantId && c.IsActive).ToListAsync(ct);
+            var creds = await FleetPeople.CredentialsAsync(db, tenantId, ct);
             var employees = await FleetPeople.EmployeesAsync(db, tenantId, ct);
             var orders = await db.ServiceOrders.AsNoTracking()
                 .Where(o => o.TenantId == tenantId && (o.Status == ServiceOrderStatus.Scheduled || o.Status == ServiceOrderStatus.InProgress)
@@ -154,9 +154,9 @@ public static class FleetServiceOrders
             var creds = Credentials[employeeId].ToList();
             foreach (var required in FleetRules.RequiredCredentials(member).Where(t => creds.All(c => c.Type != t)))
                 blockers.Add($"sin {FleetRules.CredentialLabel(required)} cargada");
-            foreach (var c in creds.OrderBy(c => c.ExpirationDateUtc))
+            foreach (var c in creds.OrderBy(c => c.Expiration))
             {
-                var expiration = FleetRules.FromStoredDate(c.ExpirationDateUtc);
+                var expiration = c.Expiration;
                 if (expiration < endDay) blockers.Add(ExpiryText(FleetRules.CredentialLabel(c.Type), expiration));
             }
             blockers.AddRange(Overlaps(start, end, excludeOrderId, o => o.EmployeeIds.Contains(employeeId)).Select(t => t.Replace("ocupada", "ocupado")));
@@ -555,7 +555,7 @@ public static class FleetServiceOrders
             foreach (var (employeeId, member) in snapshot.Members)
                 foreach (var c in snapshot.Credentials[employeeId])
                 {
-                    var day = FleetRules.FromStoredDate(c.ExpirationDateUtc);
+                    var day = c.Expiration;
                     if (day >= start && day <= end)
                         events.Add(new AgendaEvent(day.ToString("yyyy-MM-dd"), "expiration",
                             $"{(snapshot.Employees.TryGetValue(employeeId, out var e) ? e.FullName : "?")} — vence {FleetRules.CredentialLabel(c.Type)}", null, $"/rrhh/choferes-tecnicos/{member.Id}"));

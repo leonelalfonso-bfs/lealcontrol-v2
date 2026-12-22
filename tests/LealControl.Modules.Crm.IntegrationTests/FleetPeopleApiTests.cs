@@ -1,6 +1,10 @@
+using Microsoft.Extensions.DependencyInjection;
+using LealControl.BuildingBlocks.Persistence;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using LealControl.Modules.HumanResources.Infrastructure;
+using Npgsql;
 using Xunit;
 
 namespace LealControl.Modules.Crm.IntegrationTests;
@@ -46,11 +50,15 @@ public sealed class FleetPeopleApiTests : IAsyncLifetime
         Assert.Equal(1, (await Json(await client.GetAsync("/api/v1/fleet/people/available"))).GetArrayLength());
 
         var id = member.GetProperty("id").GetGuid();
-        var credentials = $"/api/v1/fleet/people/{id}/credentials";
-        var license = await Json(await client.PostAsJsonAsync(credentials, new { type = "DrivingLicense", category = "e1", expirationDate = "2026-10-10" }));
-        Assert.Equal("E1", license.GetProperty("category").GetString());
-        Assert.Equal("DueSoon", license.GetProperty("state").GetString());
-        await Json(await client.PostAsJsonAsync(credentials, new { type = "Linti", expirationDate = "2026-09-30" }));
+        // Se cargan en el legajo; Flota las lee de ahí.
+        var documents = $"/api/v1/hr/employees/{juan}/documents";
+        await Json(await client.PostAsJsonAsync(documents, new { documentType = "LicenciaConducir", detail = "e1", number = "123", expiryDate = "2026-10-10" }));
+        await Json(await client.PostAsJsonAsync(documents, new { documentType = "Linti", expiryDate = "2026-09-30" }));
+        // Uno sin fecha no tapa al vencido.
+        await Json(await client.PostAsJsonAsync(documents, new { documentType = "Linti" }));
+        var license = (await Json(await client.GetAsync(documents))).EnumerateArray().Single(d => d.GetProperty("documentType").GetString() == "LicenciaConducir");
+        Assert.Equal("E1", license.GetProperty("detail").GetString());
+        Assert.Equal("PorVencer", license.GetProperty("state").GetString());
 
         var panel = await Json(await client.GetAsync("/api/v1/fleet/people/expirations"));
         Assert.Equal(1, panel.GetProperty("expired").GetInt32());
@@ -58,17 +66,93 @@ public sealed class FleetPeopleApiTests : IAsyncLifetime
         Assert.Equal(0, panel.GetProperty("missing").GetInt32());
 
         // Renovar la licencia y borrar la renovación cargada por error.
-        var renewed = await Json(await client.PostAsJsonAsync(credentials, new { type = "DrivingLicense", category = "E1", expirationDate = "2031-10-10" }));
+        var renewed = await Json(await client.PostAsJsonAsync(documents, new { documentType = "LicenciaConducir", detail = "E1", expiryDate = "2031-10-10" }));
         Assert.Equal(0, (await Json(await client.GetAsync("/api/v1/fleet/people/expirations"))).GetProperty("dueSoon").GetInt32());
-        Assert.Equal(3, (await Json(await client.GetAsync(credentials + "?history=true"))).GetArrayLength());
-        using (var deleted = await client.DeleteAsync($"/api/v1/fleet/credentials/{renewed.GetProperty("id").GetGuid()}"))
+        // Tiene la fecha pero no el PDF: Flota la toma, el legajo pide el archivo.
+        Assert.Equal("SinArchivo", await StateAsync(client, juan, "LicenciaConducir"));
+        using (var deleted = await client.DeleteAsync($"/api/v1/hr/documents/{renewed.GetProperty("id").GetGuid()}"))
             Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
         Assert.Equal(1, (await Json(await client.GetAsync("/api/v1/fleet/people/expirations"))).GetProperty("dueSoon").GetInt32());
 
         // Autoelevadorista: le falta el carnet. Y el aviso personal lo muestra.
         await Json(await client.PostAsJsonAsync("/api/v1/fleet/people", new { employeeId = ana, isForkliftOperator = true }));
         var groups = (await Json(await client.GetAsync("/api/v1/notices/mine"))).GetProperty("groups").EnumerateArray().ToList();
-        var people = groups.Single(g => g.GetProperty("code").GetString() == "fleet.people-credentials");
+        var people = groups.Single(g => g.GetProperty("code").GetString() == "hr.documents-expiring");
         Assert.Contains(people.GetProperty("items").EnumerateArray(), i => i.GetProperty("title").GetString() == "Ruiz, Ana — Carnet de autoelevadorista");
+        Assert.Contains(people.GetProperty("items").EnumerateArray(), i => i.GetProperty("title").GetString() == "Gómez, Juan — LINTI");
+
+        // Lo que pide el rol no se exime: se quita el rol y deja de pedirse.
+        using (var exempt = await client.PostAsJsonAsync($"/api/v1/hr/employees/{juan}/requirement-overrides", new { code = "Linti", mode = "Eximir", reason = "No hace cargas" }))
+            Assert.Equal(HttpStatusCode.BadRequest, exempt.StatusCode);
+        using (var role = await client.PutAsJsonAsync($"/api/v1/fleet/people/{id}", new { employeeId = juan, isDriver = true }))
+            Assert.Equal(HttpStatusCode.NoContent, role.StatusCode);
+        Assert.Null(await StateAsync(client, juan, "Linti"));
+        Assert.Equal("PorVencer", await StateAsync(client, juan, "LicenciaConducir"));
+    }
+
+    private static async Task<string?> StateAsync(HttpClient client, Guid employee, string code)
+    {
+        var row = (await Json(await client.GetAsync($"/api/v1/hr/employees/{employee}/dossier"))).GetProperty("requirements").EnumerateArray()
+            .FirstOrDefault(r => r.GetProperty("code").GetString() == code);
+        return row.ValueKind == JsonValueKind.Undefined ? null : row.GetProperty("state").GetString();
+    }
+
+    [Fact]
+    public async Task Old_fleet_credentials_are_copied_once_to_the_file_without_losing_dates_or_scans()
+    {
+        using var client = _factory.CreateAuthenticatedClient();
+        var juan = await EmployeeAsync(client, "Juan", "Gómez");
+        await Json(await client.PostAsJsonAsync("/api/v1/fleet/people", new { employeeId = juan, isDriver = true }));
+        await using var db = new NpgsqlConnection(_factory.DatabaseConnectionString);
+        await db.OpenAsync();
+        async Task Run(string sql)
+        {
+            await using var cmd = new NpgsqlCommand(sql, db);
+            await cmd.ExecuteNonQueryAsync();
+        }
+        // Lo mismo que hace el arranque sobre una base que ya existe.
+        async Task StartUpAsync()
+        {
+            SchemaInitializationGate.ForgetDatabase(db.Database);
+            using var scope = _factory.Services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<HumanResourcesDbContext>().EnsureHumanResourcesTablesAsync();
+        }
+        // El legajo como estaba antes de esta versión.
+        await Run("""ALTER TABLE hr."EmployeeDocuments" DROP COLUMN "Detail", DROP COLUMN "Number", DROP COLUMN "Issuer", DROP COLUMN "WarnDays";""");
+        // La tabla como quedó en una empresa que ya usaba Flota: vigente con escaneo, su renovación anterior, una carga corregida y otra credencial.
+        await Run("""
+            CREATE TABLE fleet."PersonCredentials" ("Id" uuid PRIMARY KEY, "TenantId" uuid NOT NULL, "EmployeeId" uuid NOT NULL, "Type" integer NOT NULL,
+                "Category" character varying(40), "Number" character varying(60) NOT NULL DEFAULT '', "Issuer" character varying(120),
+                "IssueDateUtc" timestamptz NOT NULL, "ExpirationDateUtc" timestamptz NOT NULL, "AlertDaysBefore" integer NOT NULL DEFAULT 30,
+                "IsActive" boolean NOT NULL DEFAULT true, "CreatedAtUtc" timestamptz NOT NULL,
+                "FileStorageKey" character varying(300), "FileName" character varying(200), "FileContentType" character varying(100));
+            """);
+        await Run($"""
+            INSERT INTO fleet."PersonCredentials" VALUES
+                (gen_random_uuid(), '{CrmWebApplicationFactory.DemoTenantId}', '{juan}', 0, 'B1', '777', 'Municipio', '2024-03-01 12:00Z', '2027-01-10 12:00Z', 120, true, now(), 'k/lic.pdf', 'lic.pdf', 'application/pdf'),
+                (gen_random_uuid(), '{CrmWebApplicationFactory.DemoTenantId}', '{juan}', 0, 'B1', '', NULL, '0001-01-01 00:00Z', '2024-01-10 12:00Z', 30, false, now(), NULL, NULL, NULL),
+                (gen_random_uuid(), '{CrmWebApplicationFactory.DemoTenantId}', '{juan}', 0, 'B1', '', NULL, '0001-01-01 00:00Z', '2072-01-10 12:00Z', 30, false, now(), NULL, NULL, NULL),
+                (gen_random_uuid(), '{CrmWebApplicationFactory.DemoTenantId}', '{juan}', 4, 'Altura', '', NULL, '0001-01-01 00:00Z', '2028-01-10 12:00Z', 30, true, now(), NULL, NULL, NULL);
+            """);
+        await StartUpAsync();
+
+        var documents = $"/api/v1/hr/employees/{juan}/documents";
+        var docs = (await Json(await client.GetAsync(documents))).EnumerateArray().ToList();
+        Assert.Equal(3, docs.Count);
+        var license = docs.Single(d => d.GetProperty("number").GetString() == "777");
+        Assert.Equal("2027-01-10", license.GetProperty("effectiveExpiry").GetString());
+        Assert.True(license.GetProperty("hasFile").GetBoolean());
+        Assert.Equal(120, license.GetProperty("warnDays").GetInt32());
+        Assert.Equal("PorVencer", license.GetProperty("state").GetString()); // 100 días: avisa con 120
+        var panel = await Json(await client.GetAsync("/api/v1/fleet/people/expirations"));
+        Assert.Equal("2027-01-10", Assert.Single(panel.GetProperty("items").EnumerateArray()).GetProperty("expirationDate").GetString());
+
+        // Correrla de nuevo no duplica ni revive uno borrado en el legajo; la tabla vieja queda entera.
+        var other = docs.Single(d => d.GetProperty("documentType").GetString() == "Otro").GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/v1/hr/documents/{other}")).StatusCode);
+        await StartUpAsync();
+        Assert.Equal(2, (await Json(await client.GetAsync(documents))).GetArrayLength());
+        await using var count = new NpgsqlCommand("""SELECT count(*) FROM fleet."PersonCredentials" WHERE "MovedToHrAtUtc" IS NOT NULL""", db);
+        Assert.Equal(4L, await count.ExecuteScalarAsync());
     }
 }

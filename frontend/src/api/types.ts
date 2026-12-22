@@ -1575,7 +1575,7 @@ export type HrDocumentType = {
 };
 
 /** Estado calculado por fecha: nunca se carga a mano. */
-export type DossierState = "Falta" | "Vencido" | "PorVencer" | "SinFecha" | "Vigente";
+export type DossierState = "Falta" | "Vencido" | "PorVencer" | "SinFecha" | "SinArchivo" | "Vigente";
 
 export type DossierDocument = {
   id: string;
@@ -1591,13 +1591,22 @@ export type DossierDocument = {
   daysRemaining?: number | null;
   notes?: string | null;
   uploadedAtUtc: string;
+  /** Categoría de la licencia (B1, C, E1…) u otro detalle. */
+  detail?: string | null;
+  number?: string | null;
+  issuer?: string | null;
+  /** Días de aviso propios; vacío, los del tipo. */
+  warnDays?: number | null;
 };
+
+/** Datos de un documento del legajo, sin el archivo. */
+export type DossierDocumentWrite = Pick<DossierDocument, "issueDate" | "expiryDate" | "notes" | "detail" | "number" | "issuer" | "warnDays">;
 
 export type DossierRequirement = {
   code: string;
   name: string;
   category: string;
-  /** De dónde sale el pedido: "Todos", "Puesto", "Vinculación" o "Agregado". */
+  /** De dónde sale el pedido: "Todos", "Puesto", "Rol", "Vinculación" o "Agregado". */
   source: string;
   state: DossierState;
   documentId?: string | null;
@@ -1786,33 +1795,6 @@ export type FleetMemberWrite = {
   isForkliftOperator: boolean;
   isTechnician: boolean;
   notes?: string;
-};
-
-export type PersonCredential = {
-  id: string;
-  /** Nombre del archivo escaneado, si se cargó. */
-  fileName?: string | null;
-  employeeId: string;
-  type: CredentialType;
-  category?: string | null;
-  number: string;
-  issuer?: string | null;
-  issueDate?: string | null;
-  expirationDate: string;
-  alertDaysBefore: number;
-  isActive: boolean;
-  daysRemaining: number;
-  state: ExpirationState;
-};
-
-export type PersonCredentialWrite = {
-  type: CredentialType;
-  expirationDate: string;
-  category?: string;
-  number?: string;
-  issuer?: string;
-  issueDate?: string;
-  alertDaysBefore: number;
 };
 
 export type PersonExpirationItem = {

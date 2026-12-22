@@ -16,7 +16,6 @@ public sealed class FleetDbContext(DbContextOptions<FleetDbContext> options) : D
     public DbSet<VehicleFuelLog> VehicleFuelLogs => Set<VehicleFuelLog>();
     public DbSet<VehicleMeterReading> VehicleMeterReadings => Set<VehicleMeterReading>();
     public DbSet<FleetMember> Members => Set<FleetMember>();
-    public DbSet<PersonCredential> PersonCredentials => Set<PersonCredential>();
     public DbSet<MaintenancePlan> MaintenancePlans => Set<MaintenancePlan>();
     public DbSet<ServiceOrder> ServiceOrders => Set<ServiceOrder>();
     public DbSet<ServiceOrderItem> ServiceOrderItems => Set<ServiceOrderItem>();
@@ -56,16 +55,6 @@ public sealed class FleetDbContext(DbContextOptions<FleetDbContext> options) : D
             b.HasKey(x => x.Id);
             b.Property(x => x.Notes).HasMaxLength(500);
             b.HasIndex(x => new { x.TenantId, x.EmployeeId }).IsUnique();
-        });
-
-        modelBuilder.Entity<PersonCredential>(b =>
-        {
-            b.ToTable("PersonCredentials");
-            b.HasKey(x => x.Id);
-            b.Property(x => x.Category).HasMaxLength(40);
-            b.Property(x => x.Number).HasMaxLength(60);
-            b.Property(x => x.Issuer).HasMaxLength(120);
-            b.HasIndex(x => new { x.TenantId, x.EmployeeId, x.Type, x.IsActive });
         });
 
         modelBuilder.Entity<ServiceOrder>(b =>
@@ -289,22 +278,6 @@ public sealed class FleetDbContext(DbContextOptions<FleetDbContext> options) : D
             );
             CREATE UNIQUE INDEX IF NOT EXISTS ""UX_Members_Employee"" ON fleet.""Members"" (""TenantId"", ""EmployeeId"");
 
-            CREATE TABLE IF NOT EXISTS fleet.""PersonCredentials"" (
-                ""Id"" uuid PRIMARY KEY,
-                ""TenantId"" uuid NOT NULL,
-                ""EmployeeId"" uuid NOT NULL,
-                ""Type"" integer NOT NULL,
-                ""Category"" character varying(40),
-                ""Number"" character varying(60) NOT NULL DEFAULT '',
-                ""Issuer"" character varying(120),
-                ""IssueDateUtc"" timestamp with time zone NOT NULL,
-                ""ExpirationDateUtc"" timestamp with time zone NOT NULL,
-                ""AlertDaysBefore"" integer NOT NULL DEFAULT 30,
-                ""IsActive"" boolean NOT NULL DEFAULT true,
-                ""CreatedAtUtc"" timestamp with time zone NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS ""IX_PersonCredentials_Employee"" ON fleet.""PersonCredentials"" (""TenantId"", ""EmployeeId"", ""Type"", ""IsActive"");
-
             ALTER TABLE fleet.""VehicleMaintenances"" ADD COLUMN IF NOT EXISTS ""HoursAtService"" numeric(10,2);
             ALTER TABLE fleet.""VehicleMaintenances"" ADD COLUMN IF NOT EXISTS ""PlanIds"" uuid[] NOT NULL DEFAULT ARRAY[]::uuid[];
             ALTER TABLE fleet.""VehicleMaintenances"" ADD COLUMN IF NOT EXISTS ""CreatedBy"" character varying(140);
@@ -366,9 +339,6 @@ public sealed class FleetDbContext(DbContextOptions<FleetDbContext> options) : D
             ALTER TABLE fleet.""VehicleDocuments"" ADD COLUMN IF NOT EXISTS ""FileName"" character varying(200);
             ALTER TABLE fleet.""VehicleDocuments"" ADD COLUMN IF NOT EXISTS ""FileContentType"" character varying(100);
             ALTER TABLE fleet.""VehicleDocuments"" DROP COLUMN IF EXISTS ""FileAttachmentUrl"";
-            ALTER TABLE fleet.""PersonCredentials"" ADD COLUMN IF NOT EXISTS ""FileStorageKey"" character varying(300);
-            ALTER TABLE fleet.""PersonCredentials"" ADD COLUMN IF NOT EXISTS ""FileName"" character varying(200);
-            ALTER TABLE fleet.""PersonCredentials"" ADD COLUMN IF NOT EXISTS ""FileContentType"" character varying(100);
 
             CREATE TABLE IF NOT EXISTS fleet.""ServiceOrderItems"" (
                 ""Id"" uuid PRIMARY KEY,

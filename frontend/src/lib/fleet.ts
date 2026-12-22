@@ -105,7 +105,7 @@ export function requiredDocuments(type: VehicleType): FleetDocType[] {
   }
 }
 
-export const CREDENTIAL_TYPES: { value: CredentialType; label: string }[] = [
+const CREDENTIAL_TYPES: { value: CredentialType; label: string }[] = [
   { value: "DrivingLicense", label: "Licencia de conducir" },
   { value: "Linti", label: "LINTI" },
   { value: "ForkliftOperator", label: "Carnet de autoelevadorista" },
@@ -114,15 +114,6 @@ export const CREDENTIAL_TYPES: { value: CredentialType; label: string }[] = [
 ];
 
 export const credentialLabel = (t: CredentialType) => CREDENTIAL_TYPES.find((x) => x.value === t)?.label ?? t;
-
-/** Credenciales obligatorias según los roles (la misma regla que el servidor). */
-export function requiredCredentials(m: Pick<FleetMember, "isDriver" | "isCargoDriver" | "isForkliftOperator">): CredentialType[] {
-  const list: CredentialType[] = [];
-  if (m.isDriver || m.isCargoDriver) list.push("DrivingLicense");
-  if (m.isCargoDriver) list.push("Linti");
-  if (m.isForkliftOperator) list.push("ForkliftOperator");
-  return list;
-}
 
 export function rolesText(m: Pick<FleetMember, "isDriver" | "isCargoDriver" | "isForkliftOperator" | "isTechnician">): string {
   return [

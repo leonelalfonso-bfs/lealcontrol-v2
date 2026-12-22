@@ -50,9 +50,10 @@ public sealed class PlantAccessPacketApiTests : IAsyncLifetime
         {
             firstName = "Juan", lastName = "Gómez", documentNumber = "30111222", cuil = "20301112220", hireDate = "2020-01-01T00:00:00Z"
         }))).GetProperty("id").GetGuid();
-        var member = (await Json(await client.PostAsJsonAsync("/api/v1/fleet/people", new { employeeId = employee, isDriver = true }))).GetProperty("id").GetGuid();
-        var license = (await Json(await client.PostAsJsonAsync($"/api/v1/fleet/people/{member}/credentials", new { type = "DrivingLicense", category = "B1", expirationDate = "2029-01-10" }))).GetProperty("id").GetGuid();
-        await Json(await client.PostAsync($"/api/v1/fleet/credentials/{license}/file", Pdf("licencia.pdf", "LIC")));
+        // Una licencia ya reemplazada queda como historial: no va.
+        await Json(await client.PostAsJsonAsync($"/api/v1/hr/employees/{employee}/documents", new { documentType = "LicenciaConducir", detail = "B1", expiryDate = "2024-01-10" }));
+        var license = (await Json(await client.PostAsJsonAsync($"/api/v1/hr/employees/{employee}/documents", new { documentType = "LicenciaConducir", detail = "B1", expiryDate = "2029-01-10" }))).GetProperty("id").GetGuid();
+        await Json(await client.PostAsync($"/api/v1/hr/documents/{license}/file", Pdf("licencia.pdf", "LIC")));
         // Documento del legajo de RRHH: va al paquete sin cargarlo dos veces.
         var alta = (await Json(await client.PostAsJsonAsync($"/api/v1/hr/employees/{employee}/documents", new { documentType = "AltaTemprana" }))).GetProperty("id").GetGuid();
         await Json(await client.PostAsync($"/api/v1/hr/documents/{alta}/file", Pdf("alta.pdf", "ALTA")));

@@ -170,7 +170,7 @@ export type MetrologySignatory = { userId: string; fullName: string; title?: str
 
 /** Documento que puede ir en el legajo para ingreso a planta. */
 export type PlantPacketItem = {
-  source: "Credential" | "HrDocument" | "VehicleDocument" | "CompanyDocument"; id: string; ownerType: "Person" | "Vehicle" | "Company"; ownerId: string; ownerName: string;
+  source: "HrDocument" | "VehicleDocument" | "CompanyDocument"; id: string; ownerType: "Person" | "Vehicle" | "Company"; ownerId: string; ownerName: string;
   label: string; number?: string | null; expirationDate?: string | null; state: "Vigente" | "Por vencer" | "Vencido"; hasFile: boolean;
 };
 
@@ -1135,9 +1135,9 @@ export const api = {
   addRequirementOverride: (employeeId: string, body: { code: string; mode: "Agregar" | "Eximir"; reason?: string }) =>
     request<import("./types").DossierOverride>(`/api/v1/hr/employees/${employeeId}/requirement-overrides`, { method: "POST", body: JSON.stringify(body) }),
   removeRequirementOverride: (id: string) => request<void>(`/api/v1/hr/requirement-overrides/${id}`, { method: "DELETE" }),
-  createEmployeeDocument: (employeeId: string, body: { documentType: string; issueDate?: string | null; expiryDate?: string | null; notes?: string | null }) =>
+  createEmployeeDocument: (employeeId: string, body: { documentType: string } & import("./types").DossierDocumentWrite) =>
     request<{ id: string }>(`/api/v1/hr/employees/${employeeId}/documents`, { method: "POST", body: JSON.stringify(body) }),
-  updateEmployeeDocument: (id: string, body: { issueDate?: string | null; expiryDate?: string | null; notes?: string | null }) =>
+  updateEmployeeDocument: (id: string, body: import("./types").DossierDocumentWrite) =>
     request<{ id: string }>(`/api/v1/hr/documents/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   deleteEmployeeDocument: (id: string) => request<void>(`/api/v1/hr/documents/${id}`, { method: "DELETE" }),
   removeEmployeeDocumentFile: (id: string) => request<void>(`/api/v1/hr/documents/${id}/file`, { method: "DELETE" }),
@@ -1320,13 +1320,6 @@ export const api = {
   updateFleetPerson: (id: string, body: import("./types").FleetMemberWrite) =>
     request<void>(`/api/v1/fleet/people/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   removeFleetPerson: (id: string) => request<void>(`/api/v1/fleet/people/${id}`, { method: "DELETE" }),
-  listPersonCredentials: (id: string, history = false) =>
-    request<import("./types").PersonCredential[]>(`/api/v1/fleet/people/${id}/credentials${history ? "?history=true" : ""}`),
-  createPersonCredential: (id: string, body: import("./types").PersonCredentialWrite) =>
-    request<import("./types").PersonCredential>(`/api/v1/fleet/people/${id}/credentials`, { method: "POST", body: JSON.stringify(body) }),
-  updatePersonCredential: (id: string, body: import("./types").PersonCredentialWrite) =>
-    request<import("./types").PersonCredential>(`/api/v1/fleet/credentials/${id}`, { method: "PUT", body: JSON.stringify(body) }),
-  deletePersonCredential: (id: string) => request<void>(`/api/v1/fleet/credentials/${id}`, { method: "DELETE" }),
   getFleetPeopleExpirations: () =>
     request<{ expired: number; dueSoon: number; missing: number; items: import("./types").PersonExpirationItem[] }>("/api/v1/fleet/people/expirations"),
   getMyNotices: () => request<import("./types").MyNotices>("/api/v1/notices/mine"),

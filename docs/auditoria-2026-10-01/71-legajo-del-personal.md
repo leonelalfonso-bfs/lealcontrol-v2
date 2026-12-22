@@ -53,7 +53,8 @@ Orden: etapa 1 del plan 70, después L1, L2 y L3. Vehículos (fotos y cuotas del
 L1 hecha en un solo PR: vinculación, puesto, catálogo, requisitos por puesto y por persona, estado calculado, porcentaje, aviso `hr.documents-expiring`, archivos nuevos a `IFileStorage` y Ayuda. Quedan pendientes:
 
 - Pasar los archivos viejos (data URL) a `IFileStorage`: script con prueba en seco y respaldo. Mientras tanto se siguen abriendo.
-- Juntar las credenciales de choferes y técnicos (licencia, LINTI, autoelevador, apto) con el legajo.
+
+Hecho después: licencia, LINTI, autoelevador y apto de choferes y técnicos se cargan en el legajo y Flota los lee de ahí. Los de la tabla vieja (`fleet."PersonCredentials"`) se copian solos una vez; esa tabla queda de respaldo.
 
 ### PR L1.1: datos y migración
 

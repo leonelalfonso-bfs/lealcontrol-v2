@@ -13,29 +13,23 @@ namespace LealControl.Modules.HumanResources.Infrastructure;
 
 public sealed record PacketItemRef(string Source, Guid Id);
 public sealed record PacketRequest(List<PacketItemRef> Items);
-/// <summary>Documento que puede ir en el legajo: de la empresa, del legajo de RRHH, una credencial de Flota o un vencimiento de una unidad.</summary>
+/// <summary>Documento que puede ir en el legajo: de la empresa, del legajo de RRHH o un vencimiento de una unidad.</summary>
 public sealed record PacketItem(string Source, Guid Id, string OwnerType, Guid OwnerId, string OwnerName, string Label, string? Number,
     string? ExpirationDate, string State, bool HasFile);
 
 /// <summary>
-/// Legajo para ingreso a planta: la documentación de la empresa, de las personas elegidas (legajo de RRHH y credenciales de
-/// Flota) y de las unidades elegidas, en un ZIP con una carpeta por cada una y un índice. Lo de Flota se lee de sus tablas
+/// Legajo para ingreso a planta: la documentación de la empresa, de las personas elegidas (su legajo)
+/// y de las unidades elegidas, en un ZIP con una carpeta por cada una y un índice. Lo de Flota se lee de sus tablas
 /// (si la empresa usa Flota); nada se copia.
 /// </summary>
 public static class PlantAccessPacket
 {
     /// <summary>Documento con lo necesario para abrir su archivo: clave del almacenamiento o data URL (legajo de RRHH).</summary>
     private sealed record Entry(PacketItem Item, string? StorageKey, string? FileName, string? ContentType, string? DataUrl);
-    private sealed record CredentialRow(Guid Id, Guid EmployeeId, int Type, string? Category, string Number, DateTime ExpirationDateUtc, int AlertDaysBefore,
-        string? FileStorageKey, string? FileName, string? FileContentType);
     private sealed record VehicleDocRow(Guid Id, Guid VehicleId, string Vehicle, int DocumentType, string Title, string PolicyOrDocNumber, DateTime ExpirationDateUtc,
         int AlertDaysBefore, string? FileStorageKey, string? FileName, string? FileContentType);
 
     // Mismos nombres que muestra Flota (sus tipos se guardan como número).
-    private static string CredentialLabel(int type) => type switch
-    {
-        0 => "Licencia de conducir", 1 => "LINTI", 2 => "Carnet de autoelevadorista", 3 => "Apto médico", _ => "Otra credencial"
-    };
     private static string VehicleDocLabel(int type) => type switch
     {
         0 => "VTV / RTO", 1 => "Seguro", 2 => "Cédula", 3 => "Oblea GNC", 4 => "SENASA", 5 => "RUTA", 7 => "Matafuego", 8 => "Habilitación autoelevador", _ => "Otro"
@@ -65,27 +59,16 @@ public static class PlantAccessPacket
             }
         }
         var hrTypes = (await HrDossier.CatalogAsync(db, tenantId, ct)).ToDictionary(t => t.Code, StringComparer.OrdinalIgnoreCase);
-        foreach (var d in await db.EmployeeDocuments.AsNoTracking().Where(d => d.TenantId == tenantId && employeeIds.Contains(d.EmployeeId)).ToListAsync(ct))
+        // De cada tipo va el que rige (los renovados quedan como historial); de "Otro", todos.
+        var hrDocs = await db.EmployeeDocuments.AsNoTracking().Where(d => d.TenantId == tenantId && employeeIds.Contains(d.EmployeeId)).ToListAsync(ct);
+        foreach (var g in hrDocs.GroupBy(d => (d.EmployeeId, d.DocumentType, Single: d.DocumentType == "Otro" ? d.Id : Guid.Empty)))
         {
-            var type = hrTypes.GetValueOrDefault(d.DocumentType);
-            if ((type?.Category ?? DocumentCategories.Normalize(d.Category)) == DocumentCategories.Leaving) continue;
-            var exp = HrDossier.EffectiveExpiry(d, type);
+            var type = hrTypes.GetValueOrDefault(g.Key.DocumentType);
+            var (current, _, exp) = HrDossier.Current(g, type, today);
+            if (current is not { } d || (type?.Category ?? DocumentCategories.Normalize(d.Category)) == DocumentCategories.Leaving) continue;
             var hasFile = d.FileStorageKey is not null || !string.IsNullOrEmpty(d.FileUrl);
-            entries.Add(new(new("HrDocument", d.Id, "Person", d.EmployeeId, Name(d.EmployeeId), type?.Name ?? d.DocumentType, null, Day(exp), State(exp, type?.WarnDays ?? 30, today),
-                hasFile), d.FileStorageKey, d.FileName, d.FileContentType, d.FileStorageKey is null ? d.FileUrl : null));
-        }
-        if (employeeIds.Length > 0 && await ExistsAsync(db, "fleet.\"PersonCredentials\"", ct))
-        {
-            var rows = await db.Database.SqlQuery<CredentialRow>($"""
-                SELECT "Id", "EmployeeId", "Type", "Category", "Number", "ExpirationDateUtc", "AlertDaysBefore", "FileStorageKey", "FileName", "FileContentType"
-                FROM fleet."PersonCredentials" WHERE "TenantId" = {tenantId} AND "IsActive" AND "EmployeeId" = ANY({employeeIds})
-                """).ToListAsync(ct);
-            foreach (var c in rows)
-            {
-                var exp = DateOnly.FromDateTime(c.ExpirationDateUtc);
-                entries.Add(new(new("Credential", c.Id, "Person", c.EmployeeId, Name(c.EmployeeId), CredentialLabel(c.Type) + (string.IsNullOrWhiteSpace(c.Category) ? "" : $" {c.Category}"),
-                    string.IsNullOrWhiteSpace(c.Number) ? null : c.Number, Day(exp), State(exp, c.AlertDaysBefore, today), c.FileStorageKey is not null), c.FileStorageKey, c.FileName, c.FileContentType, null));
-            }
+            entries.Add(new(new("HrDocument", d.Id, "Person", d.EmployeeId, Name(d.EmployeeId), $"{type?.Name ?? d.DocumentType} {d.Detail}".Trim(), d.Number, Day(exp),
+                State(exp, d.WarnDays ?? type?.WarnDays ?? 30, today), hasFile), d.FileStorageKey, d.FileName, d.FileContentType, d.FileStorageKey is null ? d.FileUrl : null));
         }
         if (vehicleIds.Length > 0 && await ExistsAsync(db, "fleet.\"VehicleDocuments\"", ct))
         {
