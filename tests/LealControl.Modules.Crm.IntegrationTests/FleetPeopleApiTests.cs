@@ -3,7 +3,9 @@ using LealControl.BuildingBlocks.Persistence;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using LealControl.BuildingBlocks.Persistence;
 using LealControl.Modules.HumanResources.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Xunit;
 
@@ -154,5 +156,67 @@ public sealed class FleetPeopleApiTests : IAsyncLifetime
         Assert.Equal(2, (await Json(await client.GetAsync(documents))).GetArrayLength());
         await using var count = new NpgsqlCommand("""SELECT count(*) FROM fleet."PersonCredentials" WHERE "MovedToHrAtUtc" IS NOT NULL""", db);
         Assert.Equal(4L, await count.ExecuteScalarAsync());
+    }
+}
+
+/// <summary>El arranque en staging copia credenciales sobre un EmployeeDocuments viejo, sin las columnas nuevas.</summary>
+public sealed class FleetCredentialSchemaMigrationTests : IAsyncLifetime
+{
+    private readonly CrmWebApplicationFactory _factory = new();
+    public Task InitializeAsync() => _factory.InitializeAsync();
+    public Task DisposeAsync() => _factory.DisposeAsync();
+
+    [Fact]
+    public async Task Ensure_hr_tables_copies_fleet_credentials_after_adding_missing_document_columns()
+    {
+        using var client = _factory.CreateAuthenticatedClient();
+        var created = await client.PostAsJsonAsync("/api/v1/hr/employees", new
+        {
+            firstName = "Juan", lastName = "Gómez", documentNumber = "30111222", cuil = "20301112220", hireDate = "2020-01-01T00:00:00Z"
+        });
+        Assert.True(created.IsSuccessStatusCode, await created.Content.ReadAsStringAsync());
+        using var createdDoc = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
+        var juan = createdDoc.RootElement.GetProperty("id").GetGuid();
+
+        await using var db = new NpgsqlConnection(_factory.DatabaseConnectionString);
+        await db.OpenAsync();
+        await using (var drop = new NpgsqlCommand("""
+            ALTER TABLE hr."EmployeeDocuments"
+                DROP COLUMN IF EXISTS "FileStorageKey",
+                DROP COLUMN IF EXISTS "FileContentType",
+                DROP COLUMN IF EXISTS "Detail",
+                DROP COLUMN IF EXISTS "Number",
+                DROP COLUMN IF EXISTS "Issuer",
+                DROP COLUMN IF EXISTS "WarnDays"
+            """, db))
+            await drop.ExecuteNonQueryAsync();
+        await using (var create = new NpgsqlCommand("""
+            CREATE TABLE fleet."PersonCredentials" ("Id" uuid PRIMARY KEY, "TenantId" uuid NOT NULL, "EmployeeId" uuid NOT NULL, "Type" integer NOT NULL,
+                "Category" character varying(40), "Number" character varying(60) NOT NULL DEFAULT '', "Issuer" character varying(120),
+                "IssueDateUtc" timestamptz NOT NULL, "ExpirationDateUtc" timestamptz NOT NULL, "AlertDaysBefore" integer NOT NULL DEFAULT 30,
+                "IsActive" boolean NOT NULL DEFAULT true, "CreatedAtUtc" timestamptz NOT NULL,
+                "FileStorageKey" character varying(300), "FileName" character varying(200), "FileContentType" character varying(100))
+            """, db))
+            await create.ExecuteNonQueryAsync();
+        await using (var insert = new NpgsqlCommand($"""
+            INSERT INTO fleet."PersonCredentials" VALUES
+                (gen_random_uuid(), '{CrmWebApplicationFactory.DemoTenantId}', '{juan}', 0, 'B1', '888', 'Municipio',
+                 '2024-03-01 12:00Z', '2027-01-10 12:00Z', 30, true, now(), 'k/lic.pdf', 'lic.pdf', 'application/pdf')
+            """, db))
+            await insert.ExecuteNonQueryAsync();
+
+        SchemaInitializationGate.Reset();
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var hr = scope.ServiceProvider.GetRequiredService<HumanResourcesDbContext>();
+            await hr.EnsureHrTablesAsync();
+        }
+
+        var list = await client.GetAsync($"/api/v1/hr/employees/{juan}/documents");
+        Assert.True(list.IsSuccessStatusCode, await list.Content.ReadAsStringAsync());
+        using var docs = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
+        var row = Assert.Single(docs.RootElement.EnumerateArray());
+        Assert.Equal("888", row.GetProperty("number").GetString());
+        Assert.True(row.GetProperty("hasFile").GetBoolean());
     }
 }
