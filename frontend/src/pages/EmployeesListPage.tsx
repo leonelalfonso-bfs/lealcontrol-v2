@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { HrTabs } from "../components/hr/HrTabs";
 import { api } from "../api/client";
-import { type Employee } from "../api/types";
+import { type DossierSummary, type Employee } from "../api/types";
 import { SearchField } from "../components/ui/SearchField";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 
@@ -13,6 +13,12 @@ export function EmployeesListPage() {
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search);
   const [departmentFilter, setDepartmentFilter] = useState("ALL");
+  const [dossiers, setDossiers] = useState<Map<string, DossierSummary>>(new Map());
+  const [onlyPending, setOnlyPending] = useState(false);
+
+  useEffect(() => {
+    void api.dossierSummary().then((list) => setDossiers(new Map(list.map((d) => [d.employeeId, d])))).catch(() => setDossiers(new Map()));
+  }, []);
 
   useEffect(() => {
     loadEmployees();
@@ -34,6 +40,10 @@ export function EmployeesListPage() {
 
   const filtered = employees.filter((e) => {
     if (departmentFilter !== "ALL" && e.department !== departmentFilter) return false;
+    if (onlyPending) {
+      const d = dossiers.get(e.id);
+      if (!d || d.missing + d.expired + d.dueSoon === 0) return false;
+    }
     return true;
   });
 
@@ -105,6 +115,10 @@ export function EmployeesListPage() {
               ))}
             </select>
           </div>
+          <label className="row" style={{ gap: 6, alignItems: "center" }}>
+            <input type="checkbox" checked={onlyPending} onChange={(e) => setOnlyPending(e.target.checked)} style={{ width: "auto" }} />
+            <span>Solo con faltantes o vencimientos</span>
+          </label>
         </div>
       </div>
 
@@ -167,6 +181,17 @@ export function EmployeesListPage() {
                 </div>
 
                 <div className="t-small muted" style={{ marginTop: "14px", paddingTop: "12px", borderTop: "1px solid var(--lc-surface-2)", display: "grid", gap: "6px" }}>
+                  {dossiers.get(emp.id) && (() => {
+                    const d = dossiers.get(emp.id)!;
+                    const badge = d.missing + d.expired > 0 ? "badge off" : d.dueSoon > 0 ? "badge warn" : "badge ok";
+                    const detail = [d.missing && `${d.missing} faltan`, d.expired && `${d.expired} vencidos`, d.dueSoon && `${d.dueSoon} por vencer`].filter(Boolean).join(" · ");
+                    return (
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                        <span>Legajo:</span>
+                        <span><span className={badge}>{d.completion}%</span>{detail && <span className="muted"> {detail}</span>}</span>
+                      </div>
+                    );
+                  })()}
                   <div style={{ display: "flex", justifyContent: "space-between" }}>
                     <span>CUIL / DNI:</span>
                     <strong className="t-mono">{emp.cuil || emp.documentNumber}</strong>

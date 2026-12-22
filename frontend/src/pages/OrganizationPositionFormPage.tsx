@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, type HrArea } from "../api/client";
-import { type Employee, type OrganizationPosition } from "../api/types";
+import { type Employee, type HrDocumentType, type OrganizationPosition } from "../api/types";
 
 
 export function OrganizationPositionFormPage() {
@@ -28,17 +28,24 @@ export function OrganizationPositionFormPage() {
   const [competencies, setCompetencies] = useState("");
   const [kpis, setKpis] = useState("");
   const [level, setLevel] = useState(3);
+  // Documentos que pide el puesto (además de los que se piden a todos).
+  const [docTypes, setDocTypes] = useState<HrDocumentType[]>([]);
+  const [requirements, setRequirements] = useState<string[]>([]);
 
   useEffect(() => {
     const load = async () => {
       setLoading(true);
       try {
-        const [posList, empList] = await Promise.all([
+        const [posList, empList, types, reqs] = await Promise.all([
           api.listPositions(),
-          api.listEmployees()
+          api.listEmployees(),
+          api.listHrDocumentTypes().catch(() => []),
+          isEditing && id ? api.getPositionRequirements(id).catch(() => []) : Promise.resolve([])
         ]);
         setPositions(posList || []);
         setEmployees(empList || []);
+        setDocTypes(types);
+        setRequirements(reqs);
 
         if (isEditing && id) {
           const current = (posList || []).find((p) => p.id === id);
@@ -88,11 +95,8 @@ export function OrganizationPositionFormPage() {
         level: Number(level)
       };
 
-      if (isEditing && id) {
-        await api.updatePosition(id, payload);
-      } else {
-        await api.createPosition(payload);
-      }
+      const saved = isEditing && id ? await api.updatePosition(id, payload) : await api.createPosition(payload);
+      await api.savePositionRequirements(isEditing && id ? id : saved.id, requirements);
       navigate("/rrhh/organigrama");
     } catch (err: any) {
       setError(err?.message || "Error al guardar el puesto.");
@@ -277,6 +281,31 @@ export function OrganizationPositionFormPage() {
               placeholder="Ej: Calibraciones realizadas dentro de plazo (>95%), 0 no conformidades en auditorías de calidad..."
             />
           </label>
+        </div>
+
+        <div className="card pad stack" style={{ gap: 10 }}>
+          <div>
+            <h2 style={{ margin: 0 }}>📂 Documentos que pide el puesto</h2>
+            <p className="muted t-small" style={{ margin: "4px 0 0" }}>
+              Se suman a los que se piden a todos. Si a alguien no le corresponde uno, se lo exime desde su legajo, con el motivo.
+            </p>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 6 }}>
+            {docTypes.filter((t) => t.isActive && t.category !== "Egreso").map((t) => {
+              const forAll = t.requiredForAll;
+              const checked = forAll || requirements.includes(t.code);
+              return (
+                <label key={t.code} className="row" style={{ gap: 8, alignItems: "center", opacity: forAll ? 0.6 : 1 }}>
+                  <input type="checkbox" style={{ width: "auto" }} checked={checked} disabled={forAll}
+                    onChange={(e) => setRequirements((r) => e.target.checked ? [...r, t.code] : r.filter((c) => c !== t.code))} />
+                  <span>{t.name}{forAll ? <span className="muted t-small"> (se pide a todos)</span> : t.expires ? <span className="muted t-small"> · vence</span> : null}</span>
+                </label>
+              );
+            })}
+          </div>
+          <p className="muted t-small" style={{ margin: 0 }}>
+            ¿Falta un tipo? Se agrega en <Link to="/rrhh/tipos-documento">RRHH → Tipos de documento</Link>.
+          </p>
         </div>
 
         {/* Bottom Action Bar */}

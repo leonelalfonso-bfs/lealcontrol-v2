@@ -2,29 +2,10 @@ import { useEffect, useState, FormEvent, ChangeEvent } from "react";
 import { useCan, usePermissions } from "../context/PermissionsContext";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
-import { provinces, type AgreementDetail, type AgreementSummary, type Employee, type EmployeeSocialSecurity, type EppDelivery, type EmployeeDocument, type Person } from "../api/types";
+import { provinces, type AgreementDetail, type AgreementSummary, type Employee, type EmployeeSocialSecurity, type EppDelivery, type OrganizationPosition, type Person } from "../api/types";
 import { digitsOnly } from "../lib/arContact";
 import { todayAr } from "../lib/dates";
-
-const INGRESO_DOC_TYPES = [
-  { id: "CV", label: "📄 CV Actualizado", description: "Currículum Vitae con experiencia laboral y referencias" },
-  { id: "DNI", label: "🪪 DNI (Frente y Dorso)", description: "Copia legible del Documento Nacional de Identidad" },
-  { id: "CUIL", label: "📑 Constancia de CUIL", description: "Constancia oficial emitida por ANSES / AFIP" },
-  { id: "AltaTemprana", label: "🏛️ Alta Temprana AFIP", description: "Constancia de registro en Mi Simplificación AFIP" },
-  { id: "Preocupacional", label: "🩺 Examen Preocupacional & ART", description: "Apto médico de ingreso y exámenes periódicos de ley" },
-  { id: "CargasFamilia", label: "👨‍👩‍👧 Cargas de Familia (F. 572)", description: "Declaración Jurada deducciones y asignaciones familiares" },
-  { id: "DomicilioReal", label: "🏠 DDJJ Domicilio Real", description: "Declaración Jurada actualizada con factura de servicio" },
-  { id: "TituloEstudios", label: "🎓 Título o Certificado de Estudios", description: "Título secundario, técnico o universitario autenticado" },
-  { id: "DatosBancarios", label: "🏦 Constancia CBU / Cuenta Sueldo", description: "Comprobante de CBU / Alias para acreditación de haberes" },
-  { id: "LicenciaConducir", label: "🚗 Licencia de Conducir / Habilitaciones", description: "Registro de conducir y habilitaciones técnicas operativas" }
-];
-
-const EGRESO_DOC_TYPES = [
-  { id: "ReciboLiquidacionFinal", label: "🧾 Recibo Liquidación Final Firmado", description: "Recibo de haberes finales firmado conforme por el colaborador" },
-  { id: "CertificadoArt80", label: "📜 Certificado de Trabajo (Art. 80 LCT)", description: "Certificado de trabajo y constancia de aportes Art. 80" },
-  { id: "CertificadoAfip57", label: "📊 Certificado Remuneraciones (AFIP PS 6.2)", description: "Formulario oficial AFIP de servicios y remuneraciones históricas" },
-  { id: "TelegramaRenunciaDespido", label: "✉️ Telegrama de Renuncia / Copia CD", description: "Constancia fehaciente de desvinculación laboral" }
-];
+import { EmployeeDossier } from "../components/hr/EmployeeDossier";
 
 /** Situaciones de revista de la guía 15 del Libro de Sueldos Digital de ARCA. */
 const SITUATIONS: [number, string][] = [
@@ -46,8 +27,10 @@ export function EmployeeFormPage() {
   const personIdParam = isEditing ? null : searchParams.get("personId");
   const [person, setPerson] = useState<Person | null>(null);
   const canGiveAccess = useCan("administration", "Admin");
+  const canEditHr = useCan("hr", "Edit");
 
-  const [activeTab, setActiveTab] = useState<"general" | "labor" | "banking" | "documents" | "epp">("general");
+  const [activeTab, setActiveTab] = useState<"general" | "labor" | "banking" | "documents" | "epp">(
+    searchParams.get("tab") === "documents" ? "documents" : "general");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -76,7 +59,7 @@ export function EmployeeFormPage() {
   const [seniorityRecognitionDate, setSeniorityRecognitionDate] = useState("");
   const [terminationDate, setTerminationDate] = useState("");
   const [contractType, setContractType] = useState<number>(0);
-  const [jobTitle, setJobTitle] = useState("Técnico Especialista");
+  const [jobTitle, setJobTitle] = useState("");
   const [department, setDepartment] = useState("Técnica");
   const [costCenter, setCostCenter] = useState("Operaciones");
   const [workplaceLocation, setWorkplaceLocation] = useState("Planta Central");
@@ -111,9 +94,12 @@ export function EmployeeFormPage() {
   const [cbu, setCbu] = useState("");
   const [bankAlias, setBankAlias] = useState("");
 
-  // Documents State
-  const [documents, setDocuments] = useState<EmployeeDocument[]>([]);
-  const [uploadingDocType, setUploadingDocType] = useState<string | null>(null);
+  // Vinculación y puesto (definen qué documentos se piden en el legajo).
+  const [engagementType, setEngagementType] = useState<"Dependencia" | "Contratado">("Dependencia");
+  const [alsoSelfEmployed, setAlsoSelfEmployed] = useState(false);
+  const [positionId, setPositionId] = useState("");
+  const [positions, setPositions] = useState<OrganizationPosition[]>([]);
+  useEffect(() => { void api.listPositions().then(setPositions).catch(() => setPositions([])); }, []);
 
   // EPP Sublist
   const [eppList, setEppList] = useState<EppDelivery[]>([]);
@@ -194,12 +180,10 @@ export function EmployeeFormPage() {
       setCbu(emp.cbu);
       setBankAlias(emp.bankAlias);
 
-      const [epps, docs] = await Promise.all([
-        api.listEmployeeEpps(empId).catch(() => []),
-        api.listEmployeeDocuments(empId).catch(() => [])
-      ]);
-      setEppList(epps);
-      setDocuments(docs);
+      setEngagementType(emp.engagementType === "Contratado" ? "Contratado" : "Dependencia");
+      setAlsoSelfEmployed(Boolean(emp.alsoSelfEmployed));
+      setPositionId(emp.positionId ?? "");
+      setEppList(await api.listEmployeeEpps(empId).catch(() => []));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Error al cargar colaborador");
     } finally {
@@ -250,6 +234,9 @@ export function EmployeeFormPage() {
         seniorityRecognitionDate: seniorityRecognitionDate ? new Date(seniorityRecognitionDate).toISOString() : null,
         terminationDate: terminationDate ? new Date(terminationDate).toISOString() : null,
         contractType,
+        engagementType,
+        alsoSelfEmployed: engagementType === "Dependencia" && alsoSelfEmployed,
+        positionId: positionId || null,
         jobTitle: jobTitle.trim(),
         department: department.trim(),
         costCenter: costCenter.trim(),
@@ -292,100 +279,6 @@ export function EmployeeFormPage() {
     }
   };
 
-  // Upload PDF / Document File
-  const handleFileUpload = async (docType: string, category: "Ingreso" | "Egreso", e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !id) return;
-
-    try {
-      setUploadingDocType(docType);
-      setError(null);
-
-      const reader = new FileReader();
-      reader.onload = async () => {
-        const base64 = reader.result as string;
-        const existing = documents.find((d) => d.documentType === docType);
-
-        if (existing) {
-          await api.updateEmployeeDocument(existing.id, {
-            ...existing,
-            fileName: file.name,
-            fileUrl: base64,
-            status: "Presentado",
-            uploadedAtUtc: new Date().toISOString()
-          });
-        } else {
-          await api.createEmployeeDocument(id, {
-            documentType: docType,
-            category,
-            fileName: file.name,
-            fileUrl: base64,
-            status: "Presentado",
-            uploadedAtUtc: new Date().toISOString()
-          });
-        }
-
-        const updatedDocs = await api.listEmployeeDocuments(id);
-        setDocuments(updatedDocs);
-        setUploadingDocType(null);
-      };
-
-      reader.readAsDataURL(file);
-    } catch (err: any) {
-      setError(err?.message || "Error al subir archivo");
-      setUploadingDocType(null);
-    }
-  };
-
-  const handleViewDoc = (doc: EmployeeDocument) => {
-    if (!doc.fileUrl) {
-      alert("No hay archivo cargado para este documento.");
-      return;
-    }
-    const win = window.open();
-    if (win) {
-      if (doc.fileUrl.startsWith("data:")) {
-        win.document.write(
-          `<iframe src="${doc.fileUrl}" frameborder="0" style="border:0; top:0px; left:0px; bottom:0px; right:0px; width:100%; height:100%;" allowfullscreen></iframe>`
-        );
-        win.document.title = doc.fileName || doc.documentType;
-      } else {
-        win.location.href = doc.fileUrl;
-      }
-    }
-  };
-
-  const handleDownloadDoc = (doc: EmployeeDocument) => {
-    if (!doc.fileUrl) {
-      alert("No hay archivo para descargar.");
-      return;
-    }
-    const a = document.createElement("a");
-    a.href = doc.fileUrl;
-    a.download = doc.fileName || `${doc.documentType}.pdf`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-  };
-
-  const handleDeleteDoc = async (doc: EmployeeDocument) => {
-    if (!window.confirm(`¿Quitar el archivo adjunto de "${doc.fileName || doc.documentType}"?`)) return;
-    try {
-      if (id) {
-        await api.updateEmployeeDocument(doc.id, {
-          ...doc,
-          fileUrl: null,
-          fileName: "",
-          status: "Pendiente"
-        });
-        const updatedDocs = await api.listEmployeeDocuments(id);
-        setDocuments(updatedDocs);
-      }
-    } catch (err: any) {
-      setError(err?.message || "Error al quitar archivo.");
-    }
-  };
-
   const handleAddEpp = async (e: FormEvent) => {
     e.preventDefault();
     if (!id || !newEppItem.trim()) return;
@@ -418,16 +311,6 @@ export function EmployeeFormPage() {
       </div>
     );
   }
-
-  const docMap = new Map(documents.map((d) => [d.documentType, d]));
-  const ingresoPresented = INGRESO_DOC_TYPES.filter((d) => {
-    const doc = docMap.get(d.id);
-    return doc?.status === "Presentado" || Boolean(doc?.fileUrl);
-  }).length;
-  const egresoPresented = EGRESO_DOC_TYPES.filter((d) => {
-    const doc = docMap.get(d.id);
-    return doc?.status === "Presentado" || Boolean(doc?.fileUrl);
-  }).length;
 
   return (
     <div className="page-wide stack" style={{ gap: 20, paddingBottom: 60 }}>
@@ -517,7 +400,7 @@ export function EmployeeFormPage() {
           className={`tab-btn ${activeTab === "documents" ? "active" : ""}`}
           onClick={() => setActiveTab("documents")}
         >
-          📂 4. Legajo Digital ({ingresoPresented}/{INGRESO_DOC_TYPES.length} PDF)
+          📂 4. Legajo
         </button>
         <button
           type="button"
@@ -682,7 +565,37 @@ export function EmployeeFormPage() {
               </select>
             </label>
             <label>
-              Puesto / Cargo *
+              Vinculación *
+              <select value={engagementType} onChange={(e) => setEngagementType(e.target.value === "Contratado" ? "Contratado" : "Dependencia")}>
+                <option value="Dependencia">Relación de dependencia</option>
+                <option value="Contratado">Contratado (monotributo o autónomo)</option>
+              </select>
+              <span className="muted t-small">
+                {engagementType === "Contratado"
+                  ? "No entra en la liquidación de sueldos. El legajo le pide el pago mensual y el seguro de accidentes personales."
+                  : "Cobra sueldo por el sistema."}
+              </span>
+            </label>
+            {engagementType === "Dependencia" && (
+              <label className="row" style={{ gap: 8, alignItems: "center" }}>
+                <input type="checkbox" checked={alsoSelfEmployed} onChange={(e) => setAlsoSelfEmployed(e.target.checked)} style={{ width: "auto" }} />
+                <span>También aporta como autónomo (socio) <span className="muted t-small">— el legajo le pide el pago mensual</span></span>
+              </label>
+            )}
+            <label>
+              Puesto del organigrama
+              <select value={positionId} onChange={(e) => {
+                setPositionId(e.target.value);
+                const p = positions.find((x) => x.id === e.target.value);
+                if (p && !jobTitle.trim()) setJobTitle(p.title);
+              }}>
+                <option value="">Sin puesto</option>
+                {positions.map((p) => <option key={p.id} value={p.id}>{p.title}{p.department ? ` · ${p.department}` : ""}</option>)}
+              </select>
+              <span className="muted t-small">Define qué documentos se le piden en el legajo.</span>
+            </label>
+            <label>
+              Cargo (como figura en el recibo) *
               <input required value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} />
             </label>
             <label>
@@ -899,265 +812,9 @@ export function EmployeeFormPage() {
 
       {/* TAB 4: LEGAJO DIGITAL & DOCUMENTACIÓN (SUBIDA, VISTA Y DESCARGA DE PDF) */}
       {activeTab === "documents" && (
-        <div className="stack" style={{ gap: 20 }}>
-          {!isEditing && (
-            <div className="alert">
-              💡 Guardá primero los datos principales del colaborador para habilitar la subida directa de archivos PDF al legajo digital.
-            </div>
-          )}
-
-          {/* Documentación Activa & Ingreso */}
-          <div className="card pad stack" style={{ gap: 16, borderLeft: "5px solid var(--lc-violet)" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div>
-                <h2 style={{ margin: 0 }}>📂 Documentación Activa & de Ingreso</h2>
-                <p className="muted t-small" style={{ margin: "4px 0 0 0" }}>
-                  Checklist obligatorio de legajo digital con adjuntos PDF conforme normativas laborales y de ART
-                </p>
-              </div>
-              <span className="badge ok t-small" style={{ padding: "6px 12px" }}>
-                Cumplimiento: {ingresoPresented} / {INGRESO_DOC_TYPES.length} ({Math.round((ingresoPresented / INGRESO_DOC_TYPES.length) * 100)}%)
-              </span>
-            </div>
-
-            <div className="table-wrap">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th style={{ width: 240 }}>Documento Requerido</th>
-                    <th>Detalle & Archivo Adjunto</th>
-                    <th className="t-center" style={{ width: 110 }}>Estado</th>
-                    <th className="t-right" style={{ width: 230 }}>Gestión Documental</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {INGRESO_DOC_TYPES.map((doc) => {
-                    const existing = docMap.get(doc.id);
-                    const hasFile = Boolean(existing?.fileUrl);
-                    const isPresented = existing?.status === "Presentado" || hasFile;
-                    const isUploading = uploadingDocType === doc.id;
-
-                    return (
-                      <tr key={doc.id}>
-                        <td>
-                          <strong>{doc.label}</strong>
-                          <div className="muted t-small" style={{ marginTop: 2 }}>{doc.description}</div>
-                        </td>
-                        <td>
-                          {hasFile ? (
-                            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                              <span>📑</span>
-                              <div>
-                                <strong className="t-small" style={{ display: "block" }}>
-                                  {existing?.fileName || `${doc.id}.pdf`}
-                                </strong>
-                                <span className="muted t-small">
-                                  Subido: {existing?.uploadedAtUtc ? new Date(existing.uploadedAtUtc).toLocaleDateString("es-AR") : "Reciente"}
-                                </span>
-                              </div>
-                            </div>
-                          ) : (
-                            <span className="muted t-small" style={{ fontStyle: "italic" }}>
-                              Sin archivo PDF adjunto
-                            </span>
-                          )}
-                        </td>
-                        <td className="t-center">
-                          <span className={`badge ${isPresented ? "ok" : "error"}`} style={{ fontSize: "0.72rem" }}>
-                            {isPresented ? "✓ Presentado" : "Pendiente"}
-                          </span>
-                        </td>
-                        <td className="t-right">
-                          <div className="row" style={{ justifyContent: "flex-end", gap: 6 }}>
-                            {hasFile && existing && (
-                              <>
-                                <button
-                                  type="button"
-                                  className="btn ghost compact"
-                                  title="Ver documento en nueva pestaña"
-                                  onClick={() => handleViewDoc(existing)}
-                                >
-                                  👁️ Ver
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn ghost compact"
-                                  title="Descargar archivo PDF"
-                                  onClick={() => handleDownloadDoc(existing)}
-                                >
-                                  ⬇️ Descargar
-                                </button>
-                              </>
-                            )}
-
-                            {isEditing ? (
-                              <label
-                                className={`btn compact ${hasFile ? "btn-outline" : ""}`}
-                                style={{
-                                  fontSize: "0.75rem",
-                                  padding: "4px 10px",
-                                  cursor: "pointer",
-                                  background: hasFile ? undefined: "linear-gradient(135deg, var(--lc-violet), var(--lc-violet))",
-                                  color: hasFile ? undefined: "var(--lc-surface)"
-                                }}
-                              >
-                                {isUploading ? "Subiendo..." : hasFile ? "🔄 Reemplazar" : "📤 Subir PDF"}
-                                <input
-                                  type="file"
-                                  accept=".pdf,image/*,.doc,.docx"
-                                  style={{ display: "none" }}
-                                  disabled={isUploading}
-                                  onChange={(e) => handleFileUpload(doc.id, "Ingreso", e)}
-                                />
-                              </label>
-                            ) : null}
-
-                            {hasFile && existing && (
-                              <button
-                                type="button"
-                                className="btn ghost compact btn-outline danger"
-                                title="Quitar archivo"
-                                onClick={() => handleDeleteDoc(existing)}
-                              >
-                                🗑️
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Subcategoría: Documentación de Egreso */}
-          <div className="card pad stack alert" style={{ gap: 16, borderLeft: "5px solid var(--lc-danger)" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div>
-                <h2 style={{ margin: 0 }}>🧾 Subcategoría: Documentación de Egreso / Desvinculación</h2>
-                <p className="muted t-small" style={{ margin: "4px 0 0 0" }}>
-                  Comprobantes finales firmados, certificados de trabajo (Art. 80 LCT) y constancias de baja
-                </p>
-              </div>
-              <span className="badge primary t-small" style={{ padding: "6px 12px" }}>
-                {egresoPresented} / {EGRESO_DOC_TYPES.length} PDF Adjuntos
-              </span>
-            </div>
-
-            <div className="table-wrap">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th style={{ width: 260 }}>Documento de Desvinculación</th>
-                    <th>Detalle Legal & Archivo</th>
-                    <th className="t-center" style={{ width: 110 }}>Estado</th>
-                    <th className="t-right" style={{ width: 230 }}>Gestión Documental</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {EGRESO_DOC_TYPES.map((doc) => {
-                    const existing = docMap.get(doc.id);
-                    const hasFile = Boolean(existing?.fileUrl);
-                    const isPresented = existing?.status === "Presentado" || hasFile;
-                    const isUploading = uploadingDocType === doc.id;
-
-                    return (
-                      <tr key={doc.id}>
-                        <td>
-                          <strong className="t-danger">{doc.label}</strong>
-                          <div className="muted t-small" style={{ marginTop: 2 }}>{doc.description}</div>
-                        </td>
-                        <td>
-                          {hasFile ? (
-                            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                              <span>📑</span>
-                              <div>
-                                <strong className="t-small" style={{ display: "block" }}>
-                                  {existing?.fileName || `${doc.id}.pdf`}
-                                </strong>
-                                <span className="muted t-small">
-                                  Subido: {existing?.uploadedAtUtc ? new Date(existing.uploadedAtUtc).toLocaleDateString("es-AR") : "Reciente"}
-                                </span>
-                              </div>
-                            </div>
-                          ) : (
-                            <span className="muted t-small" style={{ fontStyle: "italic" }}>
-                              Sin archivo PDF adjunto
-                            </span>
-                          )}
-                        </td>
-                        <td className="t-center">
-                          <span className={`badge ${isPresented ? "ok" : "ghost"}`} style={{ fontSize: "0.72rem" }}>
-                            {isPresented ? "✓ Completado" : "Pendiente"}
-                          </span>
-                        </td>
-                        <td className="t-right">
-                          <div className="row" style={{ justifyContent: "flex-end", gap: 6 }}>
-                            {hasFile && existing && (
-                              <>
-                                <button
-                                  type="button"
-                                  className="btn ghost compact"
-                                  title="Ver documento en nueva pestaña"
-                                  onClick={() => handleViewDoc(existing)}
-                                >
-                                  👁️ Ver
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn ghost compact"
-                                  title="Descargar archivo PDF"
-                                  onClick={() => handleDownloadDoc(existing)}
-                                >
-                                  ⬇️ Descargar
-                                </button>
-                              </>
-                            )}
-
-                            {isEditing ? (
-                              <label
-                                className={`btn compact ${hasFile ? "btn-outline" : ""}`}
-                                style={{
-                                  fontSize: "0.75rem",
-                                  padding: "4px 10px",
-                                  cursor: "pointer",
-                                  background: hasFile ? undefined: "linear-gradient(135deg, var(--lc-danger), var(--lc-danger))",
-                                  color: hasFile ? undefined: "var(--lc-surface)"
-                                }}
-                              >
-                                {isUploading ? "Subiendo..." : hasFile ? "🔄 Reemplazar" : "📤 Subir PDF"}
-                                <input
-                                  type="file"
-                                  accept=".pdf,image/*,.doc,.docx"
-                                  style={{ display: "none" }}
-                                  disabled={isUploading}
-                                  onChange={(e) => handleFileUpload(doc.id, "Egreso", e)}
-                                />
-                              </label>
-                            ) : null}
-
-                            {hasFile && existing && (
-                              <button
-                                type="button"
-                                className="btn ghost compact btn-outline danger"
-                                title="Quitar archivo"
-                                onClick={() => handleDeleteDoc(existing)}
-                              >
-                                🗑️
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
+        isEditing && id
+          ? <EmployeeDossier employeeId={id} canEdit={canEditHr} />
+          : <div className="alert">💡 Guardá primero los datos del colaborador; después se cargan los documentos del legajo.</div>
       )}
 
       {/* TAB 5: EPP */}

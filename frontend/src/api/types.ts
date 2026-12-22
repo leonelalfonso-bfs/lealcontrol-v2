@@ -1464,6 +1464,12 @@ export type Employee = {
   id: string;
   /** Persona (la misma en todos los módulos). La asigna el sistema. */
   personId?: string | null;
+  /** "Dependencia" o "Contratado" (monotributo o autónomo: no cobra sueldo por el sistema). */
+  engagementType?: "Dependencia" | "Contratado";
+  /** Socio empleado que además aporta como autónomo. */
+  alsoSelfEmployed?: boolean;
+  /** Puesto del organigrama: define qué documentos se le piden. */
+  positionId?: string | null;
   fileNumber: string;
   firstName: string;
   lastName: string;
@@ -1551,19 +1557,73 @@ export type OrganizationPosition = {
   createdAtUtc: string;
 };
 
-export type EmployeeDocument = {
+/** Tipo de documento del legajo (catálogo por empresa). */
+export type HrDocumentType = {
   id: string;
-  employeeId: string;
+  code: string;
+  name: string;
+  description?: string | null;
+  category: "Ingreso" | "Periodico" | "Egreso";
+  expires: boolean;
+  validityMonths?: number | null;
+  warnDays: number;
+  requiresFile: boolean;
+  requiredForAll: boolean;
+  appliesTo: "Todos" | "Dependencia" | "Contratado";
+  isActive: boolean;
+  sortOrder: number;
+};
+
+/** Estado calculado por fecha: nunca se carga a mano. */
+export type DossierState = "Falta" | "Vencido" | "PorVencer" | "SinFecha" | "Vigente";
+
+export type DossierDocument = {
+  id: string;
   documentType: string;
-  category: "Ingreso" | "Egreso" | string;
+  typeName: string;
+  category: string;
   fileName: string;
-  fileUrl?: string | null;
+  hasFile: boolean;
   issueDate?: string | null;
   expiryDate?: string | null;
-  status: "Presentado" | "Pendiente" | "Vencido" | string;
+  effectiveExpiry?: string | null;
+  state: DossierState;
+  daysRemaining?: number | null;
   notes?: string | null;
   uploadedAtUtc: string;
 };
+
+export type DossierRequirement = {
+  code: string;
+  name: string;
+  category: string;
+  /** De dónde sale el pedido: "Todos", "Puesto", "Vinculación" o "Agregado". */
+  source: string;
+  state: DossierState;
+  documentId?: string | null;
+  expiryDate?: string | null;
+  daysRemaining?: number | null;
+};
+
+export type DossierOverride = { id: string; code: string; name: string; mode: "Agregar" | "Eximir"; reason?: string | null };
+
+export type Dossier = {
+  employeeId: string;
+  engagement: "Dependencia" | "Contratado";
+  alsoSelfEmployed: boolean;
+  positionId?: string | null;
+  positionTitle?: string | null;
+  completion: number;
+  required: number;
+  missing: number;
+  expired: number;
+  dueSoon: number;
+  requirements: DossierRequirement[];
+  overrides: DossierOverride[];
+  documents: DossierDocument[];
+};
+
+export type DossierSummary = { employeeId: string; completion: number; required: number; missing: number; expired: number; dueSoon: number };
 
 export type ProcedureManual = {
   id: string;

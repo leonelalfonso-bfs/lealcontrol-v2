@@ -4,7 +4,7 @@ import { HelpManual, ManualPart, Step, Steps, Tip } from "../components/help/Hel
 const SECTIONS = [
   { id: "para-que", title: "Para qué sirve" },
   { id: "legajo", title: "Alta y legajo de un colaborador" },
-  { id: "documentos", title: "Legajo digital: documentos de ingreso y egreso" },
+  { id: "documentos", title: "Legajo: qué se pide, qué falta y qué vence" },
   { id: "epp", title: "Entrega de elementos de protección (EPP)" },
   { id: "organigrama", title: "Organigrama y descripción de puestos" },
   { id: "manuales", title: "Manuales de procedimientos" },
@@ -42,7 +42,13 @@ export function HumanResourcesHelpPage() {
         <Steps>
           <Step title="RRHH → Colaboradores & Legajos → “+ Nuevo Colaborador”." />
           <Step title="“👤 1. Datos Personales”: nombre, DNI, CUIL, fecha de nacimiento, domicilio y contacto de emergencia." />
-          <Step title="“💼 2. Contrato & Convenio”: fecha de ingreso, modalidad, puesto, área, convenio, categoría, obra social y sueldo básico." />
+          <Step title="“💼 2. Contrato & Convenio”: fecha de ingreso, vinculación, puesto del organigrama, cargo, área, convenio, categoría, obra social y sueldo básico.">
+            <strong>Vinculación:</strong> “Relación de dependencia” cobra sueldo por el sistema. “Contratado” es un monotributista o
+            autónomo que presta servicios: no entra en la liquidación de sueldos ni en el Libro de Sueldos, y el legajo le pide el pago
+            mensual y el seguro de accidentes personales. A los socios que son empleados y además aportan como autónomos, marcales
+            “También aporta como autónomo”: siguen en sueldos y el legajo les pide el pago mensual de autónomos.
+            <br /><strong>Puesto:</strong> el del organigrama. Define qué documentos se le piden. El cargo es el texto que figura en el recibo.
+          </Step>
           <Step title="“🏦 3. Datos Bancarios”: banco, CBU (22 dígitos) y alias de la cuenta sueldo." />
           <Step title="Guardá. El legajo queda en la lista con su estado (activo, licencia o baja)." />
         </Steps>
@@ -69,14 +75,40 @@ export function HumanResourcesHelpPage() {
         </p>
       </ManualPart>
 
-      <ManualPart id="documentos" title="3. Legajo digital: documentos de ingreso y egreso">
+      <ManualPart id="documentos" title="3. Legajo: qué se pide, qué falta y qué vence">
+        <p style={{ margin: 0 }}>
+          A cada persona se le piden: los documentos marcados “se pide a todos”, los que pide <strong>su puesto</strong>, los de su
+          <strong> vinculación</strong> (contratados y socios autónomos) y los que se le <strong>agreguen</strong> a ella sola. Lo que no le
+          corresponde se le <strong>exime</strong>, con el motivo. Al que está trabajando se le piden los de ingreso y los periódicos; al dado
+          de baja, los de egreso.
+        </p>
         <Steps>
-          <Step title="En el legajo, “📂 4. Legajo Digital”: subí cada documento en su casillero.">
-            Ingreso: CV, DNI, constancia de CUIL, alta temprana, examen preocupacional, cargas de familia, domicilio, títulos, constancia de CBU
-            y licencias. Egreso: recibo de liquidación final firmado, certificado de trabajo (art. 80), certificado de servicios y telegrama.
+          <Step title="Una vez, en RRHH → Tipos de documento: revisá el catálogo.">
+            Viene cargado con los de siempre más antecedentes penales, IERIC, pago de autónomos o monotributo, seguro de accidentes
+            personales y contrato de locación. En cada uno se define si vence, la vigencia en meses (si no se carga la fecha, se calcula
+            desde la emisión), con cuántos días de anticipación avisa y a quién se le pide.
           </Step>
-          <Step title="El contador del encabezado muestra cuántos documentos de ingreso están presentados." />
+          <Step title="En cada puesto (Organigrama & Puestos → editar): marcá en “Documentos que pide el puesto” lo que corresponde.">
+            Por ejemplo, el técnico de campo: licencia de conducir, antecedentes penales y examen periódico. Un cambio acá se aplica a
+            todos los que tienen ese puesto.
+          </Step>
+          <Step title="En el colaborador, “💼 2.”: elegí su puesto y su vinculación." />
+          <Step title="En “📂 4. Legajo”: arriba está el porcentaje al día y “Qué le falta y qué vence”. Tocá “📤 Subir” en cada uno.">
+            Elegí el archivo (PDF, foto o Word) y la fecha de emisión; si vence, la de vencimiento. El estado (vigente, por vencer,
+            vencido, falta) sale de la fecha: no se marca a mano.
+          </Step>
+          <Step title="Para renovar, “📤 Renovar”: se carga uno nuevo y el anterior queda como historial en “Documentos cargados”." />
+          <Step title="“+ Pedirle otro documento” o “Eximir de un requisito” para los casos especiales de una persona." />
         </Steps>
+        <Tip>
+          En RRHH → Colaboradores, cada tarjeta muestra el porcentaje del legajo y cuántos faltan o vencen. “Solo con faltantes o
+          vencimientos” deja a la vista a quién hay que pedirle algo. Los vencidos y por vencer llegan a “Mis avisos” como
+          “Vencimientos del legajo”.
+        </Tip>
+        <p className="muted t-small" style={{ margin: 0 }}>
+          Licencia, LINTI, carnet de autoelevador y apto médico de choferes y técnicos todavía se cargan en RRHH → Choferes, técnicos y
+          licencias; pasarlos a este legajo es el próximo paso.
+        </p>
       </ManualPart>
 
       <ManualPart id="epp" title="4. Entrega de elementos de protección (EPP)">

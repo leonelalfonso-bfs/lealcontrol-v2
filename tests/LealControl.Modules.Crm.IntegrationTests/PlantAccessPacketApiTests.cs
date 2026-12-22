@@ -53,11 +53,9 @@ public sealed class PlantAccessPacketApiTests : IAsyncLifetime
         var member = (await Json(await client.PostAsJsonAsync("/api/v1/fleet/people", new { employeeId = employee, isDriver = true }))).GetProperty("id").GetGuid();
         var license = (await Json(await client.PostAsJsonAsync($"/api/v1/fleet/people/{member}/credentials", new { type = "DrivingLicense", category = "B1", expirationDate = "2029-01-10" }))).GetProperty("id").GetGuid();
         await Json(await client.PostAsync($"/api/v1/fleet/credentials/{license}/file", Pdf("licencia.pdf", "LIC")));
-        // Documento del legajo de RRHH (se guarda como data URL): va al legajo sin cargarlo dos veces.
-        await Json(await client.PostAsJsonAsync($"/api/v1/hr/employees/{employee}/documents", new
-        {
-            documentType = "AltaTemprana", category = "Ingreso", fileName = "alta.pdf", fileUrl = "data:application/pdf;base64," + Convert.ToBase64String(Encoding.ASCII.GetBytes("%PDF-1.4 ALTA"))
-        }));
+        // Documento del legajo de RRHH: va al paquete sin cargarlo dos veces.
+        var alta = (await Json(await client.PostAsJsonAsync($"/api/v1/hr/employees/{employee}/documents", new { documentType = "AltaTemprana" }))).GetProperty("id").GetGuid();
+        await Json(await client.PostAsync($"/api/v1/hr/documents/{alta}/file", Pdf("alta.pdf", "ALTA")));
 
         // Documentación de la empresa: ART con vencimiento y un procedimiento sin vencimiento (el título es obligatorio).
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/v1/hr/company-documents", new { category = "WorkProcedure", alertDaysBefore = 30 })).StatusCode);
@@ -76,7 +74,7 @@ public sealed class PlantAccessPacketApiTests : IAsyncLifetime
         using var archive = new ZipArchive(await zip.Content.ReadAsStreamAsync());
         var names = archive.Entries.Select(e => e.FullName).ToList();
         Assert.Contains("Gómez, Juan - DNI 30111222/Licencia de conducir B1 - vence 10-01-2029.pdf", names);
-        Assert.Contains("Gómez, Juan - DNI 30111222/Alta temprana.pdf", names);
+        Assert.Contains("Gómez, Juan - DNI 30111222/Alta temprana (ARCA).pdf", names);
         Assert.Contains("AE123BC Toyota Hilux/VTV - RTO - vence 22-08-2028.pdf", names);
         Assert.Contains("Empresa/ART – certificado de cobertura - vence 31-12-2026.pdf", names);
         using var index = new StreamReader(archive.GetEntry("Indice.txt")!.Open());

@@ -64,6 +64,12 @@ public sealed class Employee
     public string? PhotoPath { get; set; }
     /// <summary>Persona (public.people): la misma en todos los módulos. La asigna el sistema, nunca el pedido.</summary>
     public Guid? PersonId { get; set; }
+    /// <summary>"Dependencia" o "Contratado" (monotributista o autónomo que presta servicios: no cobra sueldo por el sistema).</summary>
+    public string EngagementType { get; set; } = Engagements.Employee;
+    /// <summary>Socio que es empleado y además aporta como autónomo: el legajo le pide el pago mensual.</summary>
+    public bool AlsoSelfEmployed { get; set; }
+    /// <summary>Puesto del organigrama: define qué documentos se le piden. Un puesto admite varias personas.</summary>
+    public Guid? PositionId { get; set; }
     public string? Notes { get; set; }
     public DateTime CreatedAtUtc { get; set; }
 
@@ -124,9 +130,12 @@ public sealed class EmployeeDocument
     public string? FileUrl { get; set; }
     public DateTime? IssueDate { get; set; }
     public DateTime? ExpiryDate { get; set; }
-    public string Status { get; set; } = "Presentado"; // "Presentado", "Pendiente", "Vencido"
+    /// <summary>Columna vieja: el estado ahora se calcula por fecha (HrDossier.StateOf) y esto no se lee.</summary>
+    public string Status { get; set; } = "Presentado";
     public string? Notes { get; set; }
     public DateTime UploadedAtUtc { get; set; }
+    public string? FileStorageKey { get; set; }
+    public string? FileContentType { get; set; }
 }
 
 public sealed class ProcedureManual
@@ -186,6 +195,9 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
     public DbSet<Employee> Employees => Set<Employee>();
     public DbSet<OrganizationPosition> Positions => Set<OrganizationPosition>();
     public DbSet<EmployeeDocument> EmployeeDocuments => Set<EmployeeDocument>();
+    public DbSet<HrDocumentType> DocumentTypes => Set<HrDocumentType>();
+    public DbSet<PositionRequirement> PositionRequirements => Set<PositionRequirement>();
+    public DbSet<RequirementOverride> RequirementOverrides => Set<RequirementOverride>();
     public DbSet<CompanyDocument> CompanyDocuments => Set<CompanyDocument>();
     public DbSet<HrArea> Areas => Set<HrArea>();
     public DbSet<ProcedureManual> ProcedureManuals => Set<ProcedureManual>();
@@ -262,7 +274,35 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
             b.Property(x => x.Category).HasMaxLength(40).IsRequired();
             b.Property(x => x.FileName).HasMaxLength(250).IsRequired();
             b.Property(x => x.FileUrl).HasColumnType("text");
+            b.Property(x => x.FileStorageKey).HasMaxLength(300);
+            b.Property(x => x.FileContentType).HasMaxLength(100);
             b.HasIndex(x => new { x.TenantId, x.EmployeeId, x.DocumentType });
+        });
+        modelBuilder.Entity<HrDocumentType>(b =>
+        {
+            b.ToTable("DocumentTypes");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Code).HasMaxLength(80).IsRequired();
+            b.Property(x => x.Name).HasMaxLength(160).IsRequired();
+            b.Property(x => x.Category).HasMaxLength(20).IsRequired();
+            b.Property(x => x.AppliesTo).HasMaxLength(20).IsRequired();
+            b.HasIndex(x => new { x.TenantId, x.Code }).IsUnique();
+        });
+        modelBuilder.Entity<PositionRequirement>(b =>
+        {
+            b.ToTable("PositionRequirements");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.DocumentTypeCode).HasMaxLength(80).IsRequired();
+            b.HasIndex(x => new { x.TenantId, x.PositionId, x.DocumentTypeCode }).IsUnique();
+        });
+        modelBuilder.Entity<RequirementOverride>(b =>
+        {
+            b.ToTable("RequirementOverrides");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.DocumentTypeCode).HasMaxLength(80).IsRequired();
+            b.Property(x => x.Mode).HasMaxLength(20).IsRequired();
+            b.Property(x => x.Reason).HasMaxLength(300);
+            b.HasIndex(x => new { x.TenantId, x.EmployeeId, x.DocumentTypeCode }).IsUnique();
         });
 
         modelBuilder.Entity<ProcedureManual>(b =>
@@ -616,6 +656,47 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
             END $$;
             ALTER TABLE hr.""Employees"" ADD COLUMN IF NOT EXISTS ""PersonId"" uuid;
             CREATE INDEX IF NOT EXISTS ""IX_Employees_PersonId"" ON hr.""Employees"" (""PersonId"");
+
+            -- Plan 71, L1: legajo único (vinculación, puesto, catálogo de documentos y requisitos).
+            ALTER TABLE hr.""Employees"" ADD COLUMN IF NOT EXISTS ""EngagementType"" character varying(20) NOT NULL DEFAULT 'Dependencia';
+            ALTER TABLE hr.""Employees"" ADD COLUMN IF NOT EXISTS ""AlsoSelfEmployed"" boolean NOT NULL DEFAULT false;
+            ALTER TABLE hr.""Employees"" ADD COLUMN IF NOT EXISTS ""PositionId"" uuid;
+            ALTER TABLE hr.""EmployeeDocuments"" ADD COLUMN IF NOT EXISTS ""FileStorageKey"" character varying(300);
+            ALTER TABLE hr.""EmployeeDocuments"" ADD COLUMN IF NOT EXISTS ""FileContentType"" character varying(100);
+            CREATE TABLE IF NOT EXISTS hr.""DocumentTypes"" (
+                ""Id"" uuid PRIMARY KEY,
+                ""TenantId"" uuid NOT NULL,
+                ""Code"" character varying(80) NOT NULL,
+                ""Name"" character varying(160) NOT NULL,
+                ""Description"" text,
+                ""Category"" character varying(20) NOT NULL DEFAULT 'Ingreso',
+                ""Expires"" boolean NOT NULL DEFAULT false,
+                ""ValidityMonths"" integer,
+                ""WarnDays"" integer NOT NULL DEFAULT 30,
+                ""RequiresFile"" boolean NOT NULL DEFAULT true,
+                ""RequiredForAll"" boolean NOT NULL DEFAULT false,
+                ""AppliesTo"" character varying(20) NOT NULL DEFAULT 'Todos',
+                ""IsActive"" boolean NOT NULL DEFAULT true,
+                ""SortOrder"" integer NOT NULL DEFAULT 0
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS ""UX_DocumentTypes_Tenant_Code"" ON hr.""DocumentTypes"" (""TenantId"", ""Code"");
+            CREATE TABLE IF NOT EXISTS hr.""PositionRequirements"" (
+                ""Id"" uuid PRIMARY KEY,
+                ""TenantId"" uuid NOT NULL,
+                ""PositionId"" uuid NOT NULL,
+                ""DocumentTypeCode"" character varying(80) NOT NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS ""UX_PositionRequirements"" ON hr.""PositionRequirements"" (""TenantId"", ""PositionId"", ""DocumentTypeCode"");
+            CREATE TABLE IF NOT EXISTS hr.""RequirementOverrides"" (
+                ""Id"" uuid PRIMARY KEY,
+                ""TenantId"" uuid NOT NULL,
+                ""EmployeeId"" uuid NOT NULL,
+                ""DocumentTypeCode"" character varying(80) NOT NULL,
+                ""Mode"" character varying(20) NOT NULL,
+                ""Reason"" character varying(300),
+                ""CreatedAtUtc"" timestamp with time zone NOT NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS ""UX_RequirementOverrides"" ON hr.""RequirementOverrides"" (""TenantId"", ""EmployeeId"", ""DocumentTypeCode"");
             ALTER TABLE hr.""Employees"" ADD COLUMN IF NOT EXISTS ""IsUnionMember"" boolean NOT NULL DEFAULT false;
             ALTER TABLE hr.""Employees"" ADD COLUMN IF NOT EXISTS ""SocialSecuritySituation"" integer NOT NULL DEFAULT 1;
             ALTER TABLE hr.""Employees"" ADD COLUMN IF NOT EXISTS ""SocialSecurityCondition"" integer NOT NULL DEFAULT 1;
@@ -844,9 +925,23 @@ public static class HumanResourcesModule
         services.AddTenantDbContext<HumanResourcesDbContext>(HumanResourcesDbContext.Schema);
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<LealControl.BuildingBlocks.Notices.INoticeProvider, CompanyDocumentNotices>();
+        services.AddSingleton<LealControl.BuildingBlocks.Notices.INoticeProvider, HrDocumentNotices>();
         services.AddScoped<LealControl.Modules.Accounting.Contracts.Posting.IAccountingDocumentSource, Payroll.PayrollAccountingSource>();
 
         return services;
+    }
+
+    /// <summary>Vinculación y puesto. Con puesto y sin cargo escrito, el cargo es el nombre del puesto.</summary>
+    private static async Task<string?> ApplyPositionAsync(HumanResourcesDbContext db, Guid tenantId, Employee target, Employee body, CancellationToken ct)
+    {
+        target.EngagementType = Engagements.Normalize(body.EngagementType);
+        target.AlsoSelfEmployed = target.EngagementType == Engagements.Employee && body.AlsoSelfEmployed;
+        target.PositionId = body.PositionId;
+        if (body.PositionId is not { } positionId) return null;
+        var title = await db.Positions.AsNoTracking().Where(p => p.Id == positionId && p.TenantId == tenantId).Select(p => p.Title).FirstOrDefaultAsync(ct);
+        if (title is null) return "Ese puesto no existe.";
+        if (string.IsNullOrWhiteSpace(target.JobTitle)) target.JobTitle = title;
+        return null;
     }
 
     private static PersonData PersonDataOf(Employee e) =>
@@ -858,16 +953,16 @@ public static class HumanResourcesModule
         group.MapCompanyDocuments();
         group.MapHrAreas();
         group.MapPlantAccessPacket();
+        group.MapHrDossier();
 
         // -------------------------------------------------------------
         // DASHBOARD SUMMARY
         // -------------------------------------------------------------
-        group.MapGet("/dashboard-summary", async (HumanResourcesDbContext db, ITenantContext tenant, CancellationToken ct) =>
+        group.MapGet("/dashboard-summary", async (HumanResourcesDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct) =>
         {
             var tenantId = tenant.TenantId.Value;
             var employees = await db.Employees.AsNoTracking().Where(x => x.TenantId == tenantId).ToListAsync(ct);
             var positions = await db.Positions.AsNoTracking().Where(x => x.TenantId == tenantId).ToListAsync(ct);
-            var documents = await db.EmployeeDocuments.AsNoTracking().Where(x => x.TenantId == tenantId).ToListAsync(ct);
             var manuals = await db.ProcedureManuals.AsNoTracking().Where(x => x.TenantId == tenantId).ToListAsync(ct);
 
             var activeCount = employees.Count(x => x.Status == EmployeeStatus.Active);
@@ -879,8 +974,11 @@ public static class HumanResourcesModule
                 .Select(g => new { department = g.Key, count = g.Count() })
                 .ToList();
 
-            var now = DateTime.UtcNow;
-            var expiringDocs = documents.Where(d => d.ExpiryDate.HasValue && d.ExpiryDate.Value <= now.AddDays(30)).ToList();
+            // Vencidos y por vencer del legajo de quienes siguen trabajando, calculados como en "Mis avisos".
+            var current = employees.Where(x => x.Status != EmployeeStatus.Terminated).ToList();
+            var snapshot = await HrDossier.LoadAsync(db, tenantId, current.Select(x => x.Id).ToList(), ct);
+            var today = HrDossier.Today(clock);
+            var expiringDocsCount = current.Sum(e => { var d = HrDossier.Build(e, snapshot, today); return d.Expired + d.DueSoon; });
 
             return Results.Ok(new
             {
@@ -891,7 +989,7 @@ public static class HumanResourcesModule
                 positionsCount = positions.Count,
                 coveredPositions = positions.Count(p => p.AssignedEmployeeId.HasValue),
                 manualsCount = manuals.Count,
-                expiringDocsCount = expiringDocs.Count,
+                expiringDocsCount,
                 departmentDistribution = depts
             });
         });
@@ -938,6 +1036,7 @@ public static class HumanResourcesModule
                 body.HourlyRate = 0;
             }
             if (Payroll.EmployeeRules.Validate(body) is { } invalid) return Results.BadRequest(new { message = invalid });
+            if (await ApplyPositionAsync(db, tenantId, body, body, ct) is { } badPosition) return Results.BadRequest(new { message = badPosition });
             body.Id = Guid.NewGuid();
             body.TenantId = tenantId;
             body.CreatedAtUtc = DateTime.UtcNow;
@@ -989,6 +1088,7 @@ public static class HumanResourcesModule
             emp.TerminationDate = body.TerminationDate;
             emp.ContractType = body.ContractType;
             emp.JobTitle = body.JobTitle;
+            if (await ApplyPositionAsync(db, tenantId, emp, body, ct) is { } badPosition) return Results.BadRequest(new { message = badPosition });
             emp.Department = body.Department;
             emp.CostCenter = body.CostCenter;
             emp.WorkplaceLocation = body.WorkplaceLocation;
@@ -1116,57 +1216,54 @@ public static class HumanResourcesModule
         // -------------------------------------------------------------
         // EMPLOYEE DIGITAL DOSSIER (LEGAJO DIGITAL DOCUMENTS)
         // -------------------------------------------------------------
-        group.MapGet("/employees/{employeeId:guid}/documents", async (Guid employeeId, HumanResourcesDbContext db, ITenantContext tenant, CancellationToken ct) =>
+        // Los documentos de una persona: el estado se calcula por fecha y el archivo va aparte (POST /documents/{id}/file).
+        group.MapGet("/employees/{employeeId:guid}/documents", async (Guid employeeId, HumanResourcesDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct) =>
         {
             var tenantId = tenant.TenantId.Value;
-            var docs = await db.EmployeeDocuments.AsNoTracking()
-                .Where(x => x.TenantId == tenantId && x.EmployeeId == employeeId)
-                .OrderBy(x => x.Category)
-                .ThenBy(x => x.DocumentType)
-                .ToListAsync(ct);
-            return Results.Ok(docs);
+            var e = await db.Employees.AsNoTracking().FirstOrDefaultAsync(x => x.Id == employeeId && x.TenantId == tenantId, ct);
+            if (e is null) return Results.NotFound(new { message = "Colaborador no encontrado." });
+            var s = await HrDossier.LoadAsync(db, tenantId, [employeeId], ct);
+            return Results.Ok(HrDossier.Build(e, s, HrDossier.Today(clock)).Documents);
         });
 
         group.MapPost("/employees/{employeeId:guid}/documents", async (Guid employeeId, EmployeeDocument body, HumanResourcesDbContext db, ITenantContext tenant, CancellationToken ct) =>
         {
             var tenantId = tenant.TenantId.Value;
-            body.Id = Guid.NewGuid();
-            body.TenantId = tenantId;
-            body.EmployeeId = employeeId;
-            body.UploadedAtUtc = DateTime.UtcNow;
-
-            db.EmployeeDocuments.Add(body);
+            if (!await db.Employees.AnyAsync(x => x.Id == employeeId && x.TenantId == tenantId, ct)) return Results.NotFound(new { message = "Colaborador no encontrado." });
+            var type = (await HrDossier.CatalogAsync(db, tenantId, ct)).FirstOrDefault(t => string.Equals(t.Code, body.DocumentType?.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (type is null) return Results.BadRequest(new { message = "Elegí el tipo de documento." });
+            var doc = new EmployeeDocument
+            {
+                Id = Guid.NewGuid(), TenantId = tenantId, EmployeeId = employeeId, DocumentType = type.Code, Category = type.Category,
+                FileName = "", IssueDate = HrDossier.DateOnlyUtc(body.IssueDate), ExpiryDate = HrDossier.DateOnlyUtc(body.ExpiryDate), Notes = string.IsNullOrWhiteSpace(body.Notes) ? null : body.Notes.Trim(),
+                UploadedAtUtc = DateTime.UtcNow
+            };
+            db.EmployeeDocuments.Add(doc);
             await db.SaveChangesAsync(ct);
-            return Results.Created($"/api/v1/hr/documents/{body.Id}", body);
+            return Results.Created($"/api/v1/hr/documents/{doc.Id}", new { doc.Id });
         });
 
         group.MapPut("/documents/{id:guid}", async (Guid id, EmployeeDocument body, HumanResourcesDbContext db, ITenantContext tenant, CancellationToken ct) =>
         {
             var tenantId = tenant.TenantId.Value;
             var doc = await db.EmployeeDocuments.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, ct);
-            if (doc is null) return Results.NotFound("Documento no encontrado");
-
-            doc.DocumentType = body.DocumentType;
-            doc.Category = body.Category;
-            doc.FileName = body.FileName;
-            doc.FileUrl = body.FileUrl;
-            doc.IssueDate = body.IssueDate;
-            doc.ExpiryDate = body.ExpiryDate;
-            doc.Status = body.Status;
-            doc.Notes = body.Notes;
-
+            if (doc is null) return Results.NotFound(new { message = "Documento no encontrado." });
+            doc.IssueDate = HrDossier.DateOnlyUtc(body.IssueDate);
+            doc.ExpiryDate = HrDossier.DateOnlyUtc(body.ExpiryDate);
+            doc.Notes = string.IsNullOrWhiteSpace(body.Notes) ? null : body.Notes.Trim();
             await db.SaveChangesAsync(ct);
-            return Results.Ok(doc);
+            return Results.Ok(new { doc.Id });
         });
 
-        group.MapDelete("/documents/{id:guid}", async (Guid id, HumanResourcesDbContext db, ITenantContext tenant, CancellationToken ct) =>
+        group.MapDelete("/documents/{id:guid}", async (Guid id, HumanResourcesDbContext db, ITenantContext tenant, LealControl.BuildingBlocks.Storage.IFileStorage storage, CancellationToken ct) =>
         {
             var tenantId = tenant.TenantId.Value;
             var doc = await db.EmployeeDocuments.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, ct);
             if (doc is null) return Results.NotFound();
-
+            var key = doc.FileStorageKey;
             db.EmployeeDocuments.Remove(doc);
             await db.SaveChangesAsync(ct);
+            if (key is not null) await storage.DeleteAsync(key, ct);
             return Results.NoContent();
         });
 

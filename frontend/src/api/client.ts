@@ -136,6 +136,15 @@ async function requestAllDirectory(role: string, search = ""): Promise<CustomerS
   return page.items;
 }
 
+const EMPLOYEE_STATUS = ["Active", "Leave", "Terminated"];
+const CONTRACT_TYPES = ["Indefinite", "FixedTerm", "Eventual", "TrialPeriod", "Internship"];
+
+/** La API manda los enums como texto ("Active"); las pantallas de RRHH trabajan con el número (0 = Activo). */
+function employeeCodes(e: import("./types").Employee): import("./types").Employee {
+  const code = (value: unknown, names: string[]) => typeof value === "string" ? Math.max(0, names.indexOf(value)) : Number(value ?? 0);
+  return { ...e, status: code(e.status, EMPLOYEE_STATUS), contractType: code(e.contractType, CONTRACT_TYPES) };
+}
+
 async function requestBlob(path: string, body?: object): Promise<Blob> {
   const normalToken = typeof window !== "undefined" ? localStorage.getItem("leal_token") : null;
   const superToken = typeof window !== "undefined" ? localStorage.getItem("leal_superadmin_token") : null;
@@ -1094,9 +1103,9 @@ export const api = {
 
   listEmployees: (search?: string) => {
     const q = search ? `?search=${encodeURIComponent(search)}` : "";
-    return request<import("./types").Employee[]>(`/api/v1/hr/employees${q}`);
+    return request<import("./types").Employee[]>(`/api/v1/hr/employees${q}`).then((list) => list.map(employeeCodes));
   },
-  getEmployee: (id: string) => request<import("./types").Employee>(`/api/v1/hr/employees/${id}`),
+  getEmployee: (id: string) => request<import("./types").Employee>(`/api/v1/hr/employees/${id}`).then(employeeCodes),
   createEmployee: (body: Partial<import("./types").Employee>, personId?: string) =>
     request<import("./types").Employee>(`/api/v1/hr/employees${personId ? `?personId=${encodeURIComponent(personId)}` : ""}`, { method: "POST", body: JSON.stringify(body) }),
   updateEmployee: (id: string, body: Partial<import("./types").Employee>) =>
@@ -1114,15 +1123,24 @@ export const api = {
   deletePosition: (id: string) =>
     request<void>(`/api/v1/hr/positions/${id}`, { method: "DELETE" }),
 
-  // Legajo Digital y Documentos
-  listEmployeeDocuments: (employeeId: string) =>
-    request<import("./types").EmployeeDocument[]>(`/api/v1/hr/employees/${employeeId}/documents`),
-  createEmployeeDocument: (employeeId: string, body: Partial<import("./types").EmployeeDocument>) =>
-    request<import("./types").EmployeeDocument>(`/api/v1/hr/employees/${employeeId}/documents`, { method: "POST", body: JSON.stringify(body) }),
-  updateEmployeeDocument: (id: string, body: Partial<import("./types").EmployeeDocument>) =>
-    request<import("./types").EmployeeDocument>(`/api/v1/hr/documents/${id}`, { method: "PUT", body: JSON.stringify(body) }),
-  deleteEmployeeDocument: (id: string) =>
-    request<void>(`/api/v1/hr/documents/${id}`, { method: "DELETE" }),
+  // Legajo (plan 71, L1): catálogo, requisitos por puesto y por persona, documentos con estado calculado.
+  listHrDocumentTypes: () => request<import("./types").HrDocumentType[]>("/api/v1/hr/document-types"),
+  saveHrDocumentType: (id: string | null, body: Omit<import("./types").HrDocumentType, "id" | "code" | "sortOrder">) =>
+    request<import("./types").HrDocumentType>(`/api/v1/hr/document-types${id ? `/${id}` : ""}`, { method: id ? "PUT" : "POST", body: JSON.stringify(body) }),
+  getPositionRequirements: (positionId: string) => request<string[]>(`/api/v1/hr/positions/${positionId}/requirements`),
+  savePositionRequirements: (positionId: string, codes: string[]) =>
+    request<string[]>(`/api/v1/hr/positions/${positionId}/requirements`, { method: "PUT", body: JSON.stringify({ codes }) }),
+  getDossier: (employeeId: string) => request<import("./types").Dossier>(`/api/v1/hr/employees/${employeeId}/dossier`),
+  dossierSummary: () => request<import("./types").DossierSummary[]>("/api/v1/hr/dossier-summary"),
+  addRequirementOverride: (employeeId: string, body: { code: string; mode: "Agregar" | "Eximir"; reason?: string }) =>
+    request<import("./types").DossierOverride>(`/api/v1/hr/employees/${employeeId}/requirement-overrides`, { method: "POST", body: JSON.stringify(body) }),
+  removeRequirementOverride: (id: string) => request<void>(`/api/v1/hr/requirement-overrides/${id}`, { method: "DELETE" }),
+  createEmployeeDocument: (employeeId: string, body: { documentType: string; issueDate?: string | null; expiryDate?: string | null; notes?: string | null }) =>
+    request<{ id: string }>(`/api/v1/hr/employees/${employeeId}/documents`, { method: "POST", body: JSON.stringify(body) }),
+  updateEmployeeDocument: (id: string, body: { issueDate?: string | null; expiryDate?: string | null; notes?: string | null }) =>
+    request<{ id: string }>(`/api/v1/hr/documents/${id}`, { method: "PUT", body: JSON.stringify(body) }),
+  deleteEmployeeDocument: (id: string) => request<void>(`/api/v1/hr/documents/${id}`, { method: "DELETE" }),
+  removeEmployeeDocumentFile: (id: string) => request<void>(`/api/v1/hr/documents/${id}/file`, { method: "DELETE" }),
 
   // Manuales de Procedimientos
   listHrAreas: () => request<HrArea[]>("/api/v1/hr/areas"),
@@ -1265,7 +1283,7 @@ export const api = {
     if (!response.ok) {
       const text = await response.text();
       let message = text;
-      try { message = JSON.parse(text).detail ?? text; } catch { /* texto plano */ }
+      try { const parsed = JSON.parse(text); message = parsed.detail ?? parsed.message ?? text; } catch { /* texto plano */ }
       throw new Error(message || `Error (${response.status})`);
     }
     return response.json() as Promise<{ fileName: string }>;

@@ -310,6 +310,7 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
       { path: "/rrhh/personas", label: "Personas", icon: "🧑‍🤝‍🧑" },
       { path: "/rrhh/choferes-tecnicos", label: "Choferes, técnicos y licencias", icon: "🪪" },
       { path: "/rrhh/organigrama", label: "Organigrama & Puestos", icon: "🏢" },
+      { path: "/rrhh/tipos-documento", label: "Tipos de documento", icon: "🗂️" },
       { path: "/rrhh/manuales", label: "Manuales de Procedimientos", icon: "📖" },
       { path: "/rrhh/documentacion-empresa", label: "Documentación de la empresa", icon: "🗂️" },
       { path: "/rrhh/legajo-ingreso-planta", label: "Legajo para ingreso a planta", icon: "📦" },
