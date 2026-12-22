@@ -35,7 +35,6 @@ public static partial class FleetRules
     {
         var list = new List<CredentialType>();
         if (member.IsDriver || member.IsCargoDriver) list.Add(CredentialType.DrivingLicense);
-        if (member.IsCargoDriver) list.Add(CredentialType.Linti);
         if (member.IsForkliftOperator) list.Add(CredentialType.ForkliftOperator);
         return list;
     }
@@ -43,7 +42,6 @@ public static partial class FleetRules
     public static string CredentialLabel(CredentialType type) => type switch
     {
         CredentialType.DrivingLicense => "Licencia de conducir",
-        CredentialType.Linti => "LINTI",
         CredentialType.ForkliftOperator => "Carnet de autoelevadorista",
         CredentialType.MedicalFitness => "Apto médico",
         _ => "Otra"
@@ -73,8 +71,7 @@ public static partial class FleetRules
     /// <summary>Documentación que una unidad de ese tipo tiene que tener vigente.</summary>
     public static IReadOnlyList<FleetDocType> RequiredDocuments(VehicleType type) => type switch
     {
-        VehicleType.Truck or VehicleType.TractorUnit => [FleetDocType.VtvRto, FleetDocType.InsurancePolicy, FleetDocType.Ruta],
-        VehicleType.Pickup or VehicleType.Van or VehicleType.Car or VehicleType.SemiTrailer or VehicleType.Trailer =>
+        VehicleType.Truck or VehicleType.TractorUnit or VehicleType.Pickup or VehicleType.Van or VehicleType.Car or VehicleType.SemiTrailer or VehicleType.Trailer =>
             [FleetDocType.VtvRto, FleetDocType.InsurancePolicy],
         VehicleType.Forklift => [FleetDocType.ForkliftCertification],
         _ => []

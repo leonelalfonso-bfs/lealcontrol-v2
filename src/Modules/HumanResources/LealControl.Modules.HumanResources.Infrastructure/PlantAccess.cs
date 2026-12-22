@@ -119,7 +119,7 @@ public static class PlantAccess
     [
         .. CompanyDocuments.Categories.Select(c => new PlantAccessOption($"company:{c.Key}", "Empresa", c.Value)),
         .. (await HrDossier.CatalogAsync(db, tenantId, ct)).Where(t => t.IsActive && t.Category != DocumentCategories.Leaving).Select(t => new PlantAccessOption($"person:{t.Code}", "Cada persona", t.Name)),
-        .. new[] { 0, 1, 2, 3, 4, 5, 7, 8 }.Select(t => new PlantAccessOption($"vehicle:{t}", "Cada unidad", PlantAccessPacket.VehicleDocLabel(t)))
+        .. new[] { 0, 1, 2, 3, 4, 7, 8 }.Select(t => new PlantAccessOption($"vehicle:{t}", "Cada unidad", PlantAccessPacket.VehicleDocLabel(t)))
     ];
 
     /// <summary>Solo la casilla elegida o rrhh@: nunca otra, para que la documentación del personal no salga de ventas.</summary>

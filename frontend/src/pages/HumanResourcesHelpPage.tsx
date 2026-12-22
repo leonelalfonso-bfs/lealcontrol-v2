@@ -67,7 +67,7 @@ export function HumanResourcesHelpPage() {
         </p>
         <p style={{ margin: 0 }}>
           <strong>RRHH → Choferes, técnicos y licencias</strong> (antes estaba en Flota): marcá quién es chofer, chofer de cargas,
-          autoelevadorista o técnico. En su ficha está su legajo, donde se cargan licencia, LINTI, carnet y apto médico. Flota los usa
+          autoelevadorista o técnico. En su ficha está su legajo, donde se cargan licencia, carnet y apto médico. Flota los usa
           para asignar trabajos y cargas de combustible, pero no los modifica. Los vencimientos llegan a “Mis avisos” de quien tiene RRHH.
         </p>
         <p style={{ margin: 0 }}>
@@ -114,7 +114,7 @@ export function HumanResourcesHelpPage() {
           “Vencimientos del legajo”.
         </Tip>
         <p className="muted t-small" style={{ margin: 0 }}>
-          La licencia, el LINTI, el carnet de autoelevador y el apto médico se cargan acá, una sola vez, con categoría, número y emisor.
+          La licencia, el carnet de autoelevador y el apto médico se cargan acá, una sola vez, con categoría, número y emisor.
           A quien tiene rol de chofer, chofer de cargas o autoelevadorista (RRHH → Choferes, técnicos y licencias) se le piden solos y no se
           eximen: si no le corresponde, se le quita el rol. Flota los lee para dejar asignar a la persona; lo que está cargado sin fecha de
           vencimiento no le sirve. “Falta el archivo” quiere decir que está la fecha pero no el PDF o la foto.
@@ -206,7 +206,7 @@ export function HumanResourcesHelpPage() {
       <ManualPart id="legajo-planta" title="6 ter. Legajo para ingreso a planta">
         <Steps>
           <Step title="RRHH → Legajo para ingreso a planta → tildá las personas y, si van con vehículo, las unidades. Sirve para armarlo suelto; si hay una orden de servicio, usá “Ingresos a planta”." />
-          <Step title="Se juntan solos: la documentación de la empresa (casilla “Incluir…”), el legajo de RRHH de cada persona (DNI, alta temprana, licencia, LINTI, apto…; de cada uno, el vigente) y los vencimientos de cada unidad (VTV, seguro, cédula…).">
+          <Step title="Se juntan solos: la documentación de la empresa (casilla “Incluir…”), el legajo de RRHH de cada persona (DNI, alta temprana, licencia, apto…; de cada uno, el vigente) y los vencimientos de cada unidad (VTV, seguro, cédula…).">
             Aparece cada documento con su vencimiento y estado. Van tildados los que tienen archivo y no están vencidos; los vencidos y los que no
             tienen archivo se avisan arriba.
           </Step>

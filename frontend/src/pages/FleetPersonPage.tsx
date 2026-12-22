@@ -70,7 +70,7 @@ export function FleetPersonPage() {
         <div className="row" style={{ gap: 16, flexWrap: "wrap" }}>
           {([
             ["isDriver", "Chofer"],
-            ["isCargoDriver", "Chofer de cargas (LINTI)"],
+            ["isCargoDriver", "Chofer de cargas (licencia profesional)"],
             ["isForkliftOperator", "Autoelevadorista"],
             ["isTechnician", "Técnico"]
           ] as const).map(([key, label]) => (

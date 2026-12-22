@@ -309,7 +309,7 @@ public static class FleetModule
         });
 
         // -------------------------------------------------------------
-        // VENCIMIENTOS (VTV, seguro, RUTA, matafuego, habilitación...)
+        // VENCIMIENTOS (VTV, seguro, matafuego, habilitación...)
         // -------------------------------------------------------------
         group.MapGet("/vehicles/{id:guid}/documents", async (Guid id, bool? history, FleetDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct) =>
         {
@@ -346,6 +346,7 @@ public static class FleetModule
             var now = clock.GetUtcNow();
             if (!await db.Vehicles.AnyAsync(x => x.Id == id && x.TenantId == tenantId, ct))
                 return Results.NotFound(new { detail = "Unidad no encontrada." });
+            if (req.DocumentType == FleetDocType.Ruta) return Problem("El RUTA se eliminó en diciembre de 2024: ya no hace falta cargarlo.");
             if (ValidateDocument(req, out var expiration, out var issue) is { } error) return Problem(error);
 
             // Renovación: el vigente del mismo tipo pasa al historial ("Otro" admite varios).

@@ -49,7 +49,7 @@ public static class FleetPeople
     // Códigos del catálogo de RRHH (HrDossier). "Otro" no entra: no habilita ni frena un trabajo.
     private static readonly Dictionary<string, CredentialType> HrCodes = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["LicenciaConducir"] = CredentialType.DrivingLicense, ["Linti"] = CredentialType.Linti,
+        ["LicenciaConducir"] = CredentialType.DrivingLicense,
         ["CarnetAutoelevador"] = CredentialType.ForkliftOperator, ["AptoMedico"] = CredentialType.MedicalFitness
     };
 

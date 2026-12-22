@@ -7,10 +7,11 @@ public enum VehicleType { Pickup, Van, Truck, Car, Forklift, SemiTrailer, Tracto
 public enum VehicleStatus { Active, InMaintenance, OutOfService, Sold }
 /// <summary>Cómo se mide el uso de la unidad (los semirremolques no miden nada).</summary>
 public enum MeterType { Kilometers, Hours, Both, None }
+/// <summary>El RUTA se eliminó (Decreto 1109/2024): queda solo para mostrar los del historial.</summary>
 public enum FleetDocType { VtvRto, InsurancePolicy, GreenCard, GncCard, Senasa, Ruta, Other, FireExtinguisher, ForkliftCertification }
 public enum MaintenanceType { Preventive, Corrective, Urgent, Inspection }
 /// <summary>Credencial de una persona de la flota (se guarda como número: solo se agregan al final).</summary>
-public enum CredentialType { DrivingLicense, Linti, ForkliftOperator, MedicalFitness, Other }
+public enum CredentialType { DrivingLicense, ForkliftOperator, MedicalFitness, Other }
 public enum MaintenanceStatus { Scheduled, InProgress, Completed, Cancelled }
 /// <summary>Estado de una orden de servicio (se guarda como número: solo se agregan al final).</summary>
 public enum ServiceOrderStatus { Pending, Scheduled, InProgress, Completed, Cancelled }
@@ -180,7 +181,7 @@ public sealed class FleetMember
     public Guid TenantId { get; set; }
     public Guid EmployeeId { get; set; }
     public bool IsDriver { get; set; }
-    /// <summary>Chofer de transporte de cargas: además de la licencia, necesita LINTI.</summary>
+    /// <summary>Chofer de transporte de cargas: necesita la licencia nacional profesional.</summary>
     public bool IsCargoDriver { get; set; }
     public bool IsForkliftOperator { get; set; }
     public bool IsTechnician { get; set; }
@@ -188,7 +189,7 @@ public sealed class FleetMember
     public DateTime CreatedAtUtc { get; set; }
 }
 
-/// <summary>Licencia, LINTI, carnet o apto médico vigente de una persona. Se carga en su legajo de RRHH; Flota solo la lee.</summary>
+/// <summary>Licencia, carnet o apto médico vigente de una persona. Se carga en su legajo de RRHH; Flota solo la lee.</summary>
 public sealed record PersonCredential(Guid Id, Guid EmployeeId, CredentialType Type, DateOnly Expiration, int AlertDaysBefore);
 
 /// <summary>

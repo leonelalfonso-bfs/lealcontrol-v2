@@ -46,7 +46,7 @@ Repo `leonelalfonso-bfs/lealcontrolerp` (Laravel), todavía montado en el servid
   - medición: km, horas o ambas;
   - estado: disponible, en taller, fuera de servicio o dada de baja.
 - **Lecturas de km y horas** con historial. **No pueden bajar**: si hay que corregir un error, queda registrado como corrección.
-- **Vencimientos por unidad:** VTV/RTO, seguro, RUTA, matafuego, habilitación de autoelevador, cédula, GNC, SENASA y otro.
+- **Vencimientos por unidad:** VTV/RTO, seguro, matafuego, habilitación de autoelevador, cédula, GNC, SENASA y otro.
   - Cada uno tiene número, emisor, fecha de vencimiento y días de aviso.
   - Cargar uno nuevo del mismo tipo **renueva** el anterior: solo cuenta el vigente.
 - **Panel de vencimientos:** vencidos, por vencer (dentro de los días de aviso) y **faltantes**.
@@ -70,7 +70,7 @@ Proceso nocturno por empresa. Manda el resumen de lo vencido y por vencer a los 
 - **Flota → Personas** (`FleetPeople.cs`): empleados de RRHH sumados a la flota. Se leen de `hr."Employees"`, sin duplicarlos. Tabla `fleet."Members"`, con los roles chofer, chofer de cargas, autoelevadorista y técnico.
 - **Credenciales** (`fleet."PersonCredentials"`): licencia (con categoría), LINTI, carnet de autoelevadorista, apto médico y otra.
   - Renovar y borrar funcionan igual que con los documentos de las unidades.
-  - **Obligatorias por rol:** chofer → licencia; chofer de cargas → licencia y LINTI; autoelevadorista → carnet.
+  - **Obligatorias por rol:** chofer → licencia; chofer de cargas → licencia (la LiNTI se eliminó con el Decreto 196/2025 y ya no se pide); autoelevadorista → carnet.
 - Los empleados no activos en RRHH no se controlan.
 - **Aviso nuevo:** `fleet.people-credentials` (`FleetPeopleNotices`).
 - **Pruebas:** `FleetPeopleApiTests`.

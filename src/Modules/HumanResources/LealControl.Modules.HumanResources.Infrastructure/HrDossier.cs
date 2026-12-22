@@ -157,7 +157,6 @@ public static class HrDossier
     public const string AccidentInsurance = "SeguroAccidentes";
     // Los piden los roles de RRHH → Choferes y técnicos. Flota lee estos códigos (FleetPeople.CredentialsAsync).
     public const string DrivingLicense = "LicenciaConducir";
-    public const string CargoDriverCard = "Linti";
     public const string ForkliftCard = "CarnetAutoelevador";
 
     private sealed record Seed(string Code, string Name, string Category, bool Expires, int? ValidityMonths, bool RequiredForAll, string AppliesTo, string Description,
@@ -178,9 +177,8 @@ public static class HrDossier
         new("ContratoServicios", "Contrato de locación de servicios", DocumentCategories.Hiring, false, null, true, Infrastructure.AppliesTo.Contractors, "Firmado por las dos partes."),
         new("ConstanciaInscripcion", "Constancia de inscripción (ARCA)", DocumentCategories.Hiring, false, null, true, Infrastructure.AppliesTo.Contractors, "Monotributo o autónomos."),
         new("PeriodicoArt", "Examen médico periódico", DocumentCategories.Periodic, true, 12, false, Infrastructure.AppliesTo.Employees, "El que indica la ART para el puesto."),
-        new(DrivingLicense, "Licencia de conducir", DocumentCategories.Periodic, true, null, false, Infrastructure.AppliesTo.All, "Cargá la fecha de vencimiento que figura en la licencia."),
+        new(DrivingLicense, "Licencia de conducir", DocumentCategories.Periodic, true, null, false, Infrastructure.AppliesTo.All, "Con su categoría y la fecha de vencimiento. Para transporte de cargas, la nacional profesional."),
         new(ForkliftCard, "Carnet de autoelevadorista", DocumentCategories.Periodic, true, null, false, Infrastructure.AppliesTo.All, "Se le pide a quien opera autoelevador."),
-        new(CargoDriverCard, "LINTI", DocumentCategories.Periodic, true, null, false, Infrastructure.AppliesTo.All, "Licencia nacional de transporte interjurisdiccional: se le pide al chofer de cargas."),
         new("AptoMedico", "Apto médico", DocumentCategories.Periodic, true, null, false, Infrastructure.AppliesTo.All, "Aptitud para la tarea, con su vencimiento."),
         new("AntecedentesPenales", "Certificado de antecedentes penales", DocumentCategories.Periodic, true, 6, false, Infrastructure.AppliesTo.All, "Algunas plantas lo piden con menos antigüedad: ajustá la vigencia."),
         new("Ieric", "Credencial IERIC", DocumentCategories.Periodic, true, 12, false, Infrastructure.AppliesTo.All, "Para trabajos en obras de construcción."),
@@ -318,7 +316,6 @@ public static class HrDossier
         return rows.SelectMany(r => new[]
         {
             (r.EmployeeId, Code: r.IsDriver || r.IsCargoDriver ? DrivingLicense : null),
-            (r.EmployeeId, Code: r.IsCargoDriver ? CargoDriverCard : null),
             (r.EmployeeId, Code: r.IsForkliftOperator ? ForkliftCard : null)
         }).Where(x => x.Code is not null).ToLookup(x => x.EmployeeId, x => x.Code!);
     }
@@ -694,7 +691,7 @@ public sealed class HrDocumentNotices(TimeProvider clock) : INoticeProvider
     public int MinimumLevel => 1;
     public NoticeSensitivity Sensitivity => NoticeSensitivity.None;
     public string Label => "Vencimientos del legajo";
-    public string Description => "Documentos del legajo vencidos o por vencer (licencias, LINTI, carnets, aptos, exámenes, seguros…), las licencias que le faltan a un chofer o autoelevadorista, y el pago del mes o el seguro que le falta a un contratado.";
+    public string Description => "Documentos del legajo vencidos o por vencer (licencias, carnets, aptos, exámenes, seguros…), las licencias que le faltan a un chofer o autoelevadorista, y el pago del mes o el seguro que le falta a un contratado.";
     public bool DefaultOn => true;
 
     private static string MonthName(DateOnly d) => d.ToString("MMMM 'de' yyyy", CultureInfo.GetCultureInfo("es-AR"));
@@ -726,7 +723,7 @@ public sealed class HrDocumentNotices(TimeProvider clock) : INoticeProvider
             }
             // Los que nadie le pide pero están cargados con vencimiento (un apto, otra credencial) también se avisan, salvo si se lo eximió.
             var asked = dossier.Requirements.Select(r => r.Code).Concat(dossier.Overrides.Where(o => o.Mode == OverrideModes.Exempt).Select(o => o.Code)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var extra = s.Documents[e.Id].Where(d => d.ExpiryDate is not null && !asked.Contains(d.DocumentType) && s.Types.TryGetValue(d.DocumentType, out var t) && t.Category != DocumentCategories.Leaving)
+            var extra = s.Documents[e.Id].Where(d => d.ExpiryDate is not null && !asked.Contains(d.DocumentType) && s.Types.TryGetValue(d.DocumentType, out var t) && t.IsActive && t.Category != DocumentCategories.Leaving)
                 .GroupBy(d => (d.DocumentType, Detail: d.DocumentType == "Otro" ? d.Detail ?? d.Notes : null))
                 .Select(g => (Type: s.Types[g.Key.DocumentType], g.Key.Detail, Current: HrDossier.Current(g, s.Types[g.Key.DocumentType], today)))
                 .Select(x => (Name: x.Detail is null ? x.Type.Name : $"{x.Type.Name} ({x.Detail})", State: HrDossier.StateName(x.Current.State), x.Current.Expiry, Monthly: false));

@@ -16,7 +16,7 @@ public sealed class FleetExpirationNotices : INoticeProvider
     public int MinimumLevel => 1;
     public NoticeSensitivity Sensitivity => NoticeSensitivity.None;
     public string Label => "Vencimientos de flota";
-    public string Description => "VTV, seguro, RUTA, habilitaciones y demás documentación de las unidades: vencida, por vencer o sin cargar.";
+    public string Description => "VTV, seguro, habilitaciones y demás documentación de las unidades: vencida, por vencer o sin cargar.";
     public bool DefaultOn => true;
 
     public async Task<IReadOnlyList<NoticeItem>> GetAsync(NoticeContext context, CancellationToken cancellationToken)

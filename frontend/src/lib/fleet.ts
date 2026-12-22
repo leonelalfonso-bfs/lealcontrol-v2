@@ -91,7 +91,6 @@ export function requiredDocuments(type: VehicleType): FleetDocType[] {
   switch (type) {
     case "Truck":
     case "TractorUnit":
-      return ["VtvRto", "InsurancePolicy", "Ruta"];
     case "Pickup":
     case "Van":
     case "Car":
@@ -107,7 +106,6 @@ export function requiredDocuments(type: VehicleType): FleetDocType[] {
 
 const CREDENTIAL_TYPES: { value: CredentialType; label: string }[] = [
   { value: "DrivingLicense", label: "Licencia de conducir" },
-  { value: "Linti", label: "LINTI" },
   { value: "ForkliftOperator", label: "Carnet de autoelevadorista" },
   { value: "MedicalFitness", label: "Apto médico" },
   { value: "Other", label: "Otra" }

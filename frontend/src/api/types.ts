@@ -1886,7 +1886,7 @@ export type FleetExpirationItem = {
 
 export type FleetExpirations = { expired: number; dueSoon: number; missing: number; items: FleetExpirationItem[] };
 
-export type CredentialType = "DrivingLicense" | "Linti" | "ForkliftOperator" | "MedicalFitness" | "Other";
+export type CredentialType = "DrivingLicense" | "ForkliftOperator" | "MedicalFitness" | "Other";
 
 export type FleetMember = {
   id: string;

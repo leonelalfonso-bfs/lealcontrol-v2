@@ -349,6 +349,8 @@ public sealed class FleetDbContext(DbContextOptions<FleetDbContext> options) : D
             ALTER TABLE fleet.""VehicleDocuments"" ADD COLUMN IF NOT EXISTS ""FileName"" character varying(200);
             ALTER TABLE fleet.""VehicleDocuments"" ADD COLUMN IF NOT EXISTS ""FileContentType"" character varying(100);
             ALTER TABLE fleet.""VehicleDocuments"" DROP COLUMN IF EXISTS ""FileAttachmentUrl"";
+            -- El RUTA (tipo 5) se eliminó: los cargados pasan al historial y dejan de frenar y de avisar.
+            UPDATE fleet.""VehicleDocuments"" SET ""IsActive"" = false WHERE ""DocumentType"" = 5 AND ""IsActive"";
 
             CREATE TABLE IF NOT EXISTS fleet.""ServiceOrderItems"" (
                 ""Id"" uuid PRIMARY KEY,
