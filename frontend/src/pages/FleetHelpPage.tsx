@@ -64,10 +64,14 @@ export function FleetHelpPage() {
           autoelevadores → habilitación. Si falta, la unidad figura “Sin cargar” y <strong>no se puede asignar a trabajos</strong>.
         </Tip>
 
-        <h3 style={{ margin: "8px 0 0", fontSize: "1.05rem" }}>2.3 Sumar a las personas</h3>
+        <h3 style={{ margin: "8px 0 0", fontSize: "1.05rem" }}>2.3 Sumar a las personas (en RRHH)</h3>
+        <p className="muted" style={{ margin: 0 }}>
+          Flota es para los vehículos. Quién maneja, quién opera autoelevador, quién es técnico y sus licencias se cargan en RRHH;
+          Flota los lee para asignarlos a trabajos y cargas de combustible.
+        </p>
         <Steps>
           <Step title="Primero tienen que existir en RRHH → Colaboradores, como empleados activos." />
-          <Step title="En Flota → Personas y licencias tocá “+ Agregar persona”, elegí el empleado y marcá sus roles.">
+          <Step title="En RRHH → Choferes, técnicos y licencias tocá “+ Agregar persona”, elegí el empleado y marcá sus roles.">
             Chofer, chofer de cargas, autoelevadorista y/o técnico.
           </Step>
           <Step title="En su ficha, “+ Cargar credencial”: licencia (con categoría), LINTI, carnet, apto médico…" />
@@ -190,7 +194,7 @@ export function FleetHelpPage() {
           [<>“… sin VTV / RTO cargada” (o seguro, RUTA, habilitación, licencia, LINTI, carnet)</>, <>Cargá ese vencimiento en la ficha de la unidad o la credencial en la ficha de la persona.</>],
           [<>“… <strong>ocupada</strong> en OS-…”</>, <>Esa persona o unidad ya está en otra orden en ese horario: cambiá el horario o elegí otra.</>],
           [<>“… en taller” o “taller programado el …”</>, <>Terminá el trabajo de taller (si ya salió) o elegí otra unidad.</>],
-          [<>“no está en Flota → Personas” o la persona no aparece</>, <>Agregala en Personas y licencias. Tiene que estar activa en RRHH.</>],
+          [<>“no está en RRHH → Choferes, técnicos y licencias” o la persona no aparece</>, <>Agregala en RRHH → Choferes, técnicos y licencias. Tiene que estar activa en RRHH.</>],
           [<>“La orden tiene que tener un cliente de la base o un pedido de venta” (al generar el remito)</>, <>Editá la orden y elegí el cliente buscándolo en la base (no como texto suelto), o vinculala a un pedido.</>],
           [<>“Para generar el remito necesitás permiso para cargar en Ventas”</>, <>Pedile al administrador ese permiso, o que genere el remito alguien que lo tenga.</>],
           [<>“… quedan X por entregar”</>, <>Estás remitiendo más de lo que falta entregar del pedido: bajá la cantidad.</>],

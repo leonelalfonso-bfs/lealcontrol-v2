@@ -129,7 +129,7 @@ public static class FleetFuel
                 return Problem(string.Create(FleetRules.Ar, $"Las horas no pueden ser menores que las de una carga anterior ({maxHours:N1} h)."));
 
             if (req.EmployeeId is { } employeeId && !await db.Members.AnyAsync(m => m.TenantId == tenantId && m.EmployeeId == employeeId, ct))
-                return Problem("La persona que cargó tiene que estar en Flota → Personas.");
+                return Problem("La persona que cargó tiene que estar en RRHH → Choferes, técnicos y licencias.");
 
             var total = req.TotalCost is > 0 ? req.TotalCost.Value : Math.Round(req.Liters * (req.PricePerLiter ?? 0), 2);
             var price = req.PricePerLiter is > 0 ? req.PricePerLiter.Value : Math.Round(total / req.Liters, 2);

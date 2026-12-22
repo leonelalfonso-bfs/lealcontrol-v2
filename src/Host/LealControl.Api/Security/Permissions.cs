@@ -53,6 +53,8 @@ public static class PermissionRules
         // Personas (usuarios y empleados): las ve RRHH y también quien administra usuarios.
         ("/api/v1/people/merge", "administration"),
         ("/api/v1/people", "hr"),
+        // Choferes, técnicos y sus licencias son de RRHH; Flota los lee para asignarlos.
+        ("/api/v1/fleet/people", "hr"),
         ("/api/v1/fleet", "fleet"),
         ("/api/v1/metrology", "metrology"),
         ("/api/v1/quality", "quality"),
@@ -65,7 +67,12 @@ public static class PermissionRules
         // Directorio (clientes y proveedores) es base del ERP.
         "/api/v1/crm/customers", "/api/v1/crm/suppliers", "/api/v1/automation/bcra",
         // El correo se usa desde Ventas y Directorio, sin contratar la bandeja.
-        "/api/v1/communications/accounts", "/api/v1/communications/messages",
+        "/api/v1/communications/accounts", "/api/v1/communications/messages"
+    ];
+
+    /// <summary>Rutas exentas solo con la dirección exacta (un prefijo dejaría pasar otras, como /people/merge).</summary>
+    private static readonly string[] ExemptExact =
+    [
         // Cada usuario ve su propia persona.
         "/api/v1/people/me"
     ];
@@ -83,6 +90,7 @@ public static class PermissionRules
     {
         if (string.IsNullOrWhiteSpace(path)) return null;
         if (Exempt.Any(e => path.StartsWith(e, StringComparison.OrdinalIgnoreCase))) return null;
+        if (ExemptExact.Any(e => string.Equals(path.TrimEnd('/'), e, StringComparison.OrdinalIgnoreCase))) return null;
         var module = Prefixes.FirstOrDefault(p => path.StartsWith(p.Prefix, StringComparison.OrdinalIgnoreCase)).Module;
         if (module is null) return null;
 
@@ -93,7 +101,9 @@ public static class PermissionRules
             var catalogRead = path.StartsWith("/api/v1/sales/products", StringComparison.OrdinalIgnoreCase)
                 || path.StartsWith("/api/v1/sales/warehouses", StringComparison.OrdinalIgnoreCase);
             var peopleRead = path.StartsWith("/api/v1/people", StringComparison.OrdinalIgnoreCase);
-            return new Requirement(module, PermissionLevel.View, catalogRead ? ["sales", "purchases"] : peopleRead ? ["administration"] : null);
+            var fleetPeopleRead = path.StartsWith("/api/v1/fleet/people", StringComparison.OrdinalIgnoreCase);
+            return new Requirement(module, PermissionLevel.View,
+                catalogRead ? ["sales", "purchases"] : peopleRead ? ["administration"] : fleetPeopleRead ? ["fleet"] : null);
         }
 
         var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);

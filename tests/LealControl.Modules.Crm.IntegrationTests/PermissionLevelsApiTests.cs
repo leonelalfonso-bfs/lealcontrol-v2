@@ -129,6 +129,10 @@ public sealed class PermissionLevelsApiTests : IAsyncLifetime
     [InlineData("PUT", "/api/v1/hr/settings", "hr", PermissionLevel.Admin)]
     [InlineData("GET", "/api/v1/crm/opportunities", "sales", PermissionLevel.View)]
     [InlineData("GET", "/api/v1/people", "hr", PermissionLevel.View)]
+    [InlineData("POST", "/api/v1/people/merge", "administration", PermissionLevel.Edit)]
+    [InlineData("POST", "/api/v1/fleet/people", "hr", PermissionLevel.Edit)]
+    [InlineData("GET", "/api/v1/fleet/people", "hr", PermissionLevel.View)]
+    [InlineData("GET", "/api/v1/fleet/vehicles", "fleet", PermissionLevel.View)]
     public void Route_rules(string method, string path, string module, PermissionLevel level)
     {
         var requirement = PermissionRules.Resolve(method, path);

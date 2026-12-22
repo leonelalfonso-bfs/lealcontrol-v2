@@ -45,7 +45,8 @@ public sealed class FleetExpirationNotices : INoticeProvider
 public sealed class FleetPeopleNotices : INoticeProvider
 {
     public string Code => "fleet.people-credentials";
-    public string Module => "fleet";
+    // Choferes y técnicos son personas: el aviso es de RRHH (el código se conserva por las preferencias guardadas).
+    public string Module => "hr";
     public int MinimumLevel => 1;
     public NoticeSensitivity Sensitivity => NoticeSensitivity.None;
     public string Label => "Licencias y credenciales del personal";
@@ -68,7 +69,7 @@ public sealed class FleetPeopleNotices : INoticeProvider
                 ExpirationState.Expired => $"Venció el {DateOnly.Parse(i.ExpirationDate!):dd/MM/yyyy} (hace {-(i.DaysRemaining ?? 0)} días)",
                 _ => i.DaysRemaining == 0 ? "Vence hoy" : $"Vence el {DateOnly.Parse(i.ExpirationDate!):dd/MM/yyyy} (en {i.DaysRemaining} días)"
             },
-            $"/flota/personas/{i.MemberId}",
+            $"/rrhh/choferes-tecnicos/{i.MemberId}",
             i.State == ExpirationState.DueSoon ? NoticeSeverity.Warning : NoticeSeverity.Critical)).ToList();
     }
 }

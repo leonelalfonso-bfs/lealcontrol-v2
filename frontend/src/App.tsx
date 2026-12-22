@@ -226,6 +226,12 @@ function PageFallback() {
   );
 }
 
+/** Choferes y técnicos pasaron de Flota a RRHH: la dirección vieja con id lleva a la nueva. */
+function FleetPersonRedirect() {
+  const { id } = useParams();
+  return <Navigate to={`/rrhh/choferes-tecnicos/${id ?? ""}`} replace />;
+}
+
 function QuoteSavedRedirect() {
   const { id } = useParams();
   return <Navigate to={`/presupuestos/${id}/imprimir`} replace />;
@@ -513,6 +519,8 @@ export function App() {
               <Route path="/rrhh/manuales/:id" element={<ProcedureManualFormPage />} />
               <Route path="/rrhh/empleados" element={<EmployeesListPage />} />
               <Route path="/rrhh/personas" element={<PeoplePage />} />
+              <Route path="/rrhh/choferes-tecnicos" element={<FleetPeoplePage />} />
+              <Route path="/rrhh/choferes-tecnicos/:id" element={<FleetPersonPage />} />
               <Route path="/rrhh/empleados/nuevo" element={<EmployeeFormPage />} />
               <Route path="/rrhh/empleados/:id" element={<EmployeeFormPage />} />
               <Route path="/rrhh/liquidaciones" element={<PayrollListPage />} />
@@ -530,8 +538,9 @@ export function App() {
               <Route path="/flota" element={<FleetVehiclesListPage />} />
               <Route path="/flota/vehiculos/nuevo" element={<FleetVehicleFormPage />} />
               <Route path="/flota/vehiculos/:id" element={<FleetVehicleFormPage />} />
-              <Route path="/flota/personas" element={<FleetPeoplePage />} />
-              <Route path="/flota/personas/:id" element={<FleetPersonPage />} />
+              {/* Choferes y técnicos son personas: viven en RRHH. Direcciones viejas de Flota. */}
+              <Route path="/flota/personas" element={<Navigate to="/rrhh/choferes-tecnicos" replace />} />
+              <Route path="/flota/personas/:id" element={<FleetPersonRedirect />} />
               <Route path="/flota/mantenimiento" element={<FleetMaintenancePage />} />
               <Route path="/flota/combustible" element={<FleetFuelLogsPage />} />
               <Route path="/flota/costos" element={<FleetCostsPage />} />

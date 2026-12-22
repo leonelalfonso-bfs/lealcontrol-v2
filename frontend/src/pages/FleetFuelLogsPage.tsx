@@ -172,7 +172,7 @@ export function FleetFuelLogsPage() {
               <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
             </label>
           </div>
-          {drivers.length === 0 && <p className="muted t-small" style={{ margin: 0 }}>Para elegir quién cargó, sumá a los choferes en <Link to="/flota/personas">Flota → Personas</Link>.</p>}
+          {drivers.length === 0 && <p className="muted t-small" style={{ margin: 0 }}>Para elegir quién cargó, sumá a los choferes en <Link to="/rrhh/choferes-tecnicos">RRHH → Choferes, técnicos y licencias</Link>.</p>}
           <div className="row" style={{ justifyContent: "flex-end", gap: 8 }}>
             <button type="button" className="btn btn-outline" onClick={() => setForm(null)}>Cancelar</button>
             <button className="btn" disabled={busy}>{busy ? "Guardando…" : "Guardar carga"}</button>
