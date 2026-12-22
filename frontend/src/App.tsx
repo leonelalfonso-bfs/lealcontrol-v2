@@ -43,6 +43,7 @@ import {
   EmployeeFormPage,
   EmployeesListPage,
   PeoplePage,
+  HrContractorsPage,
   HrDocumentTypesPage,
   ExecutiveDashboardPage,
   FinanceAccountsPage,
@@ -520,6 +521,7 @@ export function App() {
               <Route path="/rrhh/manuales/:id" element={<ProcedureManualFormPage />} />
               <Route path="/rrhh/empleados" element={<EmployeesListPage />} />
               <Route path="/rrhh/personas" element={<PeoplePage />} />
+              <Route path="/rrhh/contratados" element={<HrContractorsPage />} />
               <Route path="/rrhh/tipos-documento" element={<HrDocumentTypesPage />} />
               <Route path="/rrhh/choferes-tecnicos" element={<FleetPeoplePage />} />
               <Route path="/rrhh/choferes-tecnicos/:id" element={<FleetPersonPage />} />

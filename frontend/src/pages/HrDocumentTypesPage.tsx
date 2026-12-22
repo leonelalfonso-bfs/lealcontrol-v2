@@ -14,7 +14,7 @@ const APPLIES: Record<HrDocumentType["appliesTo"], string> = { Todos: "Todos", D
 type Draft = Omit<HrDocumentType, "id" | "code" | "sortOrder">;
 
 const EMPTY: Draft = {
-  name: "", description: "", category: "Ingreso", expires: false, validityMonths: null, warnDays: 30,
+  name: "", description: "", category: "Ingreso", expires: false, validityMonths: null, warnDays: 30, monthlyDueDay: null,
   requiresFile: true, requiredForAll: false, appliesTo: "Todos", isActive: true
 };
 
@@ -76,7 +76,7 @@ export function HrDocumentTypesPage() {
                   </td>
                   <td className="t-small">{CATEGORY[t.category] ?? t.category}</td>
                   <td className="t-small">
-                    {t.expires ? (t.validityMonths ? `Sí · ${t.validityMonths} ${t.validityMonths === 1 ? "mes" : "meses"}` : "Sí · fecha a mano") : "No"}
+                    {t.monthlyDueDay ? `Todos los meses, hasta el ${t.monthlyDueDay}` : t.expires ? (t.validityMonths ? `Sí · ${t.validityMonths} ${t.validityMonths === 1 ? "mes" : "meses"}` : "Sí · fecha a mano") : "No"}
                     {t.expires && <div className="muted t-small">avisa {t.warnDays} días antes</div>}
                   </td>
                   <td className="t-small">{t.requiredForAll ? "Todos" : "Según el puesto"}</td>
@@ -118,17 +118,32 @@ export function HrDocumentTypesPage() {
               </select>
             </label>
             <label className="row" style={{ gap: 8, alignItems: "center" }}>
-              <input type="checkbox" style={{ width: "auto" }} checked={editing.draft.expires} onChange={(e) => set("expires", e.target.checked)} />
+              <input type="checkbox" style={{ width: "auto" }} checked={editing.draft.expires} onChange={(e) => { set("expires", e.target.checked); if (!e.target.checked) set("monthlyDueDay", null); }} />
               <span>Vence</span>
             </label>
             {editing.draft.expires && (
+              <label className="row" style={{ gap: 8, alignItems: "center" }}>
+                <input type="checkbox" style={{ width: "auto" }} checked={editing.draft.monthlyDueDay != null}
+                  onChange={(e) => { set("monthlyDueDay", e.target.checked ? 20 : null); if (e.target.checked) { set("validityMonths", null); set("warnDays", 10); } }} />
+                <span>Se presenta todos los meses <span className="muted t-small">(se controla en Contratados y autónomos)</span></span>
+              </label>
+            )}
+            {editing.draft.expires && (
               <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
-                <label style={{ flex: 1 }}>
-                  Vigencia en meses (opcional)
-                  <input type="number" min={1} max={120} value={editing.draft.validityMonths ?? ""}
-                    onChange={(e) => set("validityMonths", e.target.value ? Number(e.target.value) : null)} />
-                  <span className="muted t-small">Si no se carga el vencimiento, se calcula desde la emisión.</span>
-                </label>
+                {editing.draft.monthlyDueDay != null ? (
+                  <label style={{ flex: 1 }}>
+                    Hasta qué día de cada mes
+                    <input type="number" min={1} max={28} value={editing.draft.monthlyDueDay || ""}
+                      onChange={(e) => set("monthlyDueDay", Number(e.target.value))} />
+                  </label>
+                ) : (
+                  <label style={{ flex: 1 }}>
+                    Vigencia en meses (opcional)
+                    <input type="number" min={1} max={120} value={editing.draft.validityMonths ?? ""}
+                      onChange={(e) => set("validityMonths", e.target.value ? Number(e.target.value) : null)} />
+                    <span className="muted t-small">Si no se carga el vencimiento, se calcula desde la emisión.</span>
+                  </label>
+                )}
                 <label style={{ flex: 1 }}>
                   Avisar con (días)
                   <input type="number" min={0} max={365} value={editing.draft.warnDays} onChange={(e) => set("warnDays", Number(e.target.value) || 0)} />

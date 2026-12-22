@@ -1139,6 +1139,7 @@ export const api = {
     request<string[]>(`/api/v1/hr/positions/${positionId}/requirements`, { method: "PUT", body: JSON.stringify({ codes }) }),
   getDossier: (employeeId: string) => request<import("./types").Dossier>(`/api/v1/hr/employees/${employeeId}/dossier`),
   dossierSummary: () => request<import("./types").DossierSummary[]>("/api/v1/hr/dossier-summary"),
+  hrMonthlyControl: (months: number) => request<import("./types").MonthlyControlRow[]>(`/api/v1/hr/monthly-control?months=${months}`),
   addRequirementOverride: (employeeId: string, body: { code: string; mode: "Agregar" | "Eximir"; reason?: string }) =>
     request<import("./types").DossierOverride>(`/api/v1/hr/employees/${employeeId}/requirement-overrides`, { method: "POST", body: JSON.stringify(body) }),
   removeRequirementOverride: (id: string) => request<void>(`/api/v1/hr/requirement-overrides/${id}`, { method: "DELETE" }),
