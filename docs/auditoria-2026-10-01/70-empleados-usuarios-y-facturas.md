@@ -134,6 +134,7 @@ La empresa no usa casillas personales: cada área tiene una general. El sistema 
 | Servicios | servicios@ | Órdenes de servicio, remitos, trámites con organismos de certificación. Sin IA comercial |
 | Administración | admin@ | Facturas para revisar (esta etapa). Pagos y cobranzas, más adelante. Sin IA comercial |
 | Metrología | metrologia@ | Informes de calibración y pedidos de fecha. Sin IA comercial |
+| RRHH | rrhh@ | Avisos de ingreso a planta con la documentación del personal, y temas del personal ([plan 71](71-legajo-del-personal.md)). Sin IA comercial |
 | Gerencia | gerencia@ | Sin ninguna IA |
 
 - Todos los mails siguen apareciendo en la Bandeja, como hoy. El uso decide qué lectura automática se aplica, no si se ven.
@@ -141,7 +142,7 @@ La empresa no usa casillas personales: cada área tiene una general. El sistema 
 
 ### PR 2.1: recepción, sin IA
 
-- Uso de cada casilla en `MailAccount` (Comercial, Servicios, Administración, Metrología, Gerencia), elegido en la configuración de la casilla. `AiMailReader` lee **solo** las comerciales.
+- Uso de cada casilla en `MailAccount` (Comercial, Servicios, Administración, Metrología, RRHH, Gerencia), elegido en la configuración de la casilla. `AiMailReader` lee **solo** las comerciales.
 - Tabla `purchases.invoice_inbox`: mail y adjunto de origen, huella SHA-256, archivo, estado, datos leídos, de dónde salió cada dato, factura creada, quién cerró y cuándo.
 - Proceso que toma los adjuntos nuevos. Correrlo dos veces no duplica: índice único por empresa y huella.
 - Acepta PDF, JPG y PNG. Ignora imágenes incrustadas y firmas. Lo no admitido se muestra con el motivo.
