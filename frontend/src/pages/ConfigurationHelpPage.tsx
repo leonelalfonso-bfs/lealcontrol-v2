@@ -136,6 +136,10 @@ export function ConfigurationHelpPage() {
             aparece arriba en Personas con el motivo (mismo nombre, mail, DNI o CUIL). “Son la misma persona” las une: queda una sola ficha
             con su usuario y su legajo, y los datos del legajo. No se unen dos usuarios ni dos legajos vigentes: primero eliminá o desactivá
             el usuario que sobra, o dá de baja el legajo repetido. Unir lo hace solo quien administra usuarios y queda registrado.</li>
+          <li><strong>Eliminar o desactivar:</strong> un usuario que es colaborador, o que figura en registros de Calidad (autorizaciones,
+            competencias, roles, confidencialidad, tomas de conocimiento) o firmó certificados de Metrología, no se elimina: se desactiva,
+            para que esos registros sigan mostrando quién fue. Al intentar eliminarlo, el sistema explica por qué y ofrece desactivarlo.
+            Eliminar queda para usuarios cargados por error que no dejaron rastro.</li>
         </ul>
         <Tip>Los cambios de permisos se aplican en menos de un minuto, sin que la persona tenga que volver a entrar.</Tip>
       </ManualPart>

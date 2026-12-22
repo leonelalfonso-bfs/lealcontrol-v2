@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LealControl.Api.People;
+using LealControl.BuildingBlocks.Notices;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Xunit;
 
@@ -286,5 +288,64 @@ public sealed class PeopleApiTests : IAsyncLifetime
         });
         Assert.Equal(HttpStatusCode.BadRequest, again.StatusCode);
         Assert.Contains("legajo vigente", await again.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Terminating_someone_with_access_is_noticed_and_their_access_can_be_cut()
+    {
+        using var admin = _factory.CreateAuthenticatedClient();
+        var employee = await EmployeeAsync(admin, "Raúl", "Sosa", "20301112344", "raul@example.com");
+        var user = await UserAsync(admin, "Raúl", "raul@example.com");
+        await PutEmployeeAsync(admin, employee.GetProperty("id").GetGuid(), e =>
+        {
+            e["status"] = "Terminated";
+            e["terminationDate"] = "2026-09-30T00:00:00Z";
+        });
+
+        var provider = _factory.Services.GetServices<INoticeProvider>().Single(p => p.Code == "hr.terminated-with-access");
+        var context = new NoticeContext(CrmWebApplicationFactory.DemoTenantId, _factory.DatabaseConnectionString, new DateOnly(2026, 10, 2));
+        var item = Assert.Single(await provider.GetAsync(context, CancellationToken.None));
+        Assert.Contains("Raúl Sosa", item.Title);
+        Assert.Contains("raul@example.com", item.Title);
+
+        // Un colaborador no se borra: se desactiva.
+        var userId = user.GetProperty("id").GetGuid();
+        using (var delete = await admin.DeleteAsync($"/api/v1/company/users/{userId}"))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, delete.StatusCode);
+            Assert.Contains("desactivá su usuario", await delete.Content.ReadAsStringAsync());
+        }
+
+        using (var noAdmin = _factory.CreateClientForUser(userId, "raul@example.com"))
+        using (var denied = await noAdmin.PostAsync($"/api/v1/people/{PersonOf(user)}/deactivate-access", null))
+            Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        using (var cut = await admin.PostAsync($"/api/v1/people/{PersonOf(user)}/deactivate-access", null))
+            Assert.Equal(HttpStatusCode.NoContent, cut.StatusCode);
+        var users = await Json(await admin.GetAsync("/api/v1/company/users"));
+        Assert.False(users.EnumerateArray().Single(u => u.GetProperty("id").GetGuid() == userId).GetProperty("isActive").GetBoolean());
+        Assert.Empty(await provider.GetAsync(context, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task A_user_with_no_file_and_no_records_can_still_be_deleted_but_a_signatory_cannot()
+    {
+        using var admin = _factory.CreateAuthenticatedClient();
+        var plain = (await UserAsync(admin, "Temporal", "temporal@example.com")).GetProperty("id").GetGuid();
+        using (var ok = await admin.DeleteAsync($"/api/v1/company/users/{plain}"))
+            Assert.Equal(HttpStatusCode.NoContent, ok.StatusCode);
+
+        var signer = (await UserAsync(admin, "Firmante", "firmante@example.com")).GetProperty("id").GetGuid();
+        await using (var db = new NpgsqlConnection(_factory.DatabaseConnectionString))
+        {
+            await db.OpenAsync();
+            await using var insert = new NpgsqlCommand($"""
+                INSERT INTO metrology.signatories ("Id", "TenantId", "UserId", "FullName", "Title", "License", "UpdatedAtUtc")
+                VALUES (gen_random_uuid(), '{CrmWebApplicationFactory.DemoTenantId}', '{signer}', 'Firmante', 'Responsable técnico', 'M-1', now())
+                """, db);
+            await insert.ExecuteNonQueryAsync();
+        }
+        using var blocked = await admin.DeleteAsync($"/api/v1/company/users/{signer}");
+        Assert.Equal(HttpStatusCode.BadRequest, blocked.StatusCode);
+        Assert.Contains("firmas de certificados de Metrología", await blocked.Content.ReadAsStringAsync());
     }
 }

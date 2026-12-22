@@ -103,6 +103,7 @@ export function EmployeeFormPage() {
   const [baseSalary, setBaseSalary] = useState<number>(750000);
   const [hourlyRate, setHourlyRate] = useState<number>(0);
   const [status, setStatus] = useState<number>(0);
+  const [savedStatus, setSavedStatus] = useState<number>(0);
   const [photoPath, setPhotoPath] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
 
@@ -184,6 +185,7 @@ export function EmployeeFormPage() {
       setBaseSalary(emp.baseSalary ?? 0);
       setHourlyRate(emp.hourlyRate ?? 0);
       setStatus(emp.status);
+      setSavedStatus(emp.status);
       if (emp.personId) api.getPerson(emp.personId).then(setPerson).catch(() => setPerson(null));
       setPhotoPath(emp.photoPath || null);
       setNotes(emp.notes || "");
@@ -268,6 +270,16 @@ export function EmployeeFormPage() {
 
       if (isEditing && id) {
         await api.updateEmployee(id, payload);
+        // Baja de alguien que entra al sistema: se ofrece cortarle el acceso (no se hace solo).
+        if (status === 2 && savedStatus !== 2 && person?.user?.isActive) {
+          if (canGiveAccess) {
+            if (window.confirm(`${firstName} ${lastName} sigue pudiendo entrar al sistema (${person.user.email}).\n\n¿Desactivar también su acceso?`)) {
+              await api.deactivatePersonAccess(person.id);
+            }
+          } else {
+            window.alert(`${firstName} ${lastName} sigue pudiendo entrar al sistema (${person.user.email}). Avisale a quien administra los usuarios: lo va a ver en "Mis avisos".`);
+          }
+        }
         navigate("/rrhh/empleados");
       } else {
         const created = await api.createEmployee(payload, personIdParam ?? undefined);
