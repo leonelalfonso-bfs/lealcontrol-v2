@@ -134,7 +134,13 @@ export function ConfigurationHelpPage() {
 
       <ManualPart id="usuarios" title="7. Usuarios y permisos">
         <Steps>
-          <Step title="“+ Nuevo usuario”: nombre, correo, contraseña inicial y perfil." />
+          <Step title="“+ Nuevo usuario”: nombre, usuario, contraseña inicial y perfil.">
+            Se entra con el <strong>usuario</strong> (por ejemplo juan.perez): cada persona tiene el suyo, no se comparte. El correo es opcional y sirve
+            solo para recibir sus avisos: no pongas gerencia@ ni servicios@, eso se configura en las casillas de correo.
+          </Step>
+          <Step title="Pasale el usuario y la contraseña inicial, y que la cambie al entrar.">
+            Tocando su nombre, abajo a la izquierda → “Cambiar contraseña”. Mínimo 8 caracteres, con letras y números.
+          </Step>
           <Step title="El perfil define qué puede hacer en cada módulo.">
             Perfiles de fábrica: <em>Dueño</em> (todo; no se modifica), <em>Administración</em>, <em>Ventas</em>, <em>Compras</em>, <em>RRHH</em>, <em>Técnico</em> y <em>Solo lectura</em>.
             Podés copiar uno y ajustarlo (“+ Nuevo perfil”, “Copiar”).
@@ -145,6 +151,10 @@ export function ConfigurationHelpPage() {
         <ul style={{ margin: 0, display: "grid", gap: 6 }}>
           <li><strong>Niveles por módulo:</strong> Ver (consultar y exportar), Cargar (crear y editar), Aprobar (autorizar, anular, confirmar) y Administrar (configurar el módulo).</li>
           <li><strong>Datos sensibles:</strong> <em>Importes y saldos</em> (Finanzas, Contabilidad, cuentas corrientes), <em>Costos y márgenes</em> (Compras, costos, precios de compra) y <em>Sueldos</em>. Sin ese permiso, esos datos no salen del servidor.</li>
+          <li><strong>Usuarios que ya existían:</strong> siguen entrando con su correo. Editalos para ponerles su usuario; desde ahí pueden usar cualquiera de los dos,
+            con la misma contraseña.</li>
+          <li><strong>Cinco intentos fallidos</strong> bloquean al usuario 15 minutos. Si es urgente, cargale una contraseña nueva y entra enseguida.</li>
+          <li><strong>Más de una empresa:</strong> si la persona usa el mismo usuario y la misma contraseña en todas, entra una vez y elige la empresa.</li>
           <li>Para que alguien no entre más, desmarcá “Usuario activo”: no se borra su historial.</li>
           <li><strong>Cada usuario es una persona.</strong> Si ya es colaborador en RRHH con el mismo mail, el usuario queda unido a su legajo
             y toma el nombre de ahí (el nombre se corrige en RRHH, no acá). Si no es colaborador (por ejemplo, el contador), el nombre se

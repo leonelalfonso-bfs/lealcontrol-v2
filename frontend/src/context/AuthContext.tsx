@@ -9,7 +9,7 @@ interface AuthContextType {
   token: string | null;
   isAuthenticated: boolean;
   loading: boolean;
-  login: (email: string, password: string, tenantId?: string) => Promise<AuthResponse>;
+  login: (username: string, password: string, tenantId?: string) => Promise<AuthResponse>;
   applySession: (res: AuthResponse) => void;
   registerTenant: (data: { companyName: string; cuit?: string; phone?: string; adminFullName?: string; email: string; password: string }) => Promise<AuthResponse>;
   switchTenant: (tenantId: string) => Promise<void>;
@@ -151,8 +151,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const handleAuthSuccess = applySession;
 
-  const login = async (email: string, password: string, tenantId?: string) => {
-    const res = await api.login({ email, password, tenantId });
+  const login = async (username: string, password: string, tenantId?: string) => {
+    const res = await api.login({ username, password, tenantId });
     if (!res.requiresTenantSelection && res.token) {
       applySession(res);
     }

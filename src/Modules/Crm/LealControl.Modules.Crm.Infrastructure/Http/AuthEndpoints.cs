@@ -31,17 +31,18 @@ public static class AuthEndpoints
         // 1. Login
         auth.MapPost("/login", async ([FromBody] LoginRequest req, CrmDbContext db, IConfiguration configuration, CancellationToken ct) =>
         {
-            if (req == null || string.IsNullOrWhiteSpace(req.Email) || string.IsNullOrWhiteSpace(req.Password))
+            // Usuario, o el correo en los usuarios de antes. "email" es el campo que mandaban las pantallas viejas.
+            var identifier = (string.IsNullOrWhiteSpace(req?.Username) ? req?.Email : req.Username)?.Trim().ToLowerInvariant();
+            if (req == null || string.IsNullOrEmpty(identifier) || string.IsNullOrWhiteSpace(req.Password))
             {
-                return Results.BadRequest(new { message = "Email y contraseña son obligatorios." });
+                return Results.BadRequest(new { message = "Usuario y contraseña son obligatorios." });
             }
 
-            var email = req.Email.Trim().ToLowerInvariant();
             var masterConnStr = configuration.GetConnectionString("Database")
                 ?? db.Database.GetConnectionString()
                 ?? throw new InvalidOperationException("ConnectionStrings:Database no configurada.");
 
-            var memberships = await MultiTenantAuthResolver.FindAllAsync(masterConnStr, email, req.Password, ct);
+            var memberships = await MultiTenantAuthResolver.LoginAsync(masterConnStr, identifier, req.Password, ct);
 
             if (memberships.Count > 1 && (!req.TenantId.HasValue || req.TenantId.Value == Guid.Empty))
             {
@@ -81,7 +82,11 @@ public static class AuthEndpoints
                 return Results.Ok(MultiTenantAuthResolver.ToAuthResponse(active, memberships));
             }
 
-            return Results.BadRequest(new { message = "Usuario no encontrado o inactivo." });
+            // El mismo texto siempre: no dice si el usuario existe ni si está bloqueado.
+            return Results.BadRequest(new
+            {
+                message = $"Usuario o contraseña incorrectos. Después de {AccessRules.MaxFailedLogins} intentos fallidos el usuario se bloquea {AccessRules.LockMinutes} minutos; un administrador puede desbloquearlo dándole una contraseña nueva."
+            });
         }).RequireRateLimiting("auth-policy").AllowAnonymous();
 
         // 2. Register new Tenant from scratch (disabled in Production — use SuperAdmin provisioning)
@@ -178,16 +183,7 @@ public static class AuthEndpoints
                     ct);
             }
 
-            IReadOnlyList<TenantMembership> memberships = [];
-            if (!string.IsNullOrWhiteSpace(emailFromToken))
-            {
-                memberships = await MultiTenantAuthResolver.FindAllAsync(
-                    masterConnStr,
-                    emailFromToken,
-                    password: null,
-                    ct,
-                    onlyTenantIds: SimpleJwt.ReadVerifiedTenantIds(http.User));
-            }
+            var memberships = await MultiTenantAuthResolver.FromTokenAsync(masterConnStr, http.User, ct);
 
             var activeMembership = memberships.FirstOrDefault(m => m.TenantId == tenantId.Value);
             var tenantSettings = await db.CompanySettings.FirstOrDefaultAsync(s => s.TenantId == tenantId, ct);
@@ -248,24 +244,13 @@ public static class AuthEndpoints
                 ?? db.Database.GetConnectionString()
                 ?? throw new InvalidOperationException("ConnectionStrings:Database no configurada.");
 
-            var email = http.User.FindFirst("email")?.Value;
-            if (string.IsNullOrWhiteSpace(email))
-            {
-                return Results.Json(new { message = "Sesión inválida." }, statusCode: StatusCodes.Status401Unauthorized);
-            }
-
             var verifiedTenants = SimpleJwt.ReadVerifiedTenantIds(http.User);
             if (!verifiedTenants.Contains(targetTenantId))
             {
                 return Results.Json(new { message = "No tenés acceso a esa empresa." }, statusCode: StatusCodes.Status403Forbidden);
             }
 
-            var memberships = await MultiTenantAuthResolver.FindAllAsync(
-                masterConnStr,
-                email,
-                password: null,
-                ct,
-                onlyTenantIds: verifiedTenants);
+            var memberships = await MultiTenantAuthResolver.FromTokenAsync(masterConnStr, http.User, ct);
             var active = memberships.FirstOrDefault(m => m.TenantId == targetTenantId);
             if (active == null)
             {
@@ -274,6 +259,29 @@ public static class AuthEndpoints
 
             return Results.Ok(MultiTenantAuthResolver.ToAuthResponse(active, memberships));
         }).RequireRateLimiting("auth-policy");
+
+        // Cada uno cambia su propia contraseña, en todas las empresas donde entraba con la actual.
+        auth.MapPost("/change-password", async ([FromBody] ChangePasswordRequest req, HttpContext http, ITenantContext tenantContext, CrmDbContext db, IConfiguration configuration, CancellationToken ct) =>
+        {
+            if (!Guid.TryParse(http.User.FindFirst("sub")?.Value, out var userId))
+                return Results.Json(new { message = "Sesión inválida." }, statusCode: StatusCodes.Status401Unauthorized);
+            var tenantId = tenantContext.TenantId;
+            var user = await db.TenantUsers.FirstOrDefaultAsync(u => u.Id == userId && u.TenantId == tenantId && u.IsActive, ct);
+            if (user is null || !user.VerifyPassword(req.CurrentPassword ?? ""))
+                return Results.BadRequest(new { message = "La contraseña actual no es correcta." });
+            if (AccessRules.PasswordProblem(req.NewPassword ?? "", user.Username) is { } problem)
+                return Results.BadRequest(new { message = problem });
+            if (req.NewPassword == req.CurrentPassword)
+                return Results.BadRequest(new { message = "La contraseña nueva es igual a la actual." });
+
+            var masterConnStr = configuration.GetConnectionString("Database")
+                ?? db.Database.GetConnectionString()
+                ?? throw new InvalidOperationException("ConnectionStrings:Database no configurada.");
+            user.SetPassword(req.NewPassword!);
+            await db.SaveChangesAsync(ct);
+            await MultiTenantAuthResolver.ChangePasswordAsync(masterConnStr, http.User, req.CurrentPassword!, req.NewPassword!, ct);
+            return Results.NoContent();
+        }).RequireAuthorization().RequireRateLimiting("auth-policy");
 
         // 5. List all registered Tenants
         auth.MapGet("/tenants", async (ITenantContext tenantContext, CrmDbContext db, CancellationToken ct) =>
@@ -307,14 +315,29 @@ public static class SimpleJwt
     public static int LifetimeHours { get; set; } = 8;
 
     public const string VerifiedTenantsClaim = "tenants";
+    public const string VerifiedUsersClaim = "members";
 
     /// <summary>
     /// Empresas verificadas del token. Un token anterior a este claim solo habilita su empresa actual.
     /// </summary>
     public static IReadOnlySet<Guid> ReadVerifiedTenantIds(ClaimsPrincipal user)
     {
+        var verified = ReadIds(user, VerifiedTenantsClaim);
+        if (Guid.TryParse(user.FindFirst("tenant_id")?.Value, out var current) && current != Guid.Empty)
+        {
+            verified.Add(current);
+        }
+
+        return verified;
+    }
+
+    /// <summary>Usuarios verificados al entrar, uno por empresa. Vacío en las sesiones iniciadas antes de este dato.</summary>
+    public static IReadOnlySet<Guid> ReadVerifiedUserIds(ClaimsPrincipal user) => ReadIds(user, VerifiedUsersClaim);
+
+    private static HashSet<Guid> ReadIds(ClaimsPrincipal user, string claim)
+    {
         var verified = new HashSet<Guid>();
-        var raw = user.FindFirst(VerifiedTenantsClaim)?.Value;
+        var raw = user.FindFirst(claim)?.Value;
         if (!string.IsNullOrWhiteSpace(raw))
         {
             try
@@ -333,11 +356,6 @@ public static class SimpleJwt
             }
         }
 
-        if (Guid.TryParse(user.FindFirst("tenant_id")?.Value, out var current) && current != Guid.Empty)
-        {
-            verified.Add(current);
-        }
-
         return verified;
     }
 
@@ -352,7 +370,8 @@ public static class SimpleJwt
         string tenantName,
         string? allowedModulesJson = null,
         bool isTechnicalDirector = false,
-        IEnumerable<Guid>? verifiedTenantIds = null)
+        IEnumerable<Guid>? verifiedTenantIds = null,
+        IEnumerable<Guid>? verifiedUserIds = null)
     {
         var now = DateTimeOffset.UtcNow;
         var tenants = (verifiedTenantIds ?? [])
@@ -379,6 +398,8 @@ public static class SimpleJwt
             ["technical_director"] = isTechnicalDirector ? "true" : "false",
             // Empresas cuya contraseña se verificó en el login: únicas habilitadas para /me y switch-tenant.
             [VerifiedTenantsClaim] = JsonSerializer.Serialize(tenants),
+            // Y el usuario verificado en cada una: ni el nombre de usuario ni el correo identifican a la misma persona en otra empresa.
+            [VerifiedUsersClaim] = JsonSerializer.Serialize((verifiedUserIds ?? []).Append(userId).Where(id => id != Guid.Empty).Distinct().Select(id => id.ToString()).ToArray()),
             ["nbf"] = now.ToUnixTimeSeconds(),
             ["iat"] = now.ToUnixTimeSeconds(),
             ["exp"] = now.AddHours(LifetimeHours).ToUnixTimeSeconds()
@@ -484,7 +505,8 @@ public static class SimpleJwt
     }
 }
 
-public sealed record LoginRequest(string Email, string Password, Guid? TenantId);
+public sealed record LoginRequest(string? Email, string Password, Guid? TenantId, string? Username = null);
+public sealed record ChangePasswordRequest(string? CurrentPassword, string? NewPassword);
 public sealed record RegisterTenantRequest(string CompanyName, string? Cuit, string? Phone, string? AdminFullName, string Email, string Password);
 public sealed record SwitchTenantRequest(Guid TenantId);
 public sealed record UserDto(Guid Id, string FullName, string Email, string Role, string? AllowedModulesJson = null, bool IsTechnicalDirector = false);

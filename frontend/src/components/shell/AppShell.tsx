@@ -8,6 +8,7 @@ import { CommunicationsNotificationBell } from "../CommunicationsNotificationBel
 import { NoticesBell } from "../notices/NoticesBell";
 import { Icon } from "../ui/Icon";
 import { Modal } from "../ui/Modal";
+import { ChangePasswordModal } from "./ChangePasswordModal";
 import { CommandPalette, type RecentPage } from "./CommandPalette";
 
 type TenantOption = { id: string; legalName: string; tradeName?: string | null; documentNumber?: string | null };
@@ -161,6 +162,7 @@ export function AppShell({
   });
   const companyMenu = usePopover();
   const userMenu = usePopover();
+  const [changingPassword, setChangingPassword] = useState(false);
   const newMenu = usePopover();
 
   const actions = useMemo(() => allowedQuickActions(allowedModuleIds), [allowedModuleIds]);
@@ -506,6 +508,9 @@ export function AppShell({
                 <Link role="menuitem" className="ins-menu-item" to="/mi-perfil/avisos" onClick={() => userMenu.setOpen(false)}>
                   Mis avisos
                 </Link>
+                <button type="button" role="menuitem" className="ins-menu-item" onClick={() => { setChangingPassword(true); userMenu.setOpen(false); }}>
+                  Cambiar contraseña
+                </button>
                 <Link role="menuitem" className="ins-menu-item" to="/configuracion" onClick={() => userMenu.setOpen(false)}>
                   <Icon name="settings" size={16} />
                   Configuración
@@ -520,6 +525,8 @@ export function AppShell({
           </div>
         </div>
       </aside>
+
+      {changingPassword && <ChangePasswordModal onClose={() => setChangingPassword(false)} />}
 
       <div className="ins-main-column">
         <header className="ins-topbar">

@@ -21,7 +21,7 @@ function PersonLine({ person }: { person: Person }) {
     <div>
       <strong>{person.displayName || "(sin nombre)"}</strong>
       <div className="muted t-small">
-        {[person.cuil && `CUIL ${person.cuil}`, person.email, person.user ? `usuario ${person.user.email}` : "sin usuario", file?.text ?? "sin legajo"]
+        {[person.cuil && `CUIL ${person.cuil}`, person.email, person.user ? `usuario ${person.user.username || person.user.email}` : "sin usuario", file?.text ?? "sin legajo"]
           .filter(Boolean).join(" · ")}
       </div>
     </div>
@@ -70,7 +70,7 @@ export function PeoplePage() {
     if (!window.confirm(
       `¿${keep.displayName} y ${remove.displayName} son la misma persona?\n\n` +
       `Quedan en una sola ficha, con los datos de ${keep.displayName}` +
-      `${remove.user ? `, y el usuario ${remove.user.email} pasa a ser suyo` : ""}` +
+      `${remove.user ? `, y el usuario ${remove.user.username || remove.user.email} pasa a ser suyo` : ""}` +
       `${fileOf(remove) ? `, y el ${fileOf(remove)!.text.toLowerCase()} pasa a ser suyo` : ""}.\n\nNo se deshace fácilmente.`)) return;
     setBusy(true);
     setError(null);
@@ -144,7 +144,7 @@ export function PeoplePage() {
                     <td><strong>{p.displayName || "(sin nombre)"}</strong>{p.cuil && <div className="muted t-small">CUIL {p.cuil}</div>}</td>
                     <td>
                       {p.user
-                        ? <><span className={`badge ${p.user.isActive ? "ok" : "off"}`}>{p.user.isActive ? "Activo" : "Inactivo"}</span> <span className="t-small">{p.user.email}</span></>
+                        ? <><span className={`badge ${p.user.isActive ? "ok" : "off"}`}>{p.user.isActive ? "Activo" : "Inactivo"}</span> <span className="t-small">{p.user.username || p.user.email}</span></>
                         : <span className="muted t-small">Sin acceso</span>}
                     </td>
                     <td>{file ? <span className="t-small">{file.text}</span> : <span className="muted t-small">Sin legajo</span>}</td>
@@ -175,7 +175,7 @@ export function PeoplePage() {
               <strong>Acceso al sistema</strong>
               {selected.user ? (
                 <div className="t-small">
-                  {selected.user.email} · {selected.user.isActive ? "activo" : "inactivo"}
+                  {selected.user.username || selected.user.email} · {selected.user.isActive ? "activo" : "inactivo"}
                   {selected.user.lastLoginUtc && <> · último ingreso {new Date(selected.user.lastLoginUtc).toLocaleString("es-AR")}</>}
                   {canGiveAccess && <> · <Link to={`/configuracion/usuarios?usuario=${selected.user.id}`}>Ver permisos</Link></>}
                 </div>

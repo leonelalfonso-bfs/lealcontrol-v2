@@ -289,7 +289,23 @@ public sealed class CompanySettingsQueryHandler :
         var overrides = PermissionCatalog.ReadOverrides(u.PermissionOverridesJson);
         return new TenantUserDto(u.Id, u.FullName, u.Email, u.Role, u.IsActive, u.CreatedAtUtc, u.AllowedModulesJson,
             u.IsTechnicalDirector, u.ProfileId, profile?.Name, overrides.IsEmpty ? null : overrides,
-            effective.Modules, effective.Sensitive, u.PersonId);
+            effective.Modules, effective.Sensitive, u.PersonId, u.Username,
+            u.LockedUntilUtc > DateTime.UtcNow ? u.LockedUntilUtc : null);
+    }
+
+    /// <summary>Usuario y correo sin repetir en la empresa, y contraseña aceptable. Null: no viene o no cambia.</summary>
+    private async Task<Error?> AccessProblemAsync(TenantId tenantId, Guid? userId, string? username, string? email, string? password, string? currentUsername, CancellationToken ct)
+    {
+        if (username is not null)
+        {
+            if (AccessRules.UsernameProblem(username) is { } problem) return Error.Validation("Crm.Users.Username", problem);
+            if (await _dbContext.TenantUsers.AnyAsync(u => u.TenantId == tenantId && u.Id != userId && u.Username == username, ct))
+                return Error.Validation("Crm.Users.Username", $"El usuario “{username}” ya existe: elegí otro.");
+        }
+        if (!string.IsNullOrEmpty(email) && await _dbContext.TenantUsers.AnyAsync(u => u.TenantId == tenantId && u.Id != userId && u.Email.ToLower() == email, ct))
+            return Error.Validation("Crm.Users.Email", "Ese correo ya es de otro usuario. Si es una casilla compartida, dejalo vacío: para entrar alcanza con el usuario.");
+        return !string.IsNullOrWhiteSpace(password) && AccessRules.PasswordProblem(password, username ?? currentUsername) is { } weak
+            ? Error.Validation("Crm.Users.Password", weak) : null;
     }
 
     /// <summary>Siempre tiene que quedar al menos un usuario activo que administre la configuración.</summary>
@@ -323,7 +339,15 @@ public sealed class CompanySettingsQueryHandler :
         var profile = await ResolveProfileAsync(tenantId, request.ProfileId, request.Role, cancellationToken);
         if (!profile.IsSuccess) return Result<TenantUserDto>.Failure(profile.Error);
 
-        var user = TenantUser.Create(tenantId, request.FullName, request.Email, request.Role, initialPassword: request.Password, allowedModulesJson: request.AllowedModulesJson);
+        var username = string.IsNullOrWhiteSpace(request.Username) ? null : AccessRules.NormalizeUsername(request.Username);
+        var email = (request.Email ?? "").Trim().ToLowerInvariant();
+        if (username is null && email.Length == 0)
+            return Result<TenantUserDto>.Failure(Error.Validation("Crm.Users.Username", "Indicá el nombre de usuario con el que va a entrar."));
+        if (await AccessProblemAsync(tenantId, null, username, email, request.Password, null, cancellationToken) is { } accessError)
+            return Result<TenantUserDto>.Failure(accessError);
+
+        var user = TenantUser.Create(tenantId, request.FullName, email, request.Role, initialPassword: request.Password, allowedModulesJson: request.AllowedModulesJson);
+        if (username is not null) user.SetUsername(username);
         if (request.IsTechnicalDirector)
         {
             user.SetTechnicalDirector(true);
@@ -349,6 +373,17 @@ public sealed class CompanySettingsQueryHandler :
         {
             return Result<TenantUserDto>.Failure(new Error("UserNotFound", "Usuario no encontrado."));
         }
+
+        var username = string.IsNullOrWhiteSpace(request.Username) ? null : AccessRules.NormalizeUsername(request.Username);
+        if (username == user.Username) username = null;
+        var email = request.Email?.Trim().ToLowerInvariant();
+        if (email == user.Email) email = null;
+        if (email == "" && username is null && user.Username is null)
+            return Result<TenantUserDto>.Failure(Error.Validation("Crm.Users.Username", "Sin correo tiene que tener un nombre de usuario para entrar."));
+        if (await AccessProblemAsync(tenantId, user.Id, username, email, request.Password, user.Username, cancellationToken) is { } accessError)
+            return Result<TenantUserDto>.Failure(accessError);
+        if (username is not null) user.SetUsername(username);
+        if (email is not null) user.SetEmail(email);
 
         var previousProfile = user.ProfileId is { } previousId
             ? await _dbContext.PermissionProfiles.AsNoTracking().FirstOrDefaultAsync(p => p.Id == previousId, cancellationToken)

@@ -123,6 +123,11 @@ public sealed class CrmDbContext : DbContext, IUnitOfWork
                 ALTER TABLE public.tenant_users ADD COLUMN IF NOT EXISTS ""IsTechnicalDirector"" boolean NOT NULL DEFAULT false;
                 -- Persona a la que pertenece el acceso (public.people, la crea el Host): una persona, un usuario.
                 ALTER TABLE public.tenant_users ADD COLUMN IF NOT EXISTS ""PersonId"" uuid;
+                -- Se entra con el usuario; el correo es de contacto. Bloqueo por intentos fallidos.
+                ALTER TABLE public.tenant_users ADD COLUMN IF NOT EXISTS ""Username"" character varying(40);
+                ALTER TABLE public.tenant_users ADD COLUMN IF NOT EXISTS ""FailedLogins"" integer NOT NULL DEFAULT 0;
+                ALTER TABLE public.tenant_users ADD COLUMN IF NOT EXISTS ""LockedUntilUtc"" timestamp with time zone;
+                CREATE UNIQUE INDEX IF NOT EXISTS ""UX_tenant_users_Username"" ON public.tenant_users (""TenantId"", lower(""Username"")) WHERE ""Username"" IS NOT NULL;
                 CREATE UNIQUE INDEX IF NOT EXISTS ""UX_tenant_users_PersonId"" ON public.tenant_users (""PersonId"") WHERE ""PersonId"" IS NOT NULL;
             ", cancellationToken);
 

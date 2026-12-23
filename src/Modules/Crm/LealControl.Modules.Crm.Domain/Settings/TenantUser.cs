@@ -40,6 +40,14 @@ public sealed class TenantUser : Entity<Guid>
 
     public string Email { get; private set; } = string.Empty;
 
+    /// <summary>Con lo que entra al sistema, único en la empresa. Los usuarios de antes pueden no tenerlo: entran con el correo.</summary>
+    public string? Username { get; private set; }
+
+    /// <summary>Intentos fallidos seguidos y hasta cuándo queda bloqueado (los lleva el inicio de sesión).</summary>
+    public int FailedLogins { get; private set; }
+
+    public DateTime? LockedUntilUtc { get; private set; }
+
     public string Role { get; private set; } = "Comercial";
 
     public string? PasswordHash { get; private set; }
@@ -93,10 +101,16 @@ public sealed class TenantUser : Entity<Guid>
     public EffectivePermissions EffectivePermissions(PermissionProfile? profile) =>
         PermissionCatalog.Resolve(profile, PermissionCatalog.ReadOverrides(PermissionOverridesJson));
 
+    public void SetUsername(string username) => Username = username;
+
+    /// <summary>Correo de contacto: recibe los avisos. Puede quedar vacío.</summary>
+    public void SetEmail(string email) => Email = email.Trim().ToLowerInvariant();
+
     public void SetPassword(string password)
     {
         if (!string.IsNullOrWhiteSpace(password))
         {
+            (FailedLogins, LockedUntilUtc) = (0, null);
             PasswordHash = PasswordSecurity.HashPassword(password);
         }
     }
