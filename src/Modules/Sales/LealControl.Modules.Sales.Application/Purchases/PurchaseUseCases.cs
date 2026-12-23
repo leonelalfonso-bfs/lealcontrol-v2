@@ -40,6 +40,9 @@ public sealed record PurchaseOrderDto(
     DateTime CreatedAtUtc,
     IReadOnlyList<PurchaseOrderItemDto> Items);
 
+/// <summary>Referencia a otro comprobante de compra.</summary>
+public sealed record PurchaseDocumentRef(Guid Id, string Number);
+
 public sealed record PurchaseReceptionItemDto(
     Guid Id,
     Guid? ProductId,
@@ -62,7 +65,9 @@ public sealed record PurchaseReceptionDto(
     string? Notes,
     string Status,
     DateTime CreatedAtUtc,
-    IReadOnlyList<PurchaseReceptionItemDto> Items);
+    IReadOnlyList<PurchaseReceptionItemDto> Items,
+    /// <summary>Las facturas vigentes que la incluyen (vacío: sin factura).</summary>
+    IReadOnlyList<PurchaseDocumentRef>? Invoices = null);
 
 public sealed record PurchaseInvoiceItemDto(
     Guid Id,
@@ -77,7 +82,8 @@ public sealed record PurchaseInvoiceItemDto(
     decimal Total,
     Guid? ExpenseCategoryId = null,
     /// <summary>El producto del renglón lleva stock: hay que recibirlo. Servicios, gastos y renglones sin producto, no.</summary>
-    bool TracksStock = false);
+    bool TracksStock = false,
+    decimal ReceivedQuantity = 0);
 
 public sealed record PurchaseInvoiceDto(
     Guid Id,
@@ -119,7 +125,10 @@ public sealed record PurchaseInvoiceDto(
     bool RequiresReception = false,
     DateTime? CancelledAtUtc = null,
     string? CancelledBy = null,
-    string? CancellationReason = null);
+    string? CancellationReason = null,
+    /// <summary>None (servicio o gasto), Pending, Partial o Complete.</summary>
+    string ReceptionStatus = "None",
+    IReadOnlyList<PurchaseDocumentRef>? Receptions = null);
 
 public sealed record PurchaseArcaVoucherDto(
     Guid Id,
@@ -192,7 +201,8 @@ public sealed record PurchaseReceptionItemWrite(
     string Description,
     decimal Quantity,
     string UnitMeasure = "u",
-    string? SerialNumber = null);
+    string? SerialNumber = null,
+    Guid? PurchaseOrderItemId = null);
 
 public sealed record CreatePurchaseReceptionCommand(
     Guid? PurchaseOrderId,
@@ -204,7 +214,9 @@ public sealed record CreatePurchaseReceptionCommand(
     string WarehouseLocation,
     string? ReceivedBy,
     string? Notes,
-    IReadOnlyList<PurchaseReceptionItemWrite> Items) : IRequest<Result<PurchaseReceptionDto>>;
+    IReadOnlyList<PurchaseReceptionItemWrite> Items,
+    /// <summary>Confirmado: llegó más de lo pedido o facturado.</summary>
+    bool AllowExcess = false) : IRequest<Result<PurchaseReceptionDto>>;
 
 public sealed record ListPurchaseReceptionsQuery(
     string? Search = null) : IRequest<Result<IReadOnlyList<PurchaseReceptionDto>>>;
@@ -212,9 +224,11 @@ public sealed record ListPurchaseReceptionsQuery(
 public sealed record GetPurchaseReceptionQuery(
     Guid Id) : IRequest<Result<PurchaseReceptionDto>>;
 
+/// <param name="EvenIfInvoiced">Solo para el reinicio, que borra también la factura.</param>
 public sealed record CancelPurchaseReceptionCommand(
     Guid Id,
-    string? Reason) : IRequest<Result<PurchaseReceptionDto>>;
+    string? Reason,
+    bool EvenIfInvoiced = false) : IRequest<Result<PurchaseReceptionDto>>;
 
 // Invoices Write Models
 public sealed record PurchaseInvoiceItemWrite(
@@ -252,7 +266,9 @@ public sealed record CreatePurchaseInvoiceCommand(
     string? SupplierProvince = null,
     decimal InternalTaxes = 0,
     decimal GananciasPerception = 0,
-    decimal MunicipalTaxes = 0) : IRequest<Result<PurchaseInvoiceDto>>;
+    decimal MunicipalTaxes = 0,
+    /// <summary>Las recepciones de esta factura. Null: las de la orden que estén sin factura.</summary>
+    IReadOnlyList<Guid>? PurchaseReceptionIds = null) : IRequest<Result<PurchaseInvoiceDto>>;
 
 /// <param name="Status">Vacío: las vigentes. Las anuladas solo salen pidiendo "Cancelled".</param>
 public sealed record ListPurchaseInvoicesQuery(
@@ -268,6 +284,11 @@ public sealed record CancelPurchaseInvoiceCommand(
     string? Reason,
     string CancelledBy,
     bool VoidPaymentOrders = false) : IRequest<Result<PurchaseInvoiceDto>>;
+
+public sealed record UnlinkPurchaseReceptionCommand(Guid ReceptionId) : IRequest<Result<PurchaseReceptionDto>>;
+
+public sealed record ClosePurchaseInvoiceReceptionCommand(
+    Guid InvoiceId, bool Closed, string? Reason, string By) : IRequest<Result<PurchaseInvoiceDto>>;
 
 public sealed record LinkPurchaseInvoiceReceptionCommand(
     Guid InvoiceId,

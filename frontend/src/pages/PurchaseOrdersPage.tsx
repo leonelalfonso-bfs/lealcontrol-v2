@@ -202,7 +202,27 @@ export function PurchaseOrdersPage() {
                             🧾 Facturar
                           </Link>
                         )}
-                        {o.status !== "Cancelled" && o.status !== "Received" && (
+                        {o.status === "PartiallyReceived" && (
+                          <button
+                            type="button"
+                            className="btn btn-outline compact"
+                            title="No va a llegar más: la orden queda como recibida con lo que entró"
+                            onClick={() => {
+                              if (!window.confirm(`¿Cerrar el saldo de la orden ${o.orderNumber}?\n\nLo que falta deja de esperarse.`)) return;
+                              void (async () => {
+                                try {
+                                  await api.updatePurchaseOrderStatus(o.id, "Received");
+                                  await loadData();
+                                } catch (err: any) {
+                                  window.alert(err.message || "No se pudo cerrar la orden.");
+                                }
+                              })();
+                            }}
+                          >
+                            Cerrar saldo
+                          </button>
+                        )}
+                        {(o.status === "Draft" || o.status === "Sent") && (
                           <button
                             type="button"
                             className="btn btn-outline compact danger"

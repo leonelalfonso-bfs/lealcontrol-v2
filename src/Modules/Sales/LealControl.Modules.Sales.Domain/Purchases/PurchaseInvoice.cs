@@ -88,7 +88,10 @@ public sealed class PurchaseInvoice : Entity<Guid>
     public long InvoiceNumber { get; private set; } = 1;
     public string FormattedNumber { get; private set; } = string.Empty;
     public Guid? PurchaseOrderId { get; private set; }
+    /// <summary>La primera recepción. El detalle completo está en PurchaseInvoiceReception.</summary>
     public Guid? PurchaseReceptionId { get; private set; }
+    /// <summary>Se dio por terminada la recepción aunque falte algo (no va a llegar más).</summary>
+    public bool ReceptionClosed { get; private set; }
     public Guid SupplierId { get; private set; }
     public string SupplierName { get; private set; } = string.Empty;
     public string SupplierDocument { get; private set; } = string.Empty;
@@ -249,9 +252,16 @@ public sealed class PurchaseInvoice : Entity<Guid>
         RecalculateTotals();
     }
 
-    public void LinkReception(Guid receptionId)
+    public void LinkReception(Guid? receptionId)
     {
         PurchaseReceptionId = receptionId;
+    }
+
+    public void CloseReception(bool closed, string? reason, string by)
+    {
+        ReceptionClosed = closed;
+        var note = closed ? $"Recepción cerrada con faltante por {by}: {reason?.Trim()}" : $"Recepción reabierta por {by}";
+        Notes = string.IsNullOrWhiteSpace(Notes) ? note : $"{Notes}\n{note}";
     }
 
     /// <summary>CAE de 14 dígitos (el que vino dañado por Excel, "8,64854E+13", se reemplaza al reimportar de ARCA).</summary>

@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { type Product, type PurchaseInvoice, type PurchaseOrder, type Supplier, type Warehouse } from "../api/types";
 import { CustomerPicker, ProductPicker } from "../components/pickers";
+import { useAuth } from "../context/AuthContext";
 
 import { todayAr, businessDate } from "../lib/dates";
 interface ReceptionRow {
@@ -12,10 +13,17 @@ interface ReceptionRow {
   quantity: number;
   unitMeasure: string;
   serialNumber?: string;
+  /** Renglón de la orden, cuánto se pidió (o facturó) y cuánto falta recibir. */
+  orderItemId?: string;
+  asked?: number;
+  pending?: number;
 }
+
+const qty = (n: number) => n.toLocaleString("es-AR", { maximumFractionDigits: 3 });
 
 export function PurchaseReceptionFormPage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [searchParams] = useSearchParams();
   const orderIdParam = searchParams.get("order_id");
   const invoiceIdParam = searchParams.get("invoice_id");
@@ -39,7 +47,7 @@ export function PurchaseReceptionFormPage() {
   
   const [receptionDate, setReceptionDate] = useState(todayAr());
   const [warehouseLocation, setWarehouseLocation] = useState("Depósito Central");
-  const [receivedBy, setReceivedBy] = useState("Control de Calidad / Recepción");
+  const [receivedBy, setReceivedBy] = useState(user?.fullName ?? "");
   const [notes, setNotes] = useState("");
 
   const [items, setItems] = useState<ReceptionRow[]>([
@@ -75,14 +83,17 @@ export function PurchaseReceptionFormPage() {
             setNotes(`Ingreso de mercadería s/ Factura ${inv.invoiceType} ${inv.formattedNumber}`);
 
             // Solo los renglones de productos que llevan stock: los servicios y gastos de la factura no se reciben.
-            const stockItems = (inv.items ?? []).filter((it) => it.tracksStock);
-            if (stockItems.length > 0) {
+            const stockItems = (inv.items ?? []).filter((it) => it.tracksStock && it.quantity > (it.receivedQuantity ?? 0));
+            if (stockItems.length === 0) setError("Todo lo de esta factura ya está recibido.");
+            else {
               setItems(
                 stockItems.map((it) => ({
                   productId: it.productId || undefined,
                   code: it.code || "ITEM",
                   description: it.description,
-                  quantity: parseInt(String(it.quantity), 10) || 1,
+                  quantity: it.quantity - (it.receivedQuantity ?? 0),
+                  asked: it.quantity,
+                  pending: it.quantity - (it.receivedQuantity ?? 0),
                   unitMeasure: "u",
                   serialNumber: ""
                 }))
@@ -97,13 +108,19 @@ export function PurchaseReceptionFormPage() {
             setPurchaseOrderId(ord.id);
             setSelectedSupplierId(ord.supplierId);
             setSupplierName(ord.supplierName);
-            if (ord.items && ord.items.length > 0) {
+            // Solo lo que falta: en una entrega parcial, lo ya recibido no se vuelve a cargar.
+            const pendingItems = (ord.items ?? []).filter((it) => it.quantity > it.receivedQuantity);
+            if (pendingItems.length === 0) setError("Todo lo de esta orden ya está recibido.");
+            else {
               setItems(
-                ord.items.map((it) => ({
+                pendingItems.map((it) => ({
+                  orderItemId: it.id,
+                  asked: it.quantity,
+                  pending: it.quantity - it.receivedQuantity,
                   productId: it.productId || undefined,
                   code: it.code,
                   description: it.description,
-                  quantity: Math.max(1, parseInt(String(it.quantity - it.receivedQuantity), 10) || 1),
+                  quantity: it.quantity - it.receivedQuantity,
                   unitMeasure: "u",
                   serialNumber: ""
                 }))
@@ -182,6 +199,11 @@ export function PurchaseReceptionFormPage() {
       return;
     }
 
+    if (items.some((it) => !(Number(it.quantity) > 0))) {
+      setError("Cargá la cantidad recibida de cada renglón. Si un renglón no llegó, sacalo con ✕: queda pendiente.");
+      return;
+    }
+
     const withoutProductId = items.filter((it) => !it.productId);
     if (withoutProductId.length > 0) {
       const ok = window.confirm(
@@ -208,13 +230,20 @@ export function PurchaseReceptionFormPage() {
           productId: it.productId || null,
           code: it.code || "ITEM",
           description: it.description,
-          quantity: parseInt(String(it.quantity), 10) || 1,
+          quantity: Number(it.quantity),
+          purchaseOrderItemId: it.orderItemId || null,
           unitMeasure: it.unitMeasure || "u",
           serialNumber: it.serialNumber || null
         }))
       };
 
-      await api.createPurchaseReception(payload);
+      try {
+        await api.createPurchaseReception(payload);
+      } catch (err: any) {
+        if (err.code !== "Purchases.Reception.Excess") throw err;
+        if (!window.confirm(`Revisá las cantidades:\n\n${err.message}\n\n¿Llegó así? Si aceptás, se ingresa todo al stock.`)) return;
+        await api.createPurchaseReception({ ...payload, allowExcess: true });
+      }
       navigate(invoiceIdParam ? "/compras/facturas" : "/compras/recepciones");
     } catch (err: any) {
       setError(err.message || "Error al registrar la recepción de mercadería.");
@@ -252,7 +281,7 @@ export function PurchaseReceptionFormPage() {
       </div>
 
       {error && (
-        <div className="alert" style={{ marginBottom: "16px" }}>
+        <div className="alert" style={{ marginBottom: "16px", whiteSpace: "pre-line" }}>
           {error}
         </div>
       )}
@@ -328,7 +357,7 @@ export function PurchaseReceptionFormPage() {
             }}
           >
             <div style={{ display: "flex", alignItems: "center", gap: "16px", flexWrap: "wrap" }}>
-              <label style={{ alignItems: "center", gap: "8px", cursor: "pointer", margin: 0 }}>
+              <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: "8px", cursor: "pointer", margin: 0 }}>
                 <input
                   type="checkbox"
                   checked={hasSupplierRemito}
@@ -442,6 +471,7 @@ export function PurchaseReceptionFormPage() {
           </div>
           <p className="muted t-small" style={{ marginBottom: 12 }}>
             Cada línea debe vincularse a un producto del catálogo. Sin producto no se genera movimiento de inventario y la recepción será rechazada.
+            {(purchaseOrderId || linkedInvoice) && " Si llegó una parte, cargá solo lo que llegó: el resto queda pendiente para la próxima entrega."}
           </p>
 
           <div className="table-wrap">
@@ -490,13 +520,17 @@ export function PurchaseReceptionFormPage() {
                     </td>
                     <td className="t-right">
                       <input className="t-small t-right t-strong"
+                        aria-label={`Cantidad del renglón ${index + 1}`}
                         type="number"
-                        min="1"
-                        step="1"
+                        min="0"
+                        step="any"
                         required
                         value={row.quantity}
-                        onChange={(e) => handleItemChange(index, "quantity", parseInt(e.target.value, 10) || 1)}
+                        onChange={(e) => handleItemChange(index, "quantity", e.target.value)}
                        style={{ width: "90px" }}/>
+                      {row.pending !== undefined && (
+                        <div className="t-small muted">faltan {qty(row.pending)} de {qty(row.asked ?? 0)}</div>
+                      )}
                     </td>
                     <td>
                       <input className="t-small"

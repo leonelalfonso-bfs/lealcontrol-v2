@@ -1162,6 +1162,8 @@ export type PurchaseReceptionItem = {
   serialNumber?: string | null;
 };
 
+export type PurchaseDocumentRef = { id: string; number: string };
+
 export type PurchaseReception = {
   id: string;
   receptionNumber: string;
@@ -1176,6 +1178,8 @@ export type PurchaseReception = {
   status: string;
   createdAtUtc: string;
   items: PurchaseReceptionItem[];
+  /** Facturas vigentes que la incluyen (vacío: sin factura). */
+  invoices?: PurchaseDocumentRef[];
 };
 
 export type PurchaseReceptionWrite = {
@@ -1188,7 +1192,10 @@ export type PurchaseReceptionWrite = {
   warehouseLocation: string;
   receivedBy?: string | null;
   notes?: string | null;
+  /** Confirmado: llegó más de lo pedido o facturado. */
+  allowExcess?: boolean;
   items: Array<{
+    purchaseOrderItemId?: string | null;
     productId?: string | null;
     code: string;
     description: string;
@@ -1203,6 +1210,7 @@ export type PurchaseInvoiceItem = {
   productId?: string | null;
   /** El producto lleva stock: este renglón se recibe con remito. */
   tracksStock?: boolean;
+  receivedQuantity?: number;
   code: string;
   description: string;
   quantity: number;
@@ -1221,6 +1229,8 @@ export type PurchaseInvoice = {
   id: string;
   /** Tiene al menos un renglón con un producto que lleva stock: espera una recepción (remito). */
   requiresReception?: boolean;
+  receptionStatus?: "None" | "Pending" | "Partial" | "Complete";
+  receptions?: PurchaseDocumentRef[];
   invoiceType: string;
   pointOfSale: number;
   invoiceNumber: number;
@@ -1269,7 +1279,7 @@ export type PurchaseInvoiceWrite = {
   pointOfSale: number;
   invoiceNumber: number;
   purchaseOrderId?: string | null;
-  purchaseReceptionId?: string | null;
+  purchaseReceptionIds?: string[];
   supplierId: string;
   supplierName: string;
   supplierDocument: string;

@@ -9,7 +9,6 @@ import { businessDate } from "../lib/dates";
 
 export function PurchaseReceptionsPage() {
   const [receptions, setReceptions] = useState<PurchaseReception[]>([]);
-  const [linkedReceptionIds, setLinkedReceptionIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search);
@@ -20,18 +19,7 @@ export function PurchaseReceptionsPage() {
     try {
       setLoading(true);
       setError(null);
-      const [data, invs] = await Promise.all([
-        api.listPurchaseReceptions(debouncedSearch),
-        api.listPurchaseInvoices().catch(() => [])
-      ]);
-      setReceptions(data);
-      setLinkedReceptionIds(
-        new Set(
-          (invs || [])
-            .filter((i) => i.status !== "Cancelled" && i.purchaseReceptionId)
-            .map((i) => i.purchaseReceptionId as string)
-        )
-      );
+      setReceptions(await api.listPurchaseReceptions(debouncedSearch));
     } catch (err: any) {
       console.error(err);
       setError(err.message || "No se pudieron cargar las recepciones.");
@@ -43,6 +31,20 @@ export function PurchaseReceptionsPage() {
   useEffect(() => {
     void loadData();
   }, [debouncedSearch]);
+
+  const unlink = async (r: PurchaseReception) => {
+    const numbers = (r.invoices ?? []).map((i) => i.number).join(", ");
+    if (!window.confirm(`¿Desvincular la recepción ${r.receptionNumber} de la factura ${numbers}?\n\nEl stock no cambia. La factura vuelve a esperar esa mercadería.`)) return;
+    try {
+      setBusyId(r.id);
+      await api.unlinkPurchaseReception(r.id);
+      await loadData();
+    } catch (err: any) {
+      setError(err.message || "No se pudo desvincular la recepción.");
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const cancelReception = async (r: PurchaseReception) => {
     const reason = window.prompt(
@@ -128,7 +130,7 @@ export function PurchaseReceptionsPage() {
               {receptions.map((r) => {
                 const hasRemito = r.supplierRemitoNumber && r.supplierRemitoNumber.trim() !== "" && r.supplierRemitoNumber !== "S/R" && r.supplierRemitoNumber !== "null";
                 const cancelled = r.status === "Cancelled";
-                const alreadyInvoiced = linkedReceptionIds.has(r.id);
+                const alreadyInvoiced = !!r.invoices?.length;
 
                 return (
                   <tr
@@ -169,7 +171,12 @@ export function PurchaseReceptionsPage() {
                       {cancelled ? (
                         <span className="badge off t-danger" style={{ background: "rgba(239,68,68,0.12)" }}>Anulada</span>
                       ) : alreadyInvoiced ? (
-                        <span className="badge ok t-ok" style={{ background: "rgba(16,185,129,0.12)" }}>Facturada</span>
+                        <>
+                          <span className="badge ok t-ok" style={{ background: "rgba(16,185,129,0.12)" }}>Facturada</span>
+                          {r.invoices!.map((i) => (
+                            <div key={i.id}><Link className="t-small t-mono" to={`/compras/facturas/${i.id}`}>{i.number}</Link></div>
+                          ))}
+                        </>
                       ) : (
                         <span className="badge warn t-warn" style={{ background: "rgba(245,158,11,0.15)" }}>Sin factura</span>
                       )}
@@ -185,7 +192,13 @@ export function PurchaseReceptionsPage() {
                             🧾 Facturar
                           </Link>
                         )}
-                        {!cancelled && (
+                        {!cancelled && alreadyInvoiced && (
+                          <button type="button" className="btn btn-outline compact" disabled={busyId === r.id}
+                            title="Sacarla de la factura, por ejemplo para corregirla o anularla" onClick={() => void unlink(r)}>
+                            Desvincular
+                          </button>
+                        )}
+                        {!cancelled && !alreadyInvoiced && (
                           <button
                             type="button"
                             className="btn btn-outline compact t-danger"

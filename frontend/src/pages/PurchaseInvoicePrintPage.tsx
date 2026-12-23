@@ -89,7 +89,8 @@ export function PurchaseInvoicePrintPage() {
   const currSymbol = isUsd ? "USD " : "$ ";
   const totalIva = invoice.iva21 + invoice.iva105 + invoice.iva27;
   const hasStockItems = !!invoice.requiresReception;
-  const isReceived = !!invoice.purchaseReceptionId;
+  const isReceived = invoice.receptionStatus === "Complete";
+  const isPartial = invoice.receptionStatus === "Partial";
   const pending = Math.max(0, Math.round((invoice.total - paid) * 100) / 100);
   const isPaid = pending < 0.01;
 
@@ -439,8 +440,11 @@ export function PurchaseInvoicePrintPage() {
                   Estado de Stock:
                 </span>
                 <div style={{ fontWeight: 700, fontSize: "10px", color: isReceived ? "#065f46" : "#92400e" }}>
-                  {isReceived ? "✓ Mercadería Recibida" : hasStockItems ? "📥 Recepción Pendiente" : "📋 Sin recepción (servicio o gasto)"}
+                  {isReceived ? "✓ Mercadería Recibida" : isPartial ? "📥 Recibida en parte" : hasStockItems ? "📥 Recepción Pendiente" : "📋 Sin recepción (servicio o gasto)"}
                 </div>
+                {!!invoice.receptions?.length && (
+                  <div style={{ fontSize: "9px", color: "#475569" }}>{invoice.receptions.map((r) => r.number).join(" · ")}</div>
+                )}
               </div>
 
               <div

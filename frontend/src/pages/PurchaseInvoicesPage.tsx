@@ -14,6 +14,10 @@ import { businessDate } from "../lib/dates";
 const money = (n: number, c = "ARS") =>
   new Intl.NumberFormat("es-AR", { style: "currency", currency: c }).format(n || 0);
 
+const missingOf = (inv: PurchaseInvoice) =>
+  inv.items.filter((it) => it.tracksStock && it.quantity > (it.receivedQuantity ?? 0))
+    .map((it) => `${(it.quantity - (it.receivedQuantity ?? 0)).toLocaleString("es-AR", { maximumFractionDigits: 3 })} ${it.code}`).join(", ");
+
 export function PurchaseInvoicesPage() {
   const [invoices, setInvoices] = useState<PurchaseInvoice[]>([]);
   const [receptions, setReceptions] = useState<PurchaseReception[]>([]);
@@ -295,17 +299,11 @@ export function PurchaseInvoicesPage() {
                 {filteredInvoices.map((inv) => {
                   // Solo espera remito si algún renglón es de un producto que lleva stock (no servicios ni gastos).
                   const hasInventoryItems = !!inv.requiresReception;
-                  const isReceived = !!inv.purchaseReceptionId;
-                  const linkedRecIds = new Set(
-                    invoices
-                      .filter((i) => i.purchaseReceptionId)
-                      .map((i) => i.purchaseReceptionId as string)
-                  );
+                  const isReceived = inv.receptionStatus === "Complete";
+                  const isPartial = inv.receptionStatus === "Partial";
+                  const missing = isPartial ? missingOf(inv) : "";
                   const openRecsForSupplier = receptions.filter(
-                    (r) =>
-                      r.status !== "Cancelled" &&
-                      r.supplierId === inv.supplierId &&
-                      !linkedRecIds.has(r.id)
+                    (r) => r.status !== "Cancelled" && r.supplierId === inv.supplierId && !r.invoices?.length
                   );
 
                   return (
@@ -439,8 +437,9 @@ export function PurchaseInvoicesPage() {
                             <span
                               className="badge warn t-small t-warn t-strong"
                              style={{ padding: "2px 8px", borderRadius: "10px", background: "rgba(245, 158, 11, 0.18)" }}>
-                              📥 Recepción Pendiente
+                              {isPartial ? "📥 Recibida en parte" : "📥 Recepción Pendiente"}
                             </span>
+                            {isPartial && <span className="t-small muted" style={{ maxWidth: 200 }}>Falta {missing}</span>}
                             {openRecsForSupplier.length > 0 && (
                               <select className="t-small"
                                 defaultValue=""
@@ -477,8 +476,18 @@ export function PurchaseInvoicesPage() {
                                   : "Registrar remito del proveedor y dar ingreso físico al stock"
                               }
                             >
-                              {openRecsForSupplier.length > 0 ? "Nueva recepción" : "📦 Recibir Mercadería"}
+                              {isPartial ? "📦 Recibir saldo" : openRecsForSupplier.length > 0 ? "Nueva recepción" : "📦 Recibir Mercadería"}
                             </Link>
+                            {isPartial && (
+                              <button type="button" className="btn ghost compact" title="Lo que falta no va a llegar" onClick={() => {
+                                const reason = window.prompt(`Falta ${missing}.\n\n¿Por qué no se espera más? (queda registrado)`, "");
+                                if (!reason?.trim()) return;
+                                void api.closePurchaseInvoiceReception(inv.id, true, reason).then(loadData)
+                                  .catch((err: any) => setError(err.message || "No se pudo cerrar la recepción."));
+                              }}>
+                                No llega más
+                              </button>
+                            )}
                           </div>
                         ) : (
                           <span className="muted t-small" title="Servicios, gastos o renglones sin producto que lleve stock: no se reciben con remito">

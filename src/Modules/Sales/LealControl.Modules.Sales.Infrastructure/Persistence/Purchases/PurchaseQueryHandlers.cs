@@ -152,6 +152,8 @@ public sealed class PurchaseQueryHandlers :
     IRequestHandler<CreatePurchaseInvoiceCommand, Result<PurchaseInvoiceDto>>,
     IRequestHandler<CancelPurchaseInvoiceCommand, Result<PurchaseInvoiceDto>>,
     IRequestHandler<LinkPurchaseInvoiceReceptionCommand, Result<PurchaseInvoiceDto>>,
+    IRequestHandler<UnlinkPurchaseReceptionCommand, Result<PurchaseReceptionDto>>,
+    IRequestHandler<ClosePurchaseInvoiceReceptionCommand, Result<PurchaseInvoiceDto>>,
     IRequestHandler<ListArcaVouchersQuery, Result<IReadOnlyList<PurchaseArcaVoucherDto>>>,
     IRequestHandler<ImportArcaCsvCommand, Result<ImportArcaCsvResult>>,
     IRequestHandler<IgnoreArcaVoucherCommand, Result<bool>>,
@@ -291,6 +293,11 @@ public sealed class PurchaseQueryHandlers :
         if (!order.CanChangeStatus(request.Status))
             return Result<PurchaseOrderDto>.Failure(Error.Validation("Purchases.Order.InvalidTransition", $"No se puede pasar una orden de {order.Status} a {request.Status}."));
 
+        // Con mercadería recibida la orden no se anula: lo que falta se cierra.
+        if (request.Status == "Cancelled" && order.Items.Any(i => i.ReceivedQuantity > 0))
+            return Result<PurchaseOrderDto>.Failure(Error.Validation("Purchases.Order.HasReceptions",
+                "Esta orden ya tiene mercadería recibida: no se puede anular. Si no va a llegar más, cerrá el saldo; si la recepción está mal, anulá la recepción."));
+
         order.ChangeStatus(request.Status);
         await _dbContext.SaveChangesAsync(cancellationToken);
 
@@ -317,7 +324,8 @@ public sealed class PurchaseQueryHandlers :
         }
 
         var list = await query.OrderByDescending(r => r.CreatedAtUtc).ToListAsync(cancellationToken);
-        return Result<IReadOnlyList<PurchaseReceptionDto>>.Success(list.Select(MapReceptionToDto).ToList());
+        var invoices = await PurchaseReceiving.InvoicesOfAsync(_dbContext, tenantId, list.Select(r => r.Id).ToList(), cancellationToken);
+        return Result<IReadOnlyList<PurchaseReceptionDto>>.Success(list.Select(r => MapReceptionToDto(r, invoices[r.Id].ToList())).ToList());
     }
 
     public async Task<Result<PurchaseReceptionDto>> Handle(GetPurchaseReceptionQuery request, CancellationToken cancellationToken)
@@ -330,7 +338,7 @@ public sealed class PurchaseQueryHandlers :
         if (rec == null)
             return Result<PurchaseReceptionDto>.Failure(Error.NotFound("Purchases.Reception.NotFound", $"Recepción {request.Id} no encontrada."));
 
-        return Result<PurchaseReceptionDto>.Success(MapReceptionToDto(rec));
+        return Result<PurchaseReceptionDto>.Success(await ReceptionDtoAsync(rec, cancellationToken));
     }
 
     public async Task<Result<PurchaseReceptionDto>> Handle(CreatePurchaseReceptionCommand request, CancellationToken cancellationToken)
@@ -371,6 +379,9 @@ public sealed class PurchaseQueryHandlers :
                 + (unresolved.Count > 8 ? "…" : "")));
         }
 
+        // De a una por vez: dos recepciones juntas de la misma orden no se pisan.
+        await StockLedger.LockAsync(_dbContext, tenantId, cancellationToken);
+
         PurchaseOrder? order = null;
         if (request.PurchaseOrderId.HasValue)
         {
@@ -388,7 +399,25 @@ public sealed class PurchaseQueryHandlers :
             invoice = await _dbContext.Set<PurchaseInvoice>()
                 .Include(i => i.Items)
                 .FirstOrDefaultAsync(x => x.Id == request.PurchaseInvoiceId.Value && x.TenantId == tenantId, cancellationToken);
+            if (invoice == null) return Result<PurchaseReceptionDto>.Failure(Error.NotFound("Purchases.Invoice.NotFound", "La factura vinculada no existe."));
+            if (invoice.Status == "Cancelled") return Result<PurchaseReceptionDto>.Failure(Error.Validation("Purchases.Reception.InvoiceCancelled", "La factura vinculada está anulada."));
+            if (invoice.SupplierId != request.SupplierId) return Result<PurchaseReceptionDto>.Failure(Error.Validation("Purchases.Reception.SupplierMismatch", "El proveedor de la recepción no coincide con el de la factura."));
         }
+        else if (order != null)
+        {
+            // La factura de la orden que todavía espera mercadería, si ya se cargó.
+            var candidates = await _dbContext.Set<PurchaseInvoice>().Include(i => i.Items)
+                .Where(i => i.TenantId == tenantId && i.PurchaseOrderId == order.Id && i.Status != "Cancelled")
+                .OrderBy(i => i.CreatedAtUtc).ToListAsync(cancellationToken);
+            var stock = await StockProductIdsAsync(candidates, cancellationToken);
+            var arrived = await PurchaseReceiving.ReceptionsOfAsync(_dbContext, tenantId, candidates.Select(i => i.Id).ToList(), cancellationToken);
+            invoice = candidates.FirstOrDefault(i => PurchaseReceiving.StatusOf(i, stock, arrived[i.Id].ToList()) is "Pending" or "Partial"
+                && i.Items.Any(line => request.Items.Any(it => PurchaseReceiving.Same(line.ProductId, line.Code, it.ProductId, it.Code))));
+        }
+
+        var excess = await ExcessAsync(request, order, invoice, cancellationToken);
+        if (excess.Count > 0 && !request.AllowExcess)
+            return Result<PurchaseReceptionDto>.Failure(Error.Validation("Purchases.Reception.Excess", string.Join("\n", excess)));
 
         var recNum = await _dbContext.NextNumberAsync(tenantId, DocumentKind.Reception, cancellationToken);
 
@@ -412,7 +441,8 @@ public sealed class PurchaseQueryHandlers :
                 it.Description,
                 it.Quantity,
                 it.UnitMeasure,
-                it.SerialNumber);
+                it.SerialNumber,
+                it.PurchaseOrderItemId);
         }
 
         _dbContext.Set<PurchaseReception>().Add(reception);
@@ -420,40 +450,11 @@ public sealed class PurchaseQueryHandlers :
         if (order != null)
         {
             foreach (var item in request.Items)
-            {
-                var ordItem = order.Items.FirstOrDefault(i => (item.ProductId.HasValue && i.ProductId == item.ProductId.Value) || (!string.IsNullOrWhiteSpace(item.Code) && i.Code.ToLower() == item.Code.Trim().ToLower()));
-                if (ordItem != null)
-                {
-                    ordItem.RecordReceived(item.Quantity);
-                }
-            }
-
-            var totalOrdered = order.Items.Sum(i => i.Quantity);
-            var totalReceived = order.Items.Sum(i => i.ReceivedQuantity);
-            if (totalReceived >= totalOrdered && totalOrdered > 0)
-            {
-                order.ChangeStatus("Received");
-            }
-            else if (totalReceived > 0)
-            {
-                order.ChangeStatus("PartiallyReceived");
-            }
-            else if (order.Status == "Draft")
-            {
-                order.ChangeStatus("Sent");
-            }
+                PurchaseReceiving.Receive(order, item.PurchaseOrderItemId, item.ProductId, item.Code, item.Quantity);
+            PurchaseReceiving.RefreshStatus(order, await PurchaseReceiving.WithoutStockAsync(_dbContext, tenantId, order.Items.Select(i => i.ProductId), cancellationToken));
         }
 
-        if (invoice == null && order != null)
-        {
-            invoice = await _dbContext.Set<PurchaseInvoice>()
-                .FirstOrDefaultAsync(i => i.PurchaseOrderId == order.Id && i.TenantId == tenantId, cancellationToken);
-        }
-
-        if (invoice != null)
-        {
-            invoice.LinkReception(reception.Id);
-        }
+        if (invoice != null) AddReceptionLink(invoice, reception.Id);
 
         // Buscar depósito destino según ubicación indicada o principal
         var warehouse = await _dbContext.Warehouses.FirstOrDefaultAsync(w => w.TenantId == tenantId && (w.Name == request.WarehouseLocation || w.Code == request.WarehouseLocation), cancellationToken)
@@ -480,27 +481,19 @@ public sealed class PurchaseQueryHandlers :
 
             if (prodId.HasValue && prodId.Value != Guid.Empty)
             {
-                decimal? unitCost = null;
-                if (invoice != null)
-                {
-                    var invItem = invoice.Items.FirstOrDefault(i => i.ProductId == prodId.Value || (!string.IsNullOrWhiteSpace(item.Code) && i.Code.ToLower() == item.Code.Trim().ToLower()));
-                    if (invItem != null)
-                    {
-                        unitCost = invItem.UnitPrice;
-                    }
-                }
+                var (costArs, costUsd) = UnitCost(invoice, order, item with { ProductId = prodId });
 
                 await StockLedger.MoveAsync(_dbContext, tenantId, new StockChange(prodId.Value, "PurchaseReception", item.Quantity, warehouse?.Id, warehouse?.Name,
                     reception.Id, "PurchaseReception", reception.ReceptionNumber, request.ReceivedBy,
                     string.IsNullOrWhiteSpace(request.SupplierRemitoNumber)
                         ? $"Recepción directa #{reception.ReceptionNumber} ({request.SupplierName})"
                         : $"Remito Proveedor #{request.SupplierRemitoNumber} ({request.SupplierName})",
-                    item.SerialNumber, UnitCostArs: unitCost), cancellationToken);
+                    item.SerialNumber, UnitCostArs: costArs, UnitCostUsd: costUsd), cancellationToken);
             }
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
-        return Result<PurchaseReceptionDto>.Success(MapReceptionToDto(reception));
+        return Result<PurchaseReceptionDto>.Success(await ReceptionDtoAsync(reception, cancellationToken));
     }
 
     public async Task<Result<PurchaseReceptionDto>> Handle(CancelPurchaseReceptionCommand request, CancellationToken cancellationToken)
@@ -514,6 +507,14 @@ public sealed class PurchaseQueryHandlers :
             return Result<PurchaseReceptionDto>.Failure(Error.NotFound("Purchases.Reception.NotFound", $"Recepción {request.Id} no encontrada."));
         if (string.Equals(reception.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
             return Result<PurchaseReceptionDto>.Failure(Error.Validation("Purchases.Reception.AlreadyCancelled", "La recepción ya está anulada."));
+
+        if (!request.EvenIfInvoiced)
+        {
+            var invoices = (await PurchaseReceiving.InvoicesOfAsync(_dbContext, tenantId, [reception.Id], cancellationToken))[reception.Id].ToList();
+            if (invoices.Count > 0)
+                return Result<PurchaseReceptionDto>.Failure(Error.Validation("Purchases.Reception.Invoiced",
+                    $"La recepción {reception.ReceptionNumber} está en la factura {string.Join(", ", invoices.Select(i => i.Number))}. Desvinculala de la factura primero, y después anulala."));
+        }
 
         // Revertir stock generado por esta recepción
         var movements = await _dbContext.StockMovements
@@ -538,24 +539,14 @@ public sealed class PurchaseQueryHandlers :
             if (order != null)
             {
                 foreach (var item in reception.Items)
-                {
-                    var ordItem = order.Items.FirstOrDefault(i =>
-                        (item.ProductId.HasValue && i.ProductId == item.ProductId.Value)
-                        || (!string.IsNullOrWhiteSpace(item.Code) && i.Code.ToLower() == item.Code.Trim().ToLower()));
-                    if (ordItem != null)
-                        ordItem.RecordReceived(-Math.Min(item.Quantity, ordItem.ReceivedQuantity));
-                }
-
-                var totalOrdered = order.Items.Sum(i => i.Quantity);
-                var totalReceived = order.Items.Sum(i => i.ReceivedQuantity);
-                if (totalReceived <= 0) order.ChangeStatus(order.Status == "Cancelled" ? "Cancelled" : "Sent");
-                else if (totalReceived < totalOrdered) order.ChangeStatus("PartiallyReceived");
+                    PurchaseReceiving.Release(order, item.PurchaseOrderItemId, item.ProductId, item.Code, item.Quantity);
+                PurchaseReceiving.RefreshStatus(order, await PurchaseReceiving.WithoutStockAsync(_dbContext, tenantId, order.Items.Select(i => i.ProductId), cancellationToken));
             }
         }
 
         reception.Cancel(request.Reason);
         await _dbContext.SaveChangesAsync(cancellationToken);
-        return Result<PurchaseReceptionDto>.Success(MapReceptionToDto(reception));
+        return Result<PurchaseReceptionDto>.Success(await ReceptionDtoAsync(reception, cancellationToken));
     }
 
     // Purchase Invoices Handlers
@@ -590,42 +581,9 @@ public sealed class PurchaseQueryHandlers :
 
         var list = await query.OrderByDescending(i => i.CreatedAtUtc).ToListAsync(cancellationToken);
 
-        // Auto-heal / sync invoices that have a PurchaseOrderId with an existing reception
-        var orderIds = list.Where(i => i.PurchaseReceptionId == null && i.PurchaseOrderId != null)
-            .Select(i => i.PurchaseOrderId!.Value)
-            .Distinct()
-            .ToList();
-
-        if (orderIds.Any())
-        {
-            var recs = await _dbContext.Set<PurchaseReception>()
-                .Where(r => r.TenantId == tenantId
-                    && r.PurchaseOrderId != null
-                    && orderIds.Contains(r.PurchaseOrderId.Value)
-                    && r.Status != "Cancelled")
-                .Select(r => new { OrderId = r.PurchaseOrderId!.Value, ReceptionId = r.Id })
-                .ToListAsync(cancellationToken);
-
-            var recDict = recs.GroupBy(x => x.OrderId).ToDictionary(g => g.Key, g => g.First().ReceptionId);
-            bool modified = false;
-
-            foreach (var inv in list)
-            {
-                if (inv.PurchaseReceptionId == null && inv.PurchaseOrderId.HasValue && recDict.TryGetValue(inv.PurchaseOrderId.Value, out var recId))
-                {
-                    inv.LinkReception(recId);
-                    modified = true;
-                }
-            }
-
-            if (modified)
-            {
-                await _dbContext.SaveChangesAsync(cancellationToken);
-            }
-        }
-
         var stockProducts = await StockProductIdsAsync(list, cancellationToken);
-        return Result<IReadOnlyList<PurchaseInvoiceDto>>.Success(list.Select(i => MapInvoiceToDto(i, stockProducts)).ToList());
+        var receptions = await PurchaseReceiving.ReceptionsOfAsync(_dbContext, tenantId, list.Select(i => i.Id).ToList(), cancellationToken);
+        return Result<IReadOnlyList<PurchaseInvoiceDto>>.Success(list.Select(i => MapInvoiceToDto(i, stockProducts, receptions[i.Id].ToList())).ToList());
     }
 
     public async Task<Result<PurchaseInvoiceDto>> Handle(GetPurchaseInvoiceQuery request, CancellationToken cancellationToken)
@@ -669,30 +627,19 @@ public sealed class PurchaseQueryHandlers :
         if (duplicate) return Result<PurchaseInvoiceDto>.Failure(Error.Validation("Purchases.Invoice.Duplicate", "Ya existe una factura con el mismo tipo, punto de venta y número para este proveedor."));
 
         var purchaseOrderId = request.PurchaseOrderId;
-        var receptionId = request.PurchaseReceptionId;
+        var receptionIds = (request.PurchaseReceptionIds ?? []).ToList();
+        if (request.PurchaseReceptionId is { } single && !receptionIds.Contains(single)) receptionIds.Add(single);
+        receptionIds = receptionIds.Distinct().ToList();
+        if (receptionIds.Count > 0 || purchaseOrderId.HasValue) await StockLedger.LockAsync(_dbContext, tenantId, cancellationToken);
 
-        if (receptionId.HasValue)
+        if (receptionIds.Count > 0)
         {
-            var reception = await _dbContext.Set<PurchaseReception>()
-                .FirstOrDefaultAsync(r => r.Id == receptionId.Value && r.TenantId == tenantId, cancellationToken);
-            if (reception == null)
-                return Result<PurchaseInvoiceDto>.Failure(Error.NotFound("Purchases.Reception.NotFound", "La recepción a vincular no existe."));
-            if (string.Equals(reception.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
-                return Result<PurchaseInvoiceDto>.Failure(Error.Validation("Purchases.Invoice.ReceptionCancelled", "No se puede vincular una recepción anulada."));
-            if (reception.SupplierId != request.SupplierId)
-                return Result<PurchaseInvoiceDto>.Failure(Error.Validation("Purchases.Invoice.ReceptionSupplierMismatch", "El proveedor de la factura no coincide con el de la recepción."));
-
-            var receptionAlreadyUsed = await _dbContext.Set<PurchaseInvoice>().AnyAsync(
-                i => i.TenantId == tenantId
-                     && i.PurchaseReceptionId == receptionId.Value
-                     && i.Status != "Cancelled",
-                cancellationToken);
-            if (receptionAlreadyUsed)
-                return Result<PurchaseInvoiceDto>.Failure(Error.Validation("Purchases.Invoice.ReceptionAlreadyLinked", "Esa recepción ya está vinculada a otra factura."));
-
+            if (await ReceptionsToLinkAsync(receptionIds, request.SupplierId, cancellationToken) is { IsFailure: true } invalid)
+                return Result<PurchaseInvoiceDto>.Failure(invalid.Error);
             // Heredar OC de la recepción si la factura no trae una
-            if (!purchaseOrderId.HasValue && reception.PurchaseOrderId.HasValue)
-                purchaseOrderId = reception.PurchaseOrderId;
+            purchaseOrderId ??= (await _dbContext.Set<PurchaseReception>().AsNoTracking()
+                .Where(r => r.TenantId == tenantId && receptionIds.Contains(r.Id) && r.PurchaseOrderId != null)
+                .Select(r => r.PurchaseOrderId).Distinct().ToListAsync(cancellationToken)) is [var only] ? only : null;
         }
 
         if (purchaseOrderId.HasValue)
@@ -701,20 +648,13 @@ public sealed class PurchaseQueryHandlers :
             if (order == null) return Result<PurchaseInvoiceDto>.Failure(Error.NotFound("Purchases.Order.NotFound", "La orden vinculada no existe."));
             if (order.SupplierId != request.SupplierId) return Result<PurchaseInvoiceDto>.Failure(Error.Validation("Purchases.Invoice.SupplierMismatch", "El proveedor de la factura no coincide con la orden."));
 
-            if (!receptionId.HasValue)
+            if (receptionIds.Count == 0 && request.PurchaseReceptionIds is null)
             {
-                var existingRec = await _dbContext.Set<PurchaseReception>()
-                    .FirstOrDefaultAsync(r => r.PurchaseOrderId == purchaseOrderId.Value
-                        && r.TenantId == tenantId
-                        && r.Status != "Cancelled", cancellationToken);
-                if (existingRec != null)
-                {
-                    var used = await _dbContext.Set<PurchaseInvoice>().AnyAsync(
-                        i => i.TenantId == tenantId && i.PurchaseReceptionId == existingRec.Id && i.Status != "Cancelled",
-                        cancellationToken);
-                    if (!used)
-                        receptionId = existingRec.Id;
-                }
+                var arrived = await _dbContext.Set<PurchaseReception>().AsNoTracking()
+                    .Where(r => r.PurchaseOrderId == purchaseOrderId.Value && r.TenantId == tenantId && r.Status != "Cancelled")
+                    .OrderBy(r => r.CreatedAtUtc).Select(r => r.Id).ToListAsync(cancellationToken);
+                var invoiced = await PurchaseReceiving.InvoicesOfAsync(_dbContext, tenantId, arrived, cancellationToken);
+                receptionIds = arrived.Where(id => !invoiced.Contains(id)).ToList();
             }
         }
 
@@ -732,7 +672,7 @@ public sealed class PurchaseQueryHandlers :
             request.PointOfSale,
             request.InvoiceNumber,
             purchaseOrderId,
-            receptionId,
+            null,
             request.SupplierId,
             request.SupplierName,
             request.SupplierDocument,
@@ -769,6 +709,7 @@ public sealed class PurchaseQueryHandlers :
         }
 
         _dbContext.Set<PurchaseInvoice>().Add(invoice);
+        foreach (var id in receptionIds) AddReceptionLink(invoice, id);
 
         // Si viene vinculada a un voucher importado de ARCA, marcarlo como registrado
         if (request.ArcaVoucherId.HasValue)
@@ -828,29 +769,126 @@ public sealed class PurchaseQueryHandlers :
             return Result<PurchaseInvoiceDto>.Failure(Error.NotFound("Purchases.Invoice.NotFound", $"Factura {request.InvoiceId} no encontrada."));
         if (string.Equals(inv.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
             return Result<PurchaseInvoiceDto>.Failure(Error.Validation("Purchases.Invoice.Cancelled", "No se puede vincular una factura anulada."));
-        if (inv.PurchaseReceptionId.HasValue)
-            return Result<PurchaseInvoiceDto>.Failure(Error.Validation("Purchases.Invoice.AlreadyLinked", "La factura ya tiene una recepción vinculada."));
+        await StockLedger.LockAsync(_dbContext, tenantId, cancellationToken);
+        if (await ReceptionsToLinkAsync([request.ReceptionId], inv.SupplierId, cancellationToken) is { IsFailure: true } invalid)
+            return Result<PurchaseInvoiceDto>.Failure(invalid.Error);
 
-        var reception = await _dbContext.Set<PurchaseReception>()
-            .FirstOrDefaultAsync(r => r.Id == request.ReceptionId && r.TenantId == tenantId, cancellationToken);
-        if (reception == null)
-            return Result<PurchaseInvoiceDto>.Failure(Error.NotFound("Purchases.Reception.NotFound", "La recepción no existe."));
-        if (string.Equals(reception.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
-            return Result<PurchaseInvoiceDto>.Failure(Error.Validation("Purchases.Invoice.ReceptionCancelled", "No se puede vincular una recepción anulada."));
-        if (reception.SupplierId != inv.SupplierId)
-            return Result<PurchaseInvoiceDto>.Failure(Error.Validation("Purchases.Invoice.ReceptionSupplierMismatch", "El proveedor de la factura no coincide con el de la recepción."));
-
-        var receptionAlreadyUsed = await _dbContext.Set<PurchaseInvoice>().AnyAsync(
-            i => i.TenantId == tenantId
-                 && i.PurchaseReceptionId == request.ReceptionId
-                 && i.Status != "Cancelled",
-            cancellationToken);
-        if (receptionAlreadyUsed)
-            return Result<PurchaseInvoiceDto>.Failure(Error.Validation("Purchases.Invoice.ReceptionAlreadyLinked", "Esa recepción ya está vinculada a otra factura."));
-
-        inv.LinkReception(reception.Id);
+        AddReceptionLink(inv, request.ReceptionId);
         await _dbContext.SaveChangesAsync(cancellationToken);
         return Result<PurchaseInvoiceDto>.Success(await InvoiceDtoAsync(inv, cancellationToken));
+    }
+
+    public async Task<Result<PurchaseReceptionDto>> Handle(UnlinkPurchaseReceptionCommand request, CancellationToken cancellationToken)
+    {
+        var tenantId = _tenantContext.TenantId;
+        await StockLedger.LockAsync(_dbContext, tenantId, cancellationToken);
+        var reception = await _dbContext.Set<PurchaseReception>().Include(r => r.Items)
+            .FirstOrDefaultAsync(r => r.Id == request.ReceptionId && r.TenantId == tenantId, cancellationToken);
+        if (reception == null)
+            return Result<PurchaseReceptionDto>.Failure(Error.NotFound("Purchases.Reception.NotFound", "La recepción no existe."));
+        var active = (await PurchaseReceiving.InvoicesOfAsync(_dbContext, tenantId, [reception.Id], cancellationToken))[reception.Id].Select(i => i.Id).ToList();
+        if (active.Count == 0)
+            return Result<PurchaseReceptionDto>.Failure(Error.Validation("Purchases.Reception.NotInvoiced", "Esta recepción no está en ninguna factura."));
+
+        _dbContext.RemoveRange(await _dbContext.Set<PurchaseInvoiceReception>()
+            .Where(l => l.TenantId == tenantId && l.ReceptionId == reception.Id && active.Contains(l.PurchaseInvoiceId)).ToListAsync(cancellationToken));
+        var others = (await _dbContext.Set<PurchaseInvoiceReception>().AsNoTracking()
+                .Where(l => l.TenantId == tenantId && l.ReceptionId != reception.Id && active.Contains(l.PurchaseInvoiceId))
+                .OrderBy(l => l.CreatedAtUtc).ToListAsync(cancellationToken))
+            .ToLookup(l => l.PurchaseInvoiceId, l => (Guid?)l.ReceptionId);
+        foreach (var inv in await _dbContext.Set<PurchaseInvoice>().Where(i => i.TenantId == tenantId && active.Contains(i.Id)).ToListAsync(cancellationToken))
+            inv.LinkReception(others[inv.Id].FirstOrDefault());
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        return Result<PurchaseReceptionDto>.Success(await ReceptionDtoAsync(reception, cancellationToken));
+    }
+
+    public async Task<Result<PurchaseInvoiceDto>> Handle(ClosePurchaseInvoiceReceptionCommand request, CancellationToken cancellationToken)
+    {
+        var tenantId = _tenantContext.TenantId;
+        var inv = await _dbContext.Set<PurchaseInvoice>().Include(i => i.Items)
+            .FirstOrDefaultAsync(i => i.Id == request.InvoiceId && i.TenantId == tenantId, cancellationToken);
+        if (inv == null) return Result<PurchaseInvoiceDto>.Failure(Error.NotFound("Purchases.Invoice.NotFound", "La factura no existe."));
+        if (inv.Status == "Cancelled") return Result<PurchaseInvoiceDto>.Failure(Error.Validation("Purchases.Invoice.Cancelled", "La factura está anulada."));
+        if (request.Closed && string.IsNullOrWhiteSpace(request.Reason))
+            return Result<PurchaseInvoiceDto>.Failure(Error.Validation("Purchases.Invoice.CloseReason", "Escribí por qué no se espera más mercadería."));
+        if (inv.ReceptionClosed != request.Closed)
+        {
+            inv.CloseReception(request.Closed, request.Reason, request.By);
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+        return Result<PurchaseInvoiceDto>.Success(await InvoiceDtoAsync(inv, cancellationToken));
+    }
+
+    private void AddReceptionLink(PurchaseInvoice invoice, Guid receptionId)
+    {
+        _dbContext.Set<PurchaseInvoiceReception>().Add(new PurchaseInvoiceReception(invoice.TenantId, invoice.Id, receptionId));
+        if (invoice.PurchaseReceptionId is null) invoice.LinkReception(receptionId);
+    }
+
+    /// <summary>Vigentes, del mismo proveedor y sin otra factura.</summary>
+    private async Task<Result<bool>> ReceptionsToLinkAsync(IReadOnlyCollection<Guid> ids, Guid supplierId, CancellationToken ct)
+    {
+        var tenantId = _tenantContext.TenantId;
+        var receptions = await _dbContext.Set<PurchaseReception>().AsNoTracking().Where(r => r.TenantId == tenantId && ids.Contains(r.Id)).ToListAsync(ct);
+        if (receptions.Count != ids.Count)
+            return Result<bool>.Failure(Error.NotFound("Purchases.Reception.NotFound", "La recepción a vincular no existe."));
+        if (receptions.Any(r => string.Equals(r.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)))
+            return Result<bool>.Failure(Error.Validation("Purchases.Invoice.ReceptionCancelled", "No se puede vincular una recepción anulada."));
+        if (receptions.Any(r => r.SupplierId != supplierId))
+            return Result<bool>.Failure(Error.Validation("Purchases.Invoice.ReceptionSupplierMismatch", "El proveedor de la factura no coincide con el de la recepción."));
+        var invoiced = await PurchaseReceiving.InvoicesOfAsync(_dbContext, tenantId, ids, ct);
+        if (receptions.FirstOrDefault(r => invoiced.Contains(r.Id)) is { } taken)
+            return Result<bool>.Failure(Error.Validation("Purchases.Invoice.ReceptionAlreadyLinked",
+                $"La recepción {taken.ReceptionNumber} ya está vinculada a la factura {invoiced[taken.Id].First().Number}."));
+        return Result<bool>.Success(true);
+    }
+
+    /// <summary>Lo que entraría de más, contra lo que falta de la orden y de la factura.</summary>
+    private async Task<List<string>> ExcessAsync(CreatePurchaseReceptionCommand request, PurchaseOrder? order, PurchaseInvoice? invoice, CancellationToken ct)
+    {
+        var arriving = request.Items.GroupBy(i => i.ProductId is { } p && p != Guid.Empty ? p.ToString() : i.Code.Trim().ToLowerInvariant())
+            .Select(g => (Item: g.First(), Quantity: g.Sum(i => i.Quantity))).ToList();
+        var result = new List<string>();
+        var culture = System.Globalization.CultureInfo.GetCultureInfo("es-AR");
+        void Compare(string document, bool hasFreeLines, IReadOnlyList<(Guid? Id, Guid? ProductId, string Code, decimal Quantity, decimal Received)> lines)
+        {
+            foreach (var (item, quantity) in arriving)
+            {
+                var own = lines.Where(l => (item.PurchaseOrderItemId is { } id && l.Id == id) || PurchaseReceiving.Same(l.ProductId, l.Code, item.ProductId, item.Code)).ToList();
+                if (own.Count == 0)
+                {
+                    if (!hasFreeLines) result.Add($"{item.Code}: no está en {document}.");
+                    continue;
+                }
+                decimal asked = own.Sum(l => l.Quantity), already = own.Sum(l => l.Received), over = quantity - Math.Max(0, asked - already);
+                if (over <= 0) continue;
+                result.Add(string.Create(culture, $"{item.Code}: {document} tiene {asked:0.###}, ya se recibieron {already:0.###} y estás cargando {quantity:0.###} ({over:0.###} de más)."));
+            }
+        }
+        if (order is not null)
+            Compare($"la orden {order.OrderNumber}", order.Items.Any(i => i.ProductId is null),
+                order.Items.Select(i => ((Guid?)i.Id, i.ProductId, i.Code, i.Quantity, i.ReceivedQuantity)).ToList());
+        else if (invoice is not null)
+        {
+            var received = PurchaseReceiving.ReceivedByLine(invoice,
+                (await PurchaseReceiving.ReceptionsOfAsync(_dbContext, invoice.TenantId, [invoice.Id], ct))[invoice.Id]);
+            Compare($"la factura {invoice.FormattedNumber}", invoice.Items.Any(i => i.ProductId is null),
+                invoice.Items.Select(i => ((Guid?)null, i.ProductId, i.Code, i.Quantity, received[i.Id])).ToList());
+        }
+        return result;
+    }
+
+    /// <summary>El costo de lo que entra: el de la factura o, si todavía no llegó, el de la orden.</summary>
+    private static (decimal? Ars, decimal? Usd) UnitCost(PurchaseInvoice? invoice, PurchaseOrder? order, PurchaseReceptionItemWrite item)
+    {
+        if (invoice?.Items.FirstOrDefault(i => PurchaseReceiving.Same(i.ProductId, i.Code, item.ProductId, item.Code)) is { UnitPrice: > 0 } billed)
+            return Convert(billed.UnitPrice, invoice.Currency, invoice.ExchangeRate);
+        if (order?.Items.FirstOrDefault(i => i.Id == item.PurchaseOrderItemId || PurchaseReceiving.Same(i.ProductId, i.Code, item.ProductId, item.Code)) is { UnitPrice: > 0 } ordered)
+            return Convert(ordered.UnitPrice * (1 - ordered.DiscountPercent / 100m), order.Currency, order.ExchangeRate);
+        return (null, null);
+
+        static (decimal?, decimal?) Convert(decimal price, string currency, decimal rate) =>
+            currency is "ARS" or "" ? (price, null) : (price * (rate > 0 ? rate : 1), currency == "USD" ? price : null);
     }
 
     // ARCA Mis Comprobantes Handlers
@@ -1234,7 +1272,10 @@ public sealed class PurchaseQueryHandlers :
                 i.NetSubtotal,
                 i.Total)).ToList());
 
-    private static PurchaseReceptionDto MapReceptionToDto(PurchaseReception r) =>
+    private async Task<PurchaseReceptionDto> ReceptionDtoAsync(PurchaseReception r, CancellationToken ct) =>
+        MapReceptionToDto(r, (await PurchaseReceiving.InvoicesOfAsync(_dbContext, r.TenantId, [r.Id], ct))[r.Id].ToList());
+
+    private static PurchaseReceptionDto MapReceptionToDto(PurchaseReception r, IReadOnlyList<PurchaseDocumentRef> invoices) =>
         new(
             r.Id,
             r.ReceptionNumber,
@@ -1255,7 +1296,8 @@ public sealed class PurchaseQueryHandlers :
                 i.Description,
                 i.Quantity,
                 i.UnitMeasure,
-                i.SerialNumber)).ToList());
+                i.SerialNumber)).ToList(),
+            invoices);
 
     /// <summary>Los productos de estas facturas que llevan stock (los únicos que se reciben con remito).</summary>
     private async Task<HashSet<Guid>> StockProductIdsAsync(IEnumerable<PurchaseInvoice> invoices, CancellationToken ct)
@@ -1269,17 +1311,21 @@ public sealed class PurchaseQueryHandlers :
     }
 
     private async Task<PurchaseInvoiceDto> InvoiceDtoAsync(PurchaseInvoice invoice, CancellationToken ct) =>
-        MapInvoiceToDto(invoice, await StockProductIdsAsync([invoice], ct));
+        MapInvoiceToDto(invoice, await StockProductIdsAsync([invoice], ct),
+            (await PurchaseReceiving.ReceptionsOfAsync(_dbContext, invoice.TenantId, [invoice.Id], ct))[invoice.Id].ToList());
 
-    private static PurchaseInvoiceDto MapInvoiceToDto(PurchaseInvoice i, IReadOnlySet<Guid> stockProducts) =>
-        new(
+    private static PurchaseInvoiceDto MapInvoiceToDto(PurchaseInvoice i, IReadOnlySet<Guid> stockProducts, IReadOnlyList<PurchaseReception> receptions)
+    {
+        var received = PurchaseReceiving.ReceivedByLine(i, receptions);
+        var status = PurchaseReceiving.StatusOf(i, stockProducts, receptions);
+        return new(
             i.Id,
             i.InvoiceType,
             i.PointOfSale,
             i.InvoiceNumber,
             i.FormattedNumber,
             i.PurchaseOrderId,
-            i.PurchaseReceptionId,
+            receptions.FirstOrDefault()?.Id,
             i.SupplierId,
             i.SupplierName,
             i.SupplierDocument,
@@ -1314,16 +1360,20 @@ public sealed class PurchaseQueryHandlers :
                 it.VatAmount,
                 it.Total,
                 it.ExpenseCategoryId,
-                it.ProductId is { } p && stockProducts.Contains(p))).ToList(),
+                it.ProductId is { } p && stockProducts.Contains(p),
+                received[it.Id])).ToList(),
             i.ImputationPeriod,
             i.SupplierProvince,
             i.InternalTaxes,
             i.GananciasPerception,
             i.MunicipalTaxes,
-            i.Items.Any(it => it.ProductId is { } p && stockProducts.Contains(p)),
+            status != "None",
             i.CancelledAtUtc,
             i.CancelledBy,
-            i.CancellationReason);
+            i.CancellationReason,
+            status,
+            receptions.Select(r => new PurchaseDocumentRef(r.Id, r.ReceptionNumber)).ToList());
+    }
 
     // Purchase Requests Handlers
     public async Task<Result<IReadOnlyList<PurchaseRequestDto>>> Handle(ListPurchaseRequestsQuery request, CancellationToken cancellationToken)
