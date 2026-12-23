@@ -20,7 +20,8 @@ public interface IOrderRepository
 
     Task<IReadOnlyList<Order>> ListAsync(TenantId tenantId, string? search = null, OrderStatus? status = null, CancellationToken cancellationToken = default);
 
-    Task<int> GetCountAsync(TenantId tenantId, CancellationToken cancellationToken = default);
+    /// <summary>Toma el próximo número: queda firme al guardar el pedido.</summary>
+    Task<string> NextNumberAsync(TenantId tenantId, CancellationToken cancellationToken = default);
 
     Task AddAsync(Order order, CancellationToken cancellationToken = default);
 

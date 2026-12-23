@@ -86,11 +86,8 @@ internal sealed class OrderRepository : IOrderRepository
             .ToListAsync(cancellationToken);
     }
 
-    public async Task<int> GetCountAsync(TenantId tenantId, CancellationToken cancellationToken = default)
-    {
-        return await _dbContext.Orders
-            .CountAsync(o => o.TenantId == tenantId, cancellationToken);
-    }
+    public Task<string> NextNumberAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
+        _dbContext.NextNumberAsync(tenantId, DocumentKind.Order, cancellationToken);
 
     public async Task AddAsync(Order order, CancellationToken cancellationToken = default)
     {

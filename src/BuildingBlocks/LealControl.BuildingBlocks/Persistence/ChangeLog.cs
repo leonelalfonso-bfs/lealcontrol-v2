@@ -134,7 +134,7 @@ public static class ChangeLog
                    AND c.relname !~ '^(__ef|master_|change_log|superadmin_|platform_|subscription_|ai_|notice)'
                    AND s.nspname || '.' || c.relname NOT IN (
                        -- Historiales propios, colas, cachés y contadores: no son datos que alguien cargue.
-                       'quality.audit_events', 'quality.presentation_sessions', 'public.tenant_payments', 'finance.DocumentSequences', 'sales.StockItems',
+                       'quality.audit_events', 'quality.presentation_sessions', 'public.tenant_payments', 'finance.DocumentSequences', 'sales.document_numbers', 'sales.StockItems',
                        'accounting.pending_documents', 'accounting.batch_runs', 'communications.email_attachments', 'communications.stored_media',
                        'communications.conversation_activities', 'purchases.purchase_invoice_arca_checks')
                    AND NOT EXISTS (SELECT 1 FROM pg_trigger g WHERE g.tgrelid = c.oid AND g.tgname = 'leal_change_log')

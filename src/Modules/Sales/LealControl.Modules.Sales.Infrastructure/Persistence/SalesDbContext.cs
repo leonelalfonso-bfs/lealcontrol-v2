@@ -6,6 +6,7 @@ using LealControl.Modules.Sales.Domain.Purchases;
 using LealControl.Modules.Sales.Domain.Quotes;
 using LealControl.Modules.Sales.Domain.Production;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace LealControl.Modules.Sales.Infrastructure.Persistence;
 
@@ -16,6 +17,24 @@ public sealed class SalesDbContext : DbContext, ISalesUnitOfWork
     public SalesDbContext(DbContextOptions<SalesDbContext> options)
         : base(options)
     {
+    }
+
+    private IDbContextTransaction? _numbering;
+
+    /// <summary>Abre una transacción para tomar un número, si no hay una: la cierra el próximo guardado, junto con el documento.</summary>
+    internal async Task JoinNumberingTransactionAsync(CancellationToken cancellationToken)
+    {
+        if (Database.CurrentTransaction is null) _numbering = await Database.BeginTransactionAsync(cancellationToken);
+    }
+
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        if (_numbering is null) return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        await using var transaction = _numbering;
+        _numbering = null;
+        var saved = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return saved;
     }
 
     public DbSet<Quote> Quotes => Set<Quote>();
@@ -576,6 +595,15 @@ CREATE INDEX IF NOT EXISTS "IX_remito_return_items_RemitoItemId"
             CREATE INDEX IF NOT EXISTS "IX_invoices_associated"
                 ON sales.invoices ("TenantId", "AssociatedInvoiceId")
                 WHERE "AssociatedInvoiceId" IS NOT NULL;
+            -- Próximo número de cada documento, y quién lo cambió a mano.
+            CREATE TABLE IF NOT EXISTS sales.document_numbers (
+                "TenantId" uuid NOT NULL, "Kind" character varying(30) NOT NULL, "Prefix" character varying(10) NOT NULL DEFAULT '0001',
+                "NextNumber" bigint NOT NULL DEFAULT 1, "UpdatedAtUtc" timestamp with time zone NOT NULL DEFAULT now(), PRIMARY KEY ("TenantId", "Kind")
+            );
+            CREATE TABLE IF NOT EXISTS sales.document_number_changes (
+                "Id" uuid PRIMARY KEY, "TenantId" uuid NOT NULL, "Kind" character varying(30) NOT NULL, "Name" character varying(200) NOT NULL,
+                "ChangedBy" character varying(200) NOT NULL, "ChangedAtUtc" timestamp with time zone NOT NULL DEFAULT now()
+            );
             ALTER TABLE sales.orders
                 ADD COLUMN IF NOT EXISTS "CustomerPurchaseOrder" character varying(100);
             ALTER TABLE sales.order_lines

@@ -175,23 +175,7 @@ internal sealed class RemitoQueryHandlers
             }
         }
 
-        // Auto calculate next Remito number
-        var lastRemito = await _dbContext.Remitos
-            .Where(r => r.TenantId == tenantId)
-            .OrderByDescending(r => r.CreatedAtUtc)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        int nextSeq = 1;
-        if (lastRemito != null && lastRemito.RemitoNumber.Contains("-"))
-        {
-            var parts = lastRemito.RemitoNumber.Split('-');
-            if (parts.Length == 2 && int.TryParse(parts[1], out int currentNum))
-            {
-                nextSeq = currentNum + 1;
-            }
-        }
-
-        var remitoNum = $"0001-{nextSeq:D8}";
+        var remitoNum = await _dbContext.NextNumberAsync(tenantId, DocumentKind.Remito, cancellationToken);
 
         var remito = Remito.Create(
             tenantId,

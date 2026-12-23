@@ -448,6 +448,7 @@ try
     LealControl.Api.Automation.CustomerMerge.MapCustomerMerge(app);
     LealControl.Api.People.PeopleEndpoints.MapPeople(app);
     LealControl.Api.History.ChangeHistory.Map(app);
+    LealControl.Api.Settings.DocumentNumbers.Map(app);
     LealControl.Api.People.PeopleOffboardingEndpoints.Map(app);
     LealControl.Api.Automation.DirectoryArcaRefresh.MapDirectoryArcaRefresh(app);
     LealControl.Api.Automation.CrmSalesSyncEndpoints.MapCrmSalesSyncEndpoints(app);
