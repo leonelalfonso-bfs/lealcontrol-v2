@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { AccountingTabs } from "../../components/accounting/AccountingTabs";
 import { api } from "../../api/client";
 
-import { todayAr } from "../../lib/dates";
+import { todayAr, businessDate } from "../../lib/dates";
 export function GeneralLedgerPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialAccount = searchParams.get("accountCode") || "1.1.01.002";
@@ -66,7 +66,7 @@ export function GeneralLedgerPage() {
     const acc = ledgerItem.account || {};
     const headers = "Fecha;Asiento;Concepto;Origen;Centro_Costo;Debe;Haber;Saldo_Acumulado;Detalle";
     const rows = (ledgerItem.movements || []).map((m: any) => {
-      const fecha = m.date ? new Date(m.date).toLocaleDateString("es-AR") : "-";
+      const fecha = m.date ? businessDate(m.date) : "-";
       const conc = (m.concept || "").replace(/"/g, '""');
       const memo = (m.memo || "").replace(/"/g, '""');
       return `"${fecha}";${m.entryNumber || ""};"${conc}";"${m.sourceModule || ""}";"${m.costCenterName || ""}";${m.debit || 0};${m.credit || 0};${m.runningBalance || 0};"${memo}"`;
@@ -249,7 +249,7 @@ export function GeneralLedgerPage() {
 
                 {movements.map((m: any, idx: number) => (
                   <tr key={idx}>
-                    <td>{m.date ? new Date(m.date).toLocaleDateString("es-AR") : "-"}</td>
+                    <td>{m.date ? businessDate(m.date) : "-"}</td>
                     <td className="t-center t-strong">
                       <Link to={`/contabilidad/asientos`} style={{ color: "var(--lc-accent)" }}>
                         #{m.entryNumber}

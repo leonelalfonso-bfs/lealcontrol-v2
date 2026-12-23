@@ -5,6 +5,7 @@ import { type PurchaseReception } from "../api/types";
 import { ExcelToolbar } from "../components/ExcelTools";
 import { SearchField } from "../components/ui/SearchField";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
+import { businessDate } from "../lib/dates";
 
 export function PurchaseReceptionsPage() {
   const [receptions, setReceptions] = useState<PurchaseReception[]>([]);
@@ -137,7 +138,7 @@ export function PurchaseReceptionsPage() {
                       📦 {r.receptionNumber}
                     </td>
                     <td>
-                      {new Date(r.receptionDate).toLocaleDateString("es-AR")}
+                      {businessDate(r.receptionDate)}
                     </td>
                     <td className="t-strong">
                       {r.supplierName}

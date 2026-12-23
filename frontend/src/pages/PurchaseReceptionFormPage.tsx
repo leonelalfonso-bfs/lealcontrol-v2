@@ -4,7 +4,7 @@ import { api } from "../api/client";
 import { type Product, type PurchaseInvoice, type PurchaseOrder, type Supplier, type Warehouse } from "../api/types";
 import { CustomerPicker, ProductPicker } from "../components/pickers";
 
-import { todayAr } from "../lib/dates";
+import { todayAr, businessDate } from "../lib/dates";
 interface ReceptionRow {
   productId?: string;
   code: string;
@@ -271,7 +271,7 @@ export function PurchaseReceptionFormPage() {
                 Factura {linkedInvoice.invoiceType} {linkedInvoice.formattedNumber} — {linkedInvoice.supplierName}
               </h3>
               <p className="muted t-small" style={{ margin: "2px 0 0 0" }}>
-                Fecha emisión: {new Date(linkedInvoice.issueDate).toLocaleDateString("es-AR")} · Total:{" "}
+                Fecha emisión: {businessDate(linkedInvoice.issueDate)} · Total:{" "}
                 {linkedInvoice.currency} {linkedInvoice.total.toLocaleString("es-AR", { minimumFractionDigits: 2 })}
               </p>
             </div>

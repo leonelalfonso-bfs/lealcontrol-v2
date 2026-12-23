@@ -9,6 +9,7 @@ import { type CompanySettings, type PurchaseInvoice, type Supplier } from "../ap
 import { arcaVoucherCode } from "../lib/documents";
 import { paidOf } from "../lib/purchasePayments";
 import { HistoryButton } from "../components/history/HistoryButton";
+import { businessDate } from "../lib/dates";
 export function PurchaseInvoicePrintPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -305,10 +306,10 @@ export function PurchaseInvoicePrintPage() {
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "2px 8px", fontSize: "10px", color: "#334155" }}>
                 <strong>Fecha de Emisión:</strong>
-                <span>{new Date(invoice.issueDate).toLocaleDateString("es-AR")}</span>
+                <span>{businessDate(invoice.issueDate)}</span>
 
                 <strong>Fecha de Vto. Pago:</strong>
-                <span style={{ fontWeight: "bold", color: "#b91c1c" }}>{new Date(invoice.dueDate).toLocaleDateString("es-AR")}</span>
+                <span style={{ fontWeight: "bold", color: "#b91c1c" }}>{businessDate(invoice.dueDate)}</span>
 
                 <strong>Moneda / Tipo Cambio:</strong>
                 <span>{invoice.currency} {isUsd ? `(Cotiz. $ ${invoice.exchangeRate})` : ""}</span>
@@ -323,7 +324,7 @@ export function PurchaseInvoicePrintPage() {
                 {invoice.caeDueDate && (
                   <>
                     <strong>Vto. CAE:</strong>
-                    <span>{new Date(invoice.caeDueDate).toLocaleDateString("es-AR")}</span>
+                    <span>{businessDate(invoice.caeDueDate)}</span>
                   </>
                 )}
               </div>

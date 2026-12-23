@@ -5,6 +5,7 @@ import type { PurchaseInvoice } from "../../api/types";
 import { matchesSearch, parseSearch } from "../../lib/search";
 import { Modal } from "../ui/Modal";
 import { SearchField } from "../ui/SearchField";
+import { businessDate } from "../../lib/dates";
 
 const money = (n: number, c: string) => new Intl.NumberFormat("es-AR", { style: "currency", currency: c }).format(n || 0);
 
@@ -47,7 +48,7 @@ export function CancelledPurchaseInvoices({ open, onClose }: { open: boolean; on
                   <tr key={i.id}>
                     <td>
                       <Link className="t-strong t-mono" to={`/compras/facturas/${i.id}`}>{i.invoiceType} {i.formattedNumber}</Link>
-                      <div className="muted t-small">Emitida {new Date(i.issueDate).toLocaleDateString("es-AR")}</div>
+                      <div className="muted t-small">Emitida {businessDate(i.issueDate)}</div>
                     </td>
                     <td>{i.supplierName}<div className="muted t-small">CUIT: {i.supplierDocument}</div></td>
                     <td className="t-right t-mono">{money(i.total, i.currency)}</td>

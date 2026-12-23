@@ -4,7 +4,7 @@ import { api } from "../api/client";
 import { type PurchaseQuotation, type PurchaseRequest, type Supplier } from "../api/types";
 import { CustomerPicker } from "../components/pickers";
 
-import { todayAr } from "../lib/dates";
+import { todayAr, businessDate } from "../lib/dates";
 export function PurchaseRequestDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -261,7 +261,7 @@ export function PurchaseRequestDetailPage() {
             <div>
               <span className="muted">Fecha requerida: </span>
               <strong>
-                {request.requiredDate ? new Date(request.requiredDate).toLocaleDateString("es-AR") : "Sin fecha estricta"}
+                {request.requiredDate ? businessDate(request.requiredDate) : "Sin fecha estricta"}
               </strong>
             </div>
             <div>
@@ -381,7 +381,7 @@ export function PurchaseRequestDetailPage() {
                         <div>
                           <h4 style={{ margin: 0 }}>{q.supplierName}</h4>
                           <span className="t-small muted">
-                            {q.supplierQuoteRef ? `Presupuesto N° ${q.supplierQuoteRef}` : "Sin N° ref."} • {new Date(q.issueDate).toLocaleDateString("es-AR")}
+                            {q.supplierQuoteRef ? `Presupuesto N° ${q.supplierQuoteRef}` : "Sin N° ref."} • {businessDate(q.issueDate)}
                           </span>
                         </div>
 

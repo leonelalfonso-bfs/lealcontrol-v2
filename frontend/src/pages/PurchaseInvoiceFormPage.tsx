@@ -5,7 +5,7 @@ import { type ExpenseCategory, type Product, type PurchaseArcaVoucher, type Purc
 import { CustomerPicker, ProductPicker } from "../components/pickers";
 import { ExpenseCategoriesModal } from "../components/purchases/ExpenseCategoriesModal";
 
-import { todayAr, addDaysAr } from "../lib/dates";
+import { todayAr, addDaysAr, businessDate } from "../lib/dates";
 interface InvoiceRow {
   productId?: string;
   code: string;
@@ -548,7 +548,7 @@ export function PurchaseInvoiceFormPage() {
                   <option key={r.id} value={r.id}>
                     {r.receptionNumber}
                     {r.supplierRemitoNumber ? ` · Remito ${r.supplierRemitoNumber}` : ""}
-                    {` · ${new Date(r.receptionDate).toLocaleDateString("es-AR")}`}
+                    {` · ${businessDate(r.receptionDate)}`}
                   </option>
                 ))}
               </select>

@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import { type ImportArcaCsvResult, type PurchaseArcaVoucher } from "../api/types";
 import { SearchField } from "../components/ui/SearchField";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
+import { businessDate } from "../lib/dates";
 
 export function PurchaseArcaImportPage() {
   const navigate = useNavigate();
@@ -210,7 +211,7 @@ export function PurchaseArcaImportPage() {
                 return (
                   <tr key={v.id}>
                     <td>
-                      {new Date(v.issueDate).toLocaleDateString("es-AR")}
+                      {businessDate(v.issueDate)}
                     </td>
                     <td>
                       <span className="t-strong t-small t-info" style={{ padding: "2px 6px", borderRadius: "4px", background: "var(--lc-surface-2)" }}>
