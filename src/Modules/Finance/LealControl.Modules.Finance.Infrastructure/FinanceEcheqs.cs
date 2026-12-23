@@ -31,6 +31,58 @@ public static class ChequeWorkflow
             ? $"El cheque N° {cheque.CheckNumber} no está en ninguna orden de pago: primero hacé la orden de pago al proveedor."
             : null;
 
+    /// <summary>Un cheque entra en un solo recibo, estando en cartera y por su importe.</summary>
+    public static string? CannotCollect(ReceivedCheque? cheque, decimal amount, string currency)
+    {
+        if (cheque is null) return "El cheque elegido ya no existe.";
+        var name = $"El cheque N° {cheque.CheckNumber}";
+        if (cheque.Direction != ChequeDirection.Received) return $"{name} es propio: no se puede recibir en una cobranza.";
+        if (cheque.CollectionReceiptId is not null) return $"{name} ya está en otro recibo.";
+        if (cheque.Status != ReceivedChequeStatus.Available) return $"{name} no está en cartera.";
+        return Mismatch(cheque, amount, currency);
+    }
+
+    public static string? CannotPayWith(ReceivedCheque? cheque, decimal amount)
+    {
+        if (cheque is null) return "El cheque elegido ya no existe.";
+        if (cheque.Status is not ReceivedChequeStatus.Available and not ReceivedChequeStatus.Issued)
+            return $"El cheque N° {cheque.CheckNumber} ya no está disponible para pagar.";
+        return Mismatch(cheque, amount, cheque.Currency);
+    }
+
+    private static string? Mismatch(ReceivedCheque cheque, decimal amount, string currency) =>
+        cheque.Currency != currency ? $"El cheque N° {cheque.CheckNumber} está en otra moneda."
+        : Math.Abs(cheque.Amount - amount) > 0.01m
+            ? $"El cheque N° {cheque.CheckNumber} es de {WithholdingCalculator.M(cheque.Amount)}: cargalo por ese importe."
+            : null;
+
+    /// <summary>El recibo no se anula mientras su cheque siga usado: primero se deshace el depósito o la entrega.</summary>
+    public static string? BlocksVoid(ReceivedCheque cheque) => cheque.Status switch
+    {
+        ReceivedChequeStatus.Deposited or ReceivedChequeStatus.Presented =>
+            $"El cheque N° {cheque.CheckNumber} está depositado: primero deshacé el depósito en Cheques.",
+        ReceivedChequeStatus.Credited =>
+            $"El cheque N° {cheque.CheckNumber} ya se acreditó en el banco: primero desvinculalo del movimiento en Cheques.",
+        ReceivedChequeStatus.UsedForPayment =>
+            $"El cheque N° {cheque.CheckNumber} se entregó a un proveedor: primero anulá esa orden de pago.",
+        _ => null
+    };
+
+    /// <summary>Deshace un depósito que el banco todavía no acreditó: se borra el movimiento que generó y el cheque vuelve a cartera.</summary>
+    public static async Task<string?> UndoDepositAsync(FinanceDbContext db, ReceivedCheque cheque, CancellationToken ct)
+    {
+        if (cheque.Status == ReceivedChequeStatus.Credited)
+            return $"El cheque N° {cheque.CheckNumber} ya se acreditó: primero desvinculalo del movimiento del banco.";
+        if (cheque.Status != ReceivedChequeStatus.Deposited) return $"El cheque N° {cheque.CheckNumber} no está depositado.";
+        var deposits = await db.Movements.Where(x => x.TenantId == cheque.TenantId && x.LinkedEntityType == "ReceivedCheque"
+            && x.LinkedEntityId == cheque.Id && x.Kind == FinancialMovementKind.Credit && x.Origin == FinancialMovementOrigin.System).ToListAsync(ct);
+        if (deposits.Any(x => x.MatchedMovementId is not null || x.ReconciliationStatus == FinancialReconciliationStatus.MatchedToImport))
+            return $"El depósito del cheque N° {cheque.CheckNumber} ya está conciliado con el banco: primero desvinculalo.";
+        db.Movements.RemoveRange(deposits);
+        (cheque.Status, cheque.BankMovementId, cheque.BankAccountId, cheque.DepositedAtUtc) = (ReceivedChequeStatus.Available, null, null, null);
+        return null;
+    }
+
     /// <summary>Emitidos sin debitar o recibidos en cartera: los que pueden ser un movimiento del banco.</summary>
     public static IQueryable<ReceivedCheque> AwaitingBank(FinanceDbContext db, Guid tenantId, ChequeDirection direction) =>
         db.ReceivedCheques.Where(x => x.TenantId == tenantId && x.Direction == direction && x.BankMovementId == null
@@ -212,9 +264,12 @@ public static class FinanceEcheqs
         group.MapPost("/{id:guid}/deposit", async (Guid id, DepositChequeRequest body, FinanceDbContext db, LealControl.BuildingBlocks.Tenancy.ITenantContext tenant, CancellationToken ct) =>
         {
             var tenantId = tenant.TenantId.Value;
+            await using var turn = await FinanceLock.AcquireAsync(db, tenantId, ct);
             var cheque = await db.ReceivedCheques.SingleOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, ct);
             if (cheque is null) return Results.NotFound("Cheque inexistente.");
             if (cheque.Direction != ChequeDirection.Received) return Results.BadRequest("Solo aplica a cheques recibidos.");
+            if (cheque.Status is ReceivedChequeStatus.Deposited && cheque.BankMovementId is not null)
+                return Results.Conflict($"El cheque N° {cheque.CheckNumber} ya está depositado.");
             if (cheque.Status is not ReceivedChequeStatus.Available and not ReceivedChequeStatus.Deposited)
                 return Results.Conflict("El cheque no está en cartera para depositar.");
             if (ChequeWorkflow.MissingDocument(cheque) is { } missing) return Results.Conflict(missing);
@@ -245,6 +300,16 @@ public static class FinanceEcheqs
             await db.SaveChangesAsync(ct);
             // Si el extracto con la acreditación ya estaba importado, se une ahora (queda un solo movimiento conciliado).
             await FinanceAutoMatch.TryMatchAccountsAsync(db, tenantId, [body.BankAccountId], ct);
+            return Results.Ok(cheque);
+        });
+        group.MapPost("/{id:guid}/undo-deposit", async (Guid id, FinanceDbContext db, LealControl.BuildingBlocks.Tenancy.ITenantContext tenant, CancellationToken ct) =>
+        {
+            var tenantId = tenant.TenantId.Value;
+            await using var turn = await FinanceLock.AcquireAsync(db, tenantId, ct);
+            var cheque = await db.ReceivedCheques.SingleOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, ct);
+            if (cheque is null) return Results.NotFound("Cheque inexistente.");
+            if (await ChequeWorkflow.UndoDepositAsync(db, cheque, ct) is { } error) return Results.Conflict(error);
+            await db.SaveChangesAsync(ct);
             return Results.Ok(cheque);
         });
         group.MapPost("/{id:guid}/reject", async (Guid id, RejectChequeRequest body, FinanceDbContext db, LealControl.BuildingBlocks.Tenancy.ITenantContext tenant, CancellationToken ct) =>

@@ -706,7 +706,7 @@ public sealed class AccountingDbContext : DbContext
         collection.Lines.Add(new JournalTemplateLine { TemplateId = collection.Id, TenantId = tenantId, OrderIndex = 2, AccountCode = "1.1.03.002", AccountName = "Retenciones y Percepciones IIBB", DebitCredit = "Debit", AmountSource = "Withholdings", Condition = "IfHasWithholding" });
         collection.Lines.Add(new JournalTemplateLine { TemplateId = collection.Id, TenantId = tenantId, OrderIndex = 3, AccountCode = "2.1.01.001", AccountName = "Proveedores de Mercaderías & Servicios", DebitCredit = "Debit", AmountSource = AccountingAmountSources.CompensationAmount, Condition = "IfHasCompensationAmount" });
         collection.Lines.Add(new JournalTemplateLine { TemplateId = collection.Id, TenantId = tenantId, OrderIndex = 4, AccountCode = "1.1.02.001", AccountName = "Deudores por Ventas (Clientes)", DebitCredit = "Credit", AmountSource = "Total", Condition = "Always" });
-        AddCollectionExchangeLines(collection);
+        AddExchangeLines(collection);
 
         var payment = new JournalTemplate
         {
@@ -722,6 +722,8 @@ public sealed class AccountingDbContext : DbContext
         payment.Lines.Add(new JournalTemplateLine { TemplateId = payment.Id, TenantId = tenantId, OrderIndex = 1, AccountCode = "2.1.01.001", AccountName = "Proveedores de Mercaderías & Servicios", DebitCredit = "Debit", AmountSource = "Total", Condition = "Always" });
         payment.Lines.Add(new JournalTemplateLine { TemplateId = payment.Id, TenantId = tenantId, OrderIndex = 2, AccountCode = "1.1.01.002", AccountName = "Banco Galicia C/C", DebitCredit = "Credit", AmountSource = "PaymentAmount", Condition = "Always" });
         payment.Lines.Add(new JournalTemplateLine { TemplateId = payment.Id, TenantId = tenantId, OrderIndex = 3, AccountCode = "2.1.02.006", AccountName = "Retenciones Impositivas Practicadas a Pagar", DebitCredit = "Credit", AmountSource = "Withholdings", Condition = "IfHasWithholding" });
+
+        AddExchangeLines(payment);
 
         JournalTemplates.AddRange(collection, payment);
         await SaveChangesAsync(ct);
@@ -783,10 +785,19 @@ public sealed class AccountingDbContext : DbContext
             .FirstOrDefaultAsync(t => t.TenantId == tenantId && t.Code == "AM-FIN-01", ct);
         if (collectionTemplate is not null && !collectionTemplate.Lines.Any(l => l.AmountSource == AccountingAmountSources.ExchangeGain))
         {
-            AddCollectionExchangeLines(collectionTemplate);
+            AddExchangeLines(collectionTemplate);
             foreach (var line in collectionTemplate.Lines.Skip(collectionTemplate.Lines.Count - 2))
                 Entry(line).State = EntityState.Added;
             collectionTemplate.UpdatedAtUtc = DateTime.UtcNow;
+        }
+        var paymentTemplate = await JournalTemplates.Include(t => t.Lines)
+            .FirstOrDefaultAsync(t => t.TenantId == tenantId && t.Code == "AM-FIN-02", ct);
+        if (paymentTemplate is not null && !paymentTemplate.Lines.Any(l => l.AmountSource == AccountingAmountSources.ExchangeGain))
+        {
+            AddExchangeLines(paymentTemplate);
+            foreach (var line in paymentTemplate.Lines.Skip(paymentTemplate.Lines.Count - 2))
+                Entry(line).State = EntityState.Added;
+            paymentTemplate.UpdatedAtUtc = DateTime.UtcNow;
         }
         if (collectionTemplate is not null && !collectionTemplate.Lines.Any(l => l.AmountSource == AccountingAmountSources.CompensationAmount))
         {
@@ -815,10 +826,10 @@ public sealed class AccountingDbContext : DbContext
     }
 
     /// <summary>
-    /// Cobro en dólares de facturas en dólares: la diferencia entre la cotización de la factura y la del cobro
+    /// Cobro o pago en dólares de facturas en dólares: la diferencia entre la cotización de la factura y la del cobro o pago
     /// va a diferencia de cambio positiva o negativa.
     /// </summary>
-    private static void AddCollectionExchangeLines(JournalTemplate collection)
+    private static void AddExchangeLines(JournalTemplate collection)
     {
         var next = collection.Lines.Count == 0 ? 1 : collection.Lines.Max(l => l.OrderIndex) + 1;
         collection.Lines.Add(new JournalTemplateLine { TemplateId = collection.Id, TenantId = collection.TenantId, OrderIndex = next, AccountCode = "4.2.03", AccountName = "Diferencia de Cambio Positiva", DebitCredit = "Credit", AmountSource = AccountingAmountSources.ExchangeGain, Condition = "IfHasExchangeGain" });

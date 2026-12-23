@@ -96,6 +96,16 @@ export function PaymentOrderPrintPage() {
             <p style={{ margin: "4px 0 0 0", fontSize: "0.95rem" }}>
               <strong>Fecha:</strong> {businessDate(order.paymentDateUtc)}
             </p>
+            {!!order.paymentExchangeRate && (
+              <p style={{ margin: "4px 0 0 0", fontSize: "0.9rem" }}>
+                <strong>Cotización:</strong> $ {order.paymentExchangeRate.toLocaleString("es-AR")}
+              </p>
+            )}
+            {order.status === "Voided" && (
+              <p style={{ margin: "4px 0 0 0", fontWeight: 800, color: "#b91c1c" }}>
+                ANULADA{order.voidReason ? `: ${order.voidReason}` : ""}
+              </p>
+            )}
           </div>
         </div>
 
@@ -161,10 +171,13 @@ export function PaymentOrderPrintPage() {
                       <strong>Factura {imp.invoiceNumber}</strong>
                     </td>
                     <td style={{ padding: "6px 8px", border: "1px solid #cbd5e1", textAlign: "right" }}>
-                      {money(imp.invoiceTotal, order.currency)}
+                      {money(imp.invoiceTotal, imp.invoiceExchangeRate ? "USD" : "ARS")}
                     </td>
                     <td style={{ padding: "6px 8px", border: "1px solid #cbd5e1", textAlign: "right", fontWeight: 700 }}>
                       {money(imp.amountImputed, order.currency)}
+                      {!!imp.amountUsd && (
+                        <div style={{ fontWeight: 400, fontSize: "0.8rem" }}>Cancela {money(imp.amountUsd, "USD")}</div>
+                      )}
                     </td>
                   </tr>
                 ))}

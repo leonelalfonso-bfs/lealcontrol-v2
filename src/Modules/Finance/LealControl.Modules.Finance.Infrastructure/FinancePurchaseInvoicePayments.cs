@@ -7,12 +7,12 @@ using Microsoft.Extensions.Logging;
 namespace LealControl.Modules.Finance.Infrastructure;
 
 /// <summary>Órdenes de pago de una factura de compra, para que Compras no anule una factura pagada.</summary>
-public sealed class FinancePurchaseInvoicePayments(FinanceDbContext db, IAccountingPostingGateway accounting, ILogger<FinancePurchaseInvoicePayments> logger)
+public sealed class FinancePurchaseInvoicePayments(FinanceDbContext db, IAccountingPostingGateway accounting, ILogger<FinancePurchaseInvoicePayments> logger, IHttpContextAccessor? http = null)
     : IPurchaseInvoicePayments
 {
     public async Task<IReadOnlyList<PurchasePaymentOrderRef>> ActiveOrdersAsync(Guid tenantId, Guid purchaseInvoiceId, CancellationToken ct)
     {
-        // Al anular una orden se borran sus imputaciones; igual se filtra por estado por las que quedaron de antes.
+        // Una orden anulada conserva sus imputaciones como registro: se filtra por estado.
         var orderIds = await db.PaymentOrderImputations.AsNoTracking()
             .Where(x => x.TenantId == tenantId && x.PurchaseInvoiceId == purchaseInvoiceId)
             .Select(x => x.PaymentOrderId).Distinct().ToListAsync(ct);
@@ -32,7 +32,7 @@ public sealed class FinancePurchaseInvoicePayments(FinanceDbContext db, IAccount
     {
         foreach (var id in orderIds)
         {
-            var result = await FinanceVoid.VoidPaymentOrderAsync(id, new VoidFinanceDocumentRequest(reason), db, tenantId, ct);
+            var result = await FinanceVoid.VoidPaymentOrderAsync(id, new VoidFinanceDocumentRequest(reason), db, tenantId, ct, voidedBy: FinanceUser.Name(http?.HttpContext));
             var voided = await db.PaymentOrders.AsNoTracking().AnyAsync(x => x.Id == id && x.TenantId == tenantId && x.Status == "Voided", ct);
             if (!voided)
             {

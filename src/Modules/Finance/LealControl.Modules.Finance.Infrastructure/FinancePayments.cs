@@ -46,10 +46,10 @@ public static class FinancePayments
             var imputations = (await db.PaymentOrderImputations
                 .AsNoTracking()
                 .Where(x => x.TenantId == tenantId && orderIds.Contains(x.PaymentOrderId))
-                .Select(x => new { x.PaymentOrderId, x.PurchaseInvoiceId, x.AmountImputed })
+                .Select(x => new { x.PaymentOrderId, x.PurchaseInvoiceId, x.AmountImputed, x.AmountUsd, x.DifferenceNoteId })
                 .ToListAsync(ct))
                 .GroupBy(x => x.PaymentOrderId)
-                .ToDictionary(g => g.Key, g => g.Select(x => new { InvoiceId = x.PurchaseInvoiceId, Amount = x.AmountImputed }).ToList());
+                .ToDictionary(g => g.Key, g => g.Select(x => new { InvoiceId = x.PurchaseInvoiceId, Amount = x.AmountImputed, x.AmountUsd, x.DifferenceNoteId }).ToList());
 
             var result = orders.Select(o => new
             {
@@ -65,6 +65,9 @@ public static class FinancePayments
                 o.Status,
                 o.VoidReason,
                 o.VoidedAtUtc,
+                o.VoidedBy,
+                o.AdvanceAmount,
+                o.PaymentExchangeRate,
                 o.CreatedAtUtc,
                 LinesCount = linesSummary.TryGetValue(o.Id, out var lc) ? lc : 0,
                 InvoicesCount = imputationsSummary.TryGetValue(o.Id, out var imp) ? imp.Count : 0,
@@ -97,6 +100,11 @@ public static class FinancePayments
                 order.PaymentDateUtc,
                 order.Notes,
                 order.Status,
+                order.VoidReason,
+                order.VoidedAtUtc,
+                order.VoidedBy,
+                order.AdvanceAmount,
+                order.PaymentExchangeRate,
                 order.CreatedAtUtc,
                 Lines = lines,
                 Imputations = imputations
@@ -112,13 +120,14 @@ public static class FinancePayments
         group.MapPost("/{id:guid}/void", async (
             Guid id,
             VoidFinanceDocumentRequest body,
+            HttpContext http,
             FinanceDbContext db,
             LealControl.BuildingBlocks.Tenancy.ITenantContext tenant,
             LealControl.Modules.Accounting.Contracts.Posting.IAccountingPostingGateway accounting,
             Microsoft.Extensions.Logging.ILoggerFactory loggerFactory,
             CancellationToken ct) =>
         {
-            var result = await FinanceVoid.VoidPaymentOrderAsync(id, body, db, tenant.TenantId.Value, ct);
+            var result = await FinanceVoid.VoidPaymentOrderAsync(id, body, db, tenant.TenantId.Value, ct, voidedBy: FinanceUser.Name(http));
             var voided = await db.PaymentOrders.AsNoTracking()
                 .AnyAsync(x => x.Id == id && x.TenantId == tenant.TenantId.Value && x.Status == "Voided", ct);
             if (voided)

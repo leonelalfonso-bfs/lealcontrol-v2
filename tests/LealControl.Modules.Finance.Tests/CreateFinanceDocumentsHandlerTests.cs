@@ -56,7 +56,15 @@ public sealed class CreateFinanceDocumentsHandlerTests : IClassFixture<FinanceWe
         var tenantId = FinanceWebApplicationFactory.DemoTenantId;
         var client = _factory.CreateAuthenticatedClient(tenantId);
         var accountId = Guid.NewGuid();
-        var invoiceId = Guid.NewGuid();
+        var invoice = await client.PostAsJsonAsync("/api/v1/sales/invoices", new
+        {
+            invoiceType = "Proforma", pointOfSale = 3, customerId = Guid.NewGuid(), customerName = "Cliente de prueba", customerDocument = "20123456786",
+            customerTaxCondition = "ResponsableInscripto", issueDate = DateTime.UtcNow.ToString("yyyy-MM-dd"), dueDate = DateTime.UtcNow.ToString("yyyy-MM-dd"),
+            fiscalConcept = 1, currency = "USD", exchangeRate = 1000m, exchangeRateType = "Billete",
+            items = new[] { new { code = "EQ", description = "Equipo", quantity = 1m, unitPrice = 121m, vatRate = 0m } }
+        });
+        invoice.StatusCode.Should().Be(HttpStatusCode.Created, await invoice.Content.ReadAsStringAsync());
+        var invoiceId = (await invoice.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetGuid();
         await _factory.WithDbAsync(async db =>
         {
             db.Accounts.Add(new FinancialAccount
