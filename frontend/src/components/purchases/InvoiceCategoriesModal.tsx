@@ -71,7 +71,7 @@ export function InvoiceCategoriesModal({ invoice, onClose, onSaved }: {
           )}
           {invoice.items.map((item) => (
             <label key={item.id}>
-              {item.description || item.code} <span className="muted">· neto {item.netSubtotal.toLocaleString("es-AR", { minimumFractionDigits: 2 })}</span>
+              {item.description || item.code} <span className="muted">· neto {item.netSubtotal.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
               {select(lines[item.id] ?? "", (v) => setLines({ ...lines, [item.id]: v }), `Rubro de ${item.description || item.code}`)}
             </label>
           ))}

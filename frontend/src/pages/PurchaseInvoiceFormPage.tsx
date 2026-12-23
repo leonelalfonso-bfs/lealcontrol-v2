@@ -326,10 +326,14 @@ export function PurchaseInvoiceFormPage() {
   // Compra sin factura (X): no es fiscal, va sin IVA, percepciones ni CAE.
   const isX = invoiceType === "X";
   const vatOf = (it: { vatRate: number }) => (isX ? 0 : it.vatRate);
-  const subtotalNeto = items.reduce((acc, it) => acc + it.quantity * it.unitPrice, 0);
-  const iva21 = items.filter((it) => Math.abs(vatOf(it) - 21) < 0.1).reduce((acc, it) => acc + it.quantity * it.unitPrice * 0.21, 0);
-  const iva105 = items.filter((it) => Math.abs(vatOf(it) - 10.5) < 0.1).reduce((acc, it) => acc + it.quantity * it.unitPrice * 0.105, 0);
-  const iva27 = items.filter((it) => Math.abs(vatOf(it) - 27) < 0.1).reduce((acc, it) => acc + it.quantity * it.unitPrice * 0.27, 0);
+  // Cada renglón se redondea a centavos, igual que al guardar: el total en pantalla es el que queda.
+  const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+  const netOf = (it: (typeof items)[number]) => cents(it.quantity * it.unitPrice);
+  const vatTotal = (rate: number) => cents(items.filter((it) => Math.abs(vatOf(it) - rate) < 0.1).reduce((acc, it) => acc + cents((netOf(it) * rate) / 100), 0));
+  const subtotalNeto = cents(items.reduce((acc, it) => acc + netOf(it), 0));
+  const iva21 = vatTotal(21);
+  const iva105 = vatTotal(10.5);
+  const iva27 = vatTotal(27);
   const totalIva = iva21 + iva105 + iva27;
   const taxes = Number(iibbPerception) + Number(ivaPerception) + Number(gananciasPerception) + Number(internalTaxes) + Number(municipalTaxes) + Number(otherTaxes);
   const grandTotal = subtotalNeto + totalIva + (isX ? 0 : taxes);
@@ -756,7 +760,7 @@ export function PurchaseInvoiceFormPage() {
               <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px" }}>
                 <span className="muted">Neto Gravado:</span>
                 <span className="t-mono t-strong">
-                  $ {subtotalNeto.toLocaleString("es-AR", { minimumFractionDigits: 2 })}
+                  $ {subtotalNeto.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               </div>
 
@@ -764,7 +768,7 @@ export function PurchaseInvoiceFormPage() {
                 <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px" }}>
                   <span className="muted">IVA 21%:</span>
                   <span className="t-mono t-ok">
-                    $ {iva21.toLocaleString("es-AR", { minimumFractionDigits: 2 })}
+                    $ {iva21.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
                 </div>
               )}
@@ -773,7 +777,7 @@ export function PurchaseInvoiceFormPage() {
                 <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px" }}>
                   <span className="muted">IVA 10.5%:</span>
                   <span className="t-mono t-ok">
-                    $ {iva105.toLocaleString("es-AR", { minimumFractionDigits: 2 })}
+                    $ {iva105.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
                 </div>
               )}
@@ -782,7 +786,7 @@ export function PurchaseInvoiceFormPage() {
                 <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px" }}>
                   <span className="muted">IVA 27%:</span>
                   <span className="t-mono t-ok">
-                    $ {iva27.toLocaleString("es-AR", { minimumFractionDigits: 2 })}
+                    $ {iva27.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
                 </div>
               )}
@@ -799,7 +803,7 @@ export function PurchaseInvoiceFormPage() {
               <div style={{ borderTop: "2px solid var(--lc-line)", paddingTop: "10px", display: "flex", justifyContent: "space-between", marginBottom: "16px" }}>
                 <span className="t-strong" style={{ fontSize: "1.1rem" }}>Total Factura:</span>
                 <span className="t-strong t-ok t-mono" style={{ fontSize: "1.2rem" }}>
-                  $ {grandTotal.toLocaleString("es-AR", { minimumFractionDigits: 2 })}
+                  $ {grandTotal.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               </div>
 
