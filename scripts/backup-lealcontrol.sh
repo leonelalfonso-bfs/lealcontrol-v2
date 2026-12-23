@@ -1,6 +1,11 @@
 #!/bin/bash
 # ==============================================================================
-# LEAL Control — backup automático de todas las bases PostgreSQL (Docker)
+# LEAL Control — respaldo automático: bases PostgreSQL, archivos adjuntos y claves de cifrado
+#
+# Por cada instalación (producción y staging) guarda en $TODAY_DIR/<instalación>/:
+#   <base>_<fecha>.sql.gz        una por base de datos
+#   adjuntos_<fecha>.tar.gz      carpeta storage: legajos, comprobantes, correos, documentos
+#   claves_<fecha>.tar.gz        claves de cifrado: sin ellas no se leen las contraseñas guardadas
 #
 # Uso:
 #   ./scripts/backup-lealcontrol.sh staging
@@ -70,6 +75,46 @@ load_env_file() {
     log "ERROR: POSTGRES_USER o POSTGRES_PASSWORD vacíos en $env_file"
     return 1
   fi
+}
+
+# Los adjuntos viven en disco, no en la base: sin esta copia, una base restaurada queda sin sus archivos.
+backup_files() {
+  local label="$1" app_dir="$2" compose_file="$3" stack_dir="$4"
+  local result=0 rc=0
+
+  local archive="$stack_dir/adjuntos_${TIMESTAMP}.tar.gz"
+  if [[ -d "$app_dir/storage" ]]; then
+    # tar devuelve 1 si un archivo cambió mientras se copiaba: la copia sirve igual.
+    tar -C "$app_dir" -czf "$archive" storage || rc=$?
+    local source_count archive_count
+    source_count="$(find "$app_dir/storage" -type f | wc -l | tr -d ' ')"
+    archive_count="$(tar -tzf "$archive" 2>/dev/null | grep -vc '/$' || true)"
+    # Se admite que falten los que se subieron durante la copia, no una copia vacía o cortada.
+    if [[ "$rc" -gt 1 ]] || ! gzip -t "$archive" || [[ "$archive_count" -lt $((source_count - 20)) ]] \
+      || [[ "$source_count" -gt 0 && "$archive_count" -eq 0 ]]; then
+      log "ERROR: adjuntos de $label: la copia tiene $archive_count de $source_count archivo(s)"
+      rm -f "$archive"
+      result=1
+    else
+      log "    OK $(du -h "$archive" | awk '{print $1}') adjuntos ($archive_count archivos)"
+    fi
+  else
+    log "ERROR: no existe $app_dir/storage; los adjuntos de $label no se respaldaron"
+    result=1
+  fi
+
+  local keys="$stack_dir/claves_${TIMESTAMP}.tar.gz"
+  if docker compose -f "$compose_file" exec -T api \
+      tar -C /root/.aspnet -czf - DataProtection-Keys </dev/null > "$keys" \
+    && tar -tzf "$keys" 2>/dev/null | grep -q '\.xml$'; then
+    chmod 600 "$keys"
+    log "    OK claves de cifrado"
+  else
+    log "ERROR: no se pudieron copiar las claves de cifrado de $label"
+    rm -f "$keys"
+    result=1
+  fi
+  return "$result"
 }
 
 backup_stack() {
@@ -166,6 +211,9 @@ backup_stack() {
     count=$((count + 1))
   done <<< "$databases"
 
+  local files_status=0
+  backup_files "$label" "$app_dir" "$compose_file" "$stack_dir" || files_status=1
+
   local expected
   expected="$(sed '/^$/d' <<< "$databases" | grep -vx 'postgres' | sort -u | wc -l | tr -d ' ')"
 
@@ -180,12 +228,14 @@ backup_stack() {
   fi
 
   log "Stack $label: $count base(s) respaldada(s)."
+  return "$files_status"
 }
 
 log "=========================================================="
 log "LEAL BACKUP inicio $TIMESTAMP (target=$TARGET)"
 log "=========================================================="
 mkdir -p "$TODAY_DIR"
+chmod 700 "$TODAY_DIR"
 
 # Un error en un stack no impide respaldar el otro; el estado final lo informa.
 STATUS=0
