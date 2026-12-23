@@ -12,7 +12,7 @@ import type {
 import { excelDate, exportToExcel, type ExcelColumn } from "../../components/ExcelTools";
 import { CustomerPicker } from "../../components/pickers";
 
-import { todayAr } from "../../lib/dates";
+import { todayAr, civilDate } from "../../lib/dates";
 type Tab = "r01" | "r02" | "r03";
 
 const TABS: { id: Tab; label: string }[] = [
@@ -42,7 +42,7 @@ function parseTab(v: string | null): Tab {
 
 function fmtDate(d?: string | null) {
   if (!d) return "—";
-  return new Date(d).toLocaleDateString("es-AR");
+  return civilDate(d);
 }
 
 function supplierLabel(s: Supplier) {

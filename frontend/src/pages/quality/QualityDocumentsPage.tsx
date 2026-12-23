@@ -4,6 +4,7 @@ import { api } from "../../api/client";
 import type { QualityDashboard, QualityDocumentTreeNode } from "../../api/types/quality";
 import { operationalRecordFor } from "./qualityRecordRoutes";
 import { labelOf, QUALITY_DOC_STATUS } from "./qualityLabels";
+import { civilDate } from "../../lib/dates";
 
 type DocWizardType = "Manual" | "Procedure" | "Instruction" | "External";
 
@@ -353,7 +354,7 @@ export function QualityDocumentsPage() {
                 <div>
                   <div className="muted t-small">Próxima revisión</div>
                   <div className="t-strong">
-                    {selected.nextReviewDate ? new Date(selected.nextReviewDate).toLocaleDateString("es-AR") : "—"}
+                    {selected.nextReviewDate ? civilDate(selected.nextReviewDate) : "—"}
                   </div>
                 </div>
                 <div>

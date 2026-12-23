@@ -4,9 +4,10 @@ import { api } from "../../api/client";
 import type { MetrologyEquipment, StandardWeight } from "../../api/types";
 import type { TruckScaleData, TruckScaleEvaluation, TruckScaleInput, TruckScaleReport, TruckScaleVerdict } from "../../api/types/truckScale";
 import { useAuth } from "../../context/AuthContext";
+import { todayAr } from "../../lib/dates";
 
 const num = (n?: number | null, dec = 0) => (n == null ? "—" : n.toLocaleString("es-AR", { minimumFractionDigits: dec, maximumFractionDigits: 2 }));
-const today = () => new Date().toISOString().slice(0, 10);
+const today = todayAr;
 const nextYear = (iso: string) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCFullYear(d.getUTCFullYear() + 1); return d.toISOString().slice(0, 10); };
 const VERDICT: Record<TruckScaleVerdict, { text: string; color: string; bg: string }> = {
   Satisface: { text: "Satisface", color: "#2E6B1F", bg: "#E3F1DA" },

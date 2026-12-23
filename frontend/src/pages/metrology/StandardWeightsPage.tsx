@@ -4,6 +4,7 @@ import { api } from "../../api/client";
 import type { StandardWeight } from "../../api/types";
 import { extractTextFromPdf, parseCertificateText, ParsedCertificateResult, ParsedWeightItem } from "../../utils/certificateParser";
 import { askReason } from "../../lib/askReason";
+import { civilDate } from "../../lib/dates";
 
 export function StandardWeightsPage() {
   const navigate = useNavigate();
@@ -285,7 +286,7 @@ export function StandardWeightsPage() {
                   </thead>
                   <tbody>
                     {historyRecords.map((rec, i) => {
-                      const calDate = rec.calibrationDate ? new Date(rec.calibrationDate).toLocaleDateString("es-AR") : "—";
+                      const calDate = rec.calibrationDate ? civilDate(rec.calibrationDate) : "—";
                       const eaf = rec.errorAsFound;
                       const ec = rec.conventionalMassCorrection;
                       const u = rec.uncertainty || 0;
@@ -426,11 +427,11 @@ export function StandardWeightsPage() {
                     </div>
                     <div>
                       <div className="muted t-small">Fecha Calibración</div>
-                      <strong>{importResult.certInfo.calibrationDate ? new Date(importResult.certInfo.calibrationDate).toLocaleDateString("es-AR") : "—"}</strong>
+                      <strong>{importResult.certInfo.calibrationDate ? civilDate(importResult.certInfo.calibrationDate) : "—"}</strong>
                     </div>
                     <div>
                       <div className="muted t-small">Fecha Vencimiento</div>
-                      <strong>{importResult.certInfo.expirationDate ? new Date(importResult.certInfo.expirationDate).toLocaleDateString("es-AR") : "—"}</strong>
+                      <strong>{importResult.certInfo.expirationDate ? civilDate(importResult.certInfo.expirationDate) : "—"}</strong>
                     </div>
                     <div>
                       <div className="muted t-small">Factor de Cobertura</div>
@@ -945,9 +946,9 @@ export function StandardWeightsPage() {
                             ) : "—"}
                           </td>
                           <td className="t-small">
-                            <div>{w.calibrationDate ? new Date(w.calibrationDate).toLocaleDateString("es-AR") : "—"}</div>
+                            <div>{w.calibrationDate ? civilDate(w.calibrationDate) : "—"}</div>
                             <div style={{ color: isExpired ? "var(--lc-danger)" : "var(--lc-ink-3)", fontWeight: isExpired ? 700 : 400 }}>
-                              Vto: {w.expirationDate ? new Date(w.expirationDate).toLocaleDateString("es-AR") : "—"}
+                              Vto: {w.expirationDate ? civilDate(w.expirationDate) : "—"}
                             </div>
                           </td>
                           <td>

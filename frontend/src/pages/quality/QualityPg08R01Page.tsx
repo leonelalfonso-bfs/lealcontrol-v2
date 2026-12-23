@@ -4,7 +4,7 @@ import { api } from "../../api/client";
 import type { QualityManagementReview } from "../../api/types/quality";
 import { excelDate, exportToExcel, type ExcelColumn } from "../../components/ExcelTools";
 import { AUDIT_STATUS, labelOf, NC_KIND } from "./qualityLabels";
-import { todayAr } from "../../lib/dates";
+import { todayAr, civilDate } from "../../lib/dates";
 
 const STATUS_LABEL: Record<string, string> = {
   Draft: "Borrador",
@@ -424,7 +424,7 @@ export function QualityPg08R01Page() {
                     >
                       <td>{r.number}</td>
                       <td>{r.programYear}</td>
-                      <td>{new Date(r.reviewDate).toLocaleDateString("es-AR")}</td>
+                      <td>{civilDate(r.reviewDate)}</td>
                       <td style={{ maxWidth: 220, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                         {r.attendees || "—"}
                       </td>

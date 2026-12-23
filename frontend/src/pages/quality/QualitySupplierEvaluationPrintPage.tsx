@@ -4,6 +4,7 @@ import { api } from "../../api/client";
 import type { CompanySettings } from "../../api/types";
 import type { QualitySupplierEvaluation } from "../../api/types/quality";
 import { loadHtml2Pdf } from "../../utils/loadHtml2Pdf";
+import { civilDate } from "../../lib/dates";
 
 const STATUS_LABEL: Record<string, string> = {
   Draft: "Borrador",
@@ -15,7 +16,7 @@ const STATUS_LABEL: Record<string, string> = {
 
 function fmt(d?: string | null) {
   if (!d) return "—";
-  return new Date(d).toLocaleDateString("es-AR");
+  return civilDate(d);
 }
 
 export function QualitySupplierEvaluationPrintPage() {

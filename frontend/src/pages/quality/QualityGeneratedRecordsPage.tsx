@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../../api/client";
 import { excelDate, exportToExcel, type ExcelColumn } from "../../components/ExcelTools";
 import { labelOf, QUALITY_DOC_STATUS, QUALITY_DOC_TYPE } from "./qualityLabels";
+import { civilDate } from "../../lib/dates";
 
 export function QualityPg01R01Page() {
   const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
@@ -67,8 +68,8 @@ export function QualityPg01R01Page() {
                 <td>{String(r.nombre ?? "")}</td>
                 <td>{labelOf(QUALITY_DOC_TYPE, String(r.tipo ?? ""))}</td>
                 <td>{r.versionActual != null ? String(r.versionActual) : "—"}</td>
-                <td>{r.fechaAprobacion ? new Date(String(r.fechaAprobacion)).toLocaleDateString("es-AR") : "—"}</td>
-                <td>{r.fechaRevision ? new Date(String(r.fechaRevision)).toLocaleDateString("es-AR") : "—"}</td>
+                <td>{r.fechaAprobacion ? civilDate(String(r.fechaAprobacion)) : "—"}</td>
+                <td>{r.fechaRevision ? civilDate(String(r.fechaRevision)) : "—"}</td>
                 <td>{labelOf(QUALITY_DOC_STATUS, String(r.estado ?? ""))}</td>
               </tr>
             ))}

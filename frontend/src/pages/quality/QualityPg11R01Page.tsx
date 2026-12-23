@@ -4,7 +4,7 @@ import { api } from "../../api/client";
 import type { QualityMethodValidation } from "../../api/types/quality";
 import { EQUIPMENT_STATUS, labelOf } from "./qualityLabels";
 
-import { todayAr } from "../../lib/dates";
+import { todayAr, civilDate } from "../../lib/dates";
 const RESULT_OPTIONS = [
   { value: "Valid", label: "Válido" },
   { value: "Conditional", label: "Condicional" },
@@ -207,7 +207,7 @@ export function QualityPg11R01Page() {
                       {r.summary ? <div className="muted t-small" style={{ marginTop: 4 }}>{r.summary.slice(0, 120)}{r.summary.length > 120 ? "…" : ""}</div> : null}
                     </td>
                     <td>{r.validatedBy || "—"}</td>
-                    <td>{r.validatedAt ? new Date(r.validatedAt).toLocaleDateString("es-AR") : "—"}</td>
+                    <td>{r.validatedAt ? civilDate(r.validatedAt) : "—"}</td>
                     <td>{resultLabel(r.result)}</td>
                     <td>
                       {r.fileId ? (

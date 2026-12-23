@@ -7,6 +7,7 @@ import { trimBlankPdfPages } from "../../utils/trimBlankPdfPages";
 import { loadHtml2Pdf } from "../../utils/loadHtml2Pdf";
 import { qualityExternalError } from "./QualityExternalDocumentsPage";
 import { labelOf, QUALITY_DOC_STATUS } from "./qualityLabels";
+import { civilDate } from "../../lib/dates";
 
 export function QualityExternalDocumentsPrintPage() {
   const [data, setData] = useState<QualityExternalDocumentList | null>(null);
@@ -68,7 +69,7 @@ export function QualityExternalDocumentsPrintPage() {
                 <td style={{ ...cell, width: "22%" }}>
                   <div><strong>Código:</strong> {data.code}</div>
                   <div><strong>Versión:</strong> {data.recordVersion ?? "—"}</div>
-                  <div><strong>Emisión:</strong> {new Date(data.generatedAtUtc).toLocaleDateString("es-AR")}</div>
+                  <div><strong>Emisión:</strong> {civilDate(data.generatedAtUtc)}</div>
                 </td>
               </tr></tbody>
             </table>
@@ -78,7 +79,7 @@ export function QualityExternalDocumentsPrintPage() {
               <tbody>
                 {data.rows.map(row => <tr key={row.id}>
                   <td style={cell}>{row.codigo}</td><td style={cell}>{row.nombre}</td><td style={cell}>{row.organismo || "—"}</td>
-                  <td style={cell}>{row.url || "—"}</td><td style={cell}>{row.proximaRevision ? new Date(row.proximaRevision).toLocaleDateString("es-AR") : "—"}</td>
+                  <td style={cell}>{row.url || "—"}</td><td style={cell}>{row.proximaRevision ? civilDate(row.proximaRevision) : "—"}</td>
                   <td style={cell}>{labelOf(QUALITY_DOC_STATUS, row.estado)}</td>
                 </tr>)}
                 {!data.rows.length && <tr><td colSpan={6} style={cell}>Sin documentos externos registrados.</td></tr>}

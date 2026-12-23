@@ -8,6 +8,7 @@ import {
   recordsForParentDocument
 } from "./qualityRecordRoutes";
 import { labelOf, QUALITY_DOC_STATUS } from "./qualityLabels";
+import { civilDate } from "../../lib/dates";
 
 function parseApiError(err: unknown): string {
   if (!(err instanceof Error)) return String(err);
@@ -389,10 +390,10 @@ export function QualityDocumentDetailPage() {
                     </button>
                   </td>
                   <td>{labelOf(QUALITY_DOC_STATUS, v.status)}</td>
-                  <td>{v.elaboratedBy || "—"}{v.elaboratedAt ? ` (${new Date(v.elaboratedAt).toLocaleDateString("es-AR")})` : ""}</td>
+                  <td>{v.elaboratedBy || "—"}{v.elaboratedAt ? ` (${civilDate(v.elaboratedAt)})` : ""}</td>
                   <td>{v.reviewedBy || "—"}</td>
                   <td>{v.approvedBy || "—"}</td>
-                  <td>{v.effectiveFrom ? new Date(v.effectiveFrom).toLocaleDateString("es-AR") : "—"}</td>
+                  <td>{v.effectiveFrom ? civilDate(v.effectiveFrom) : "—"}</td>
                   <td>
                     {v.publishedFileId ? (
                       <button

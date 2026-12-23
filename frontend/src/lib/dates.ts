@@ -28,3 +28,14 @@ export function businessDate(iso: string | null | undefined): string {
   if (!iso) return "—";
   return new Date(iso).toLocaleDateString("es-AR", { timeZone: "UTC" });
 }
+
+/**
+ * Fecha (dd/mm/aaaa) de un campo que puede traer un día elegido por una persona (medianoche UTC) o el momento en que
+ * se hizo algo (firma, validación). La medianoche UTC exacta es un día y se muestra tal cual; lo demás, en hora argentina.
+ */
+export function civilDate(value: string | null | undefined): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  const isDay = date.getTime() % 86_400_000 === 0;
+  return date.toLocaleDateString("es-AR", { timeZone: isDay ? "UTC" : "America/Argentina/Buenos_Aires" });
+}

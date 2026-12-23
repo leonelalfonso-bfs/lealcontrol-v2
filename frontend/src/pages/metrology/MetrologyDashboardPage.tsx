@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../../api/client";
 import type { CalibrationReport } from "../../api/types";
+import { civilDate } from "../../lib/dates";
 
 export function MetrologyDashboardPage() {
   const navigate = useNavigate();
@@ -196,7 +197,7 @@ export function MetrologyDashboardPage() {
                   return (
                     <tr key={r.id}>
                       <td><strong>{certNum}</strong></td>
-                      <td>{r.calibrationDate ? new Date(r.calibrationDate).toLocaleDateString("es-AR") : "—"}</td>
+                      <td>{r.calibrationDate ? civilDate(r.calibrationDate) : "—"}</td>
                       <td>{r.equipmentCode}</td>
                       <td>{r.customerName || "—"}</td>
                       <td>{r.performedBy || "—"}</td>

@@ -6,6 +6,7 @@ import { HrTabs } from "../components/hr/HrTabs";
 import { SearchField } from "../components/ui/SearchField";
 import { useCan } from "../context/PermissionsContext";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
+import { civilDate } from "../lib/dates";
 
 const STATUS: Record<string, string> = { Active: "Vigente", Leave: "Licencia", Terminated: "Baja" };
 
@@ -193,7 +194,7 @@ export function PeoplePage() {
                 <div className="t-small">
                   <Link to={`/rrhh/empleados/${selected.employee.id}`}>Legajo {selected.employee.fileNumber}</Link>
                   {" · "}{selected.employee.jobTitle || "puesto sin definir"} · {STATUS[selected.employee.status] ?? selected.employee.status}
-                  {" · "}ingreso {new Date(selected.employee.hireDate).toLocaleDateString("es-AR")}
+                  {" · "}ingreso {civilDate(selected.employee.hireDate)}
                 </div>
               ) : (
                 <div className="row" style={{ gap: 10, alignItems: "center" }}>
@@ -204,8 +205,8 @@ export function PeoplePage() {
               {selected.pastEmployments.map((job) => (
                 <div key={job.id} className="t-small muted">
                   <Link to={`/rrhh/empleados/${job.id}`}>Legajo {job.fileNumber}</Link>
-                  {" · "}{new Date(job.hireDate).toLocaleDateString("es-AR")}
-                  {job.terminationDate && <> al {new Date(job.terminationDate).toLocaleDateString("es-AR")}</>} (baja)
+                  {" · "}{civilDate(job.hireDate)}
+                  {job.terminationDate && <> al {civilDate(job.terminationDate)}</>} (baja)
                 </div>
               ))}
             </div>

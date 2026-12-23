@@ -4,7 +4,7 @@ import { api } from "../../api/client";
 import type { QualityInstitutionalNote } from "../../api/types/quality";
 import { EQUIPMENT_STATUS, labelOf } from "./qualityLabels";
 
-import { todayAr } from "../../lib/dates";
+import { todayAr, civilDate } from "../../lib/dates";
 export function QualityMc01R05Page() {
   const [rows, setRows] = useState<QualityInstitutionalNote[]>([]);
   const [loading, setLoading] = useState(true);
@@ -186,7 +186,7 @@ export function QualityMc01R05Page() {
                     </td>
                     <td>{r.issuedBy || "—"}</td>
                     <td>{r.audience || "—"}</td>
-                    <td>{r.issuedAt ? new Date(r.issuedAt).toLocaleDateString("es-AR") : "—"}</td>
+                    <td>{r.issuedAt ? civilDate(r.issuedAt) : "—"}</td>
                     <td>
                       {r.fileId ? (
                         <button

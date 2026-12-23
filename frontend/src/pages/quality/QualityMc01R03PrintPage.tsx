@@ -5,6 +5,7 @@ import type { CompanySettings } from "../../api/types";
 import type { QualityIndicator, QualityIndicatorValue } from "../../api/types/quality";
 import { loadHtml2Pdf } from "../../utils/loadHtml2Pdf";
 import { trimBlankPdfPages } from "../../utils/trimBlankPdfPages";
+import { civilDate } from "../../lib/dates";
 
 const months = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"];
 const cell: CSSProperties = { border: "1px solid #64748b", padding: "5px 6px", fontSize: 10, verticalAlign: "top", overflowWrap: "anywhere" };
@@ -93,7 +94,7 @@ export function QualityMc01R03PrintPage() {
           <strong>{companyName}</strong>{company?.documentNumber && <div>CUIT {company.documentNumber}</div>}
         </td>
         <td style={{ ...cell, textAlign: "center", verticalAlign: "middle" }}><div>SISTEMA DE GESTIÓN DE CALIDAD · ISO/IEC 17025</div><h1 style={{ fontSize: 18, margin: "9px 0" }}>{data.title}</h1><div>Seguimiento anual {year}</div></td>
-        <td style={{ ...cell, width: "21%" }}><div><strong>Código:</strong> {data.code}</div><div><strong>Versión:</strong> {data.recordVersion ?? "—"}</div><div><strong>Emisión:</strong> {new Date(data.generatedAtUtc).toLocaleDateString("es-AR")}</div></td>
+        <td style={{ ...cell, width: "21%" }}><div><strong>Código:</strong> {data.code}</div><div><strong>Versión:</strong> {data.recordVersion ?? "—"}</div><div><strong>Emisión:</strong> {civilDate(data.generatedAtUtc)}</div></td>
       </tr></tbody></table>
       {data.rows.map((row, index) => {
         const values = yearValues(row, year);
@@ -111,7 +112,7 @@ export function QualityMc01R03PrintPage() {
           <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed", marginTop: 5 }}><thead><tr>{months.map(m => <th key={m} style={{ ...cell, textAlign: "center", background: "#f1f5f9" }}>{m}</th>)}</tr></thead><tbody>
             <tr>{months.map((m, i) => {
               const v = monthly.get(`${year}-${String(i + 1).padStart(2, "0")}`);
-              return <td key={m} style={{ ...cell, textAlign: "center" }}>{v ? <><strong>{number(v.value, row.targetUnit)}</strong><div style={{ color: "#475569" }}>Reg. {new Date(v.recordedAtUtc).toLocaleDateString("es-AR")}</div></> : "—"}</td>;
+              return <td key={m} style={{ ...cell, textAlign: "center" }}>{v ? <><strong>{number(v.value, row.targetUnit)}</strong><div style={{ color: "#475569" }}>Reg. {civilDate(v.recordedAtUtc)}</div></> : "—"}</td>;
             })}</tr>
           </tbody></table>
           {other.length > 0 && <div style={{ fontSize: 10, marginTop: 4 }}><strong>Otros períodos:</strong> {other.map(v => `${v.period}: ${number(v.value, row.targetUnit)}`).join(" · ")}</div>}

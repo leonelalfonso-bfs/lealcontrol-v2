@@ -5,11 +5,12 @@ import type { CompanySettings } from "../../api/types";
 import { loadHtml2Pdf } from "../../utils/loadHtml2Pdf";
 import { trimBlankPdfPages } from "../../utils/trimBlankPdfPages";
 import { labelOf, QUALITY_DOC_STATUS, QUALITY_DOC_TYPE } from "./qualityLabels";
+import { civilDate } from "../../lib/dates";
 
 type DocumentList = Awaited<ReturnType<typeof api.getQualityDocumentListPg01R01>>;
 const cell: CSSProperties = { border: "1px solid #475569", padding: "7px 8px", fontSize: 11, verticalAlign: "top", overflowWrap: "anywhere" };
 const value = (item: unknown) => item == null || item === "" ? "—" : String(item);
-const date = (item: unknown) => item ? new Date(String(item)).toLocaleDateString("es-AR") : "—";
+const date = (item: unknown) => item ? civilDate(String(item)) : "—";
 
 export function QualityInternalDocumentsPrintPage() {
   const [data, setData] = useState<DocumentList | null>(null);
@@ -69,7 +70,7 @@ export function QualityInternalDocumentsPrintPage() {
           <td style={{ ...cell, width: "22%" }}>
             <div><strong>Código:</strong> {data.code}</div>
             <div><strong>Versión:</strong> {data.recordVersion ?? "—"}</div>
-            <div><strong>Emisión:</strong> {new Date(data.generatedAtUtc).toLocaleDateString("es-AR")}</div>
+            <div><strong>Emisión:</strong> {civilDate(data.generatedAtUtc)}</div>
           </td>
         </tr></tbody></table>
         <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>

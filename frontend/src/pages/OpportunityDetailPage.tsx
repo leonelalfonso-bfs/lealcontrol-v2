@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import { label, type Activity, type Conversation, type CustomerSummary, type Lead, type Opportunity, type Quote, type TenantUser } from "../api/types";
 import { EmailComposer } from "../components/EmailComposer";
 import { CustomerPicker } from "../components/pickers";
+import { civilDate } from "../lib/dates";
 
 function money(value?: number | null, currency = "ARS") {
   return value == null ? "Sin monto estimado" : `${currency} $${Number(value).toLocaleString("es-AR", { maximumFractionDigits: 2 })}`;
@@ -398,7 +399,7 @@ export function OpportunityDetailPage() {
         </div>
         <div>
           <span className="muted">Cierre estimado</span>
-          <strong>{opportunity.expectedCloseDate ? new Date(opportunity.expectedCloseDate).toLocaleDateString("es-AR") : "Sin fecha"}</strong>
+          <strong>{opportunity.expectedCloseDate ? civilDate(opportunity.expectedCloseDate) : "Sin fecha"}</strong>
         </div>
         <div>
           <span className="muted">Próxima acción</span>

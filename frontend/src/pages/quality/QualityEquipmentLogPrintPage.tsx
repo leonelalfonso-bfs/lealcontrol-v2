@@ -4,6 +4,7 @@ import { api } from "../../api/client";
 import type { CompanySettings } from "../../api/types";
 import type { QualityEquipmentLogEntry } from "../../api/types/quality";
 import { loadHtml2Pdf } from "../../utils/loadHtml2Pdf";
+import { civilDate } from "../../lib/dates";
 
 const SOURCE_LABEL: Record<string, string> = {
   StandardWeight: "Pesa patrón",
@@ -27,7 +28,7 @@ const VERDICT_LABEL: Record<string, string> = {
 
 function fmt(d?: string | null) {
   if (!d) return "—";
-  return new Date(d).toLocaleDateString("es-AR");
+  return civilDate(d);
 }
 
 export function QualityEquipmentLogPrintPage() {

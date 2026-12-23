@@ -5,7 +5,7 @@ import type { CalibrationReport } from "../../api/types";
 import type { QualitySatisfactionSurvey } from "../../api/types/quality";
 import { excelDate, exportToExcel, type ExcelColumn } from "../../components/ExcelTools";
 
-import { todayAr } from "../../lib/dates";
+import { todayAr, civilDate } from "../../lib/dates";
 const STATUS_LABEL: Record<string, string> = {
   Draft: "Borrador",
   Received: "Recibida",
@@ -566,7 +566,7 @@ export function QualityPg09R03Page() {
                     <dt>Cliente</dt>
                     <dd style={{ margin: 0 }}>{selected.customerName}</dd>
                     <dt>Fecha</dt>
-                    <dd style={{ margin: 0 }}>{new Date(selected.surveyDate).toLocaleDateString("es-AR")}</dd>
+                    <dd style={{ margin: 0 }}>{civilDate(selected.surveyDate)}</dd>
                     <dt>Canal</dt>
                     <dd style={{ margin: 0 }}>{channelLabel(selected.channel)}</dd>
                     <dt>Certificado</dt>
