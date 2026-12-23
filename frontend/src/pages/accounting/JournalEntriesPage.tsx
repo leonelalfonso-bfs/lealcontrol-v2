@@ -30,10 +30,10 @@ export function JournalEntriesPage() {
     entries.forEach((e) => {
       if (e.lines && e.lines.length > 0) {
         e.lines.forEach((l: any) => {
-          rows.push(`${e.entryNumber};${new Date(e.date).toLocaleDateString("es-AR")};"${e.concept.replace(/"/g, '""')}";${e.sourceModule || "Manual"};${l.accountCode};"${l.accountName.replace(/"/g, '""')}";${l.debit || 0};${l.credit || 0};"${l.costCenterCode || ""}";"${l.memo || ""}"`);
+          rows.push(`${e.entryNumber};${businessDate(e.date)};"${e.concept.replace(/"/g, '""')}";${e.sourceModule || "Manual"};${l.accountCode};"${l.accountName.replace(/"/g, '""')}";${l.debit || 0};${l.credit || 0};"${l.costCenterCode || ""}";"${l.memo || ""}"`);
         });
       } else {
-        rows.push(`${e.entryNumber};${new Date(e.date).toLocaleDateString("es-AR")};"${e.concept.replace(/"/g, '""')}";${e.sourceModule || "Manual"};;;${e.totalDebit};${e.totalCredit};;`);
+        rows.push(`${e.entryNumber};${businessDate(e.date)};"${e.concept.replace(/"/g, '""')}";${e.sourceModule || "Manual"};;;${e.totalDebit};${e.totalCredit};;`);
       }
     });
     const csvContent = "\uFEFF" + [headers, ...rows].join("\n");
@@ -118,7 +118,7 @@ export function JournalEntriesPage() {
                             #{String(entry.entryNumber).padStart(6, "0")}
                           </span>
                         </td>
-                        <td>{new Date(entry.date).toLocaleDateString("es-AR")}</td>
+                        <td>{businessDate(entry.date)}</td>
                         <td>
                           <strong>{entry.concept}</strong>
                           {entry.sourceDocumentNumber && (
@@ -195,4 +195,4 @@ export function JournalEntriesPage() {
 }
 import React from "react";
 
-import { todayAr } from "../../lib/dates";
+import { todayAr, businessDate } from "../../lib/dates";

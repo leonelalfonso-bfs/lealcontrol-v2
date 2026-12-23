@@ -4,6 +4,7 @@ import { AccountingTabs } from "../../components/accounting/AccountingTabs";
 import { api } from "../../api/client";
 import type { UnpostedDocumentsSummary } from "../../api/types";
 import { BatchPostingModal } from "./BatchPostingModal";
+import { businessDate } from "../../lib/dates";
 
 export function AccountingDashboardPage() {
   const [pnl, setPnl] = useState<any>(null);
@@ -237,7 +238,7 @@ export function AccountingDashboardPage() {
                         <td>
                           <strong>#{e.entryNumber}</strong>
                         </td>
-                        <td>{new Date(e.date).toLocaleDateString("es-AR")}</td>
+                        <td>{businessDate(e.date)}</td>
                         <td>
                           <strong>{e.concept}</strong>
                           {e.sourceDocumentId && (

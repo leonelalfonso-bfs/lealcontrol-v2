@@ -114,7 +114,9 @@ export function PurchaseHelpPage() {
       <ManualPart id="arca" title="6. Importar comprobantes de ARCA">
         <Steps>
           <Step title="Descargá de ARCA “Mis Comprobantes Recibidos” en CSV." />
-          <Step title="Compras → Comprobantes ARCA → subí el archivo." />
+          <Step title="Compras → Comprobantes ARCA → subí el archivo.">
+            Subilo tal como se descarga, sin abrirlo con Excel. Si de alguno no se entiende la fecha de emisión, no se carga y el resultado avisa cuántos fueron.
+          </Step>
           <Step title="Por cada comprobante: “⚡ Registrar Factura” (con un clic), “👥 Registrar Proveedor” si falta, o ignorarlo.">
             Los filtros muestran pendientes de carga, registrados e ignorados, así no se te escapa ninguna factura de compra.
           </Step>

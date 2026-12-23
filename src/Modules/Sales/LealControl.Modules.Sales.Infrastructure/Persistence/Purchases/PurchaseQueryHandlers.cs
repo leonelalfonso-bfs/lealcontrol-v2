@@ -996,7 +996,7 @@ public sealed class PurchaseQueryHandlers :
         int updated = 0;
         int skipped = 0;
         int linked = 0;
-        int brokenCae = 0, repairedCae = 0;
+        int brokenCae = 0, repairedCae = 0, badDates = 0;
 
         for (int i = 1; i < lines.Length; i++)
         {
@@ -1046,14 +1046,13 @@ public sealed class PurchaseQueryHandlers :
             decimal rate = ParseDecimal(GetCol(cols, idxRate));
             if (rate <= 0) rate = 1;
 
-            DateTime issueDate = DateTime.UtcNow;
-            if (!string.IsNullOrWhiteSpace(dateStr))
+            // Sin una fecha que se entienda no se carga: con otra iría al mes equivocado del libro de IVA.
+            if (!DateTime.TryParseExact(dateStr.Trim(), new[] { "dd/MM/yyyy", "d/M/yyyy", "yyyy-MM-dd", "dd-MM-yyyy" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDt))
             {
-                if (DateTime.TryParseExact(dateStr, new[] { "dd/MM/yyyy", "d/M/yyyy", "yyyy-MM-dd", "dd-MM-yyyy" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDt))
-                {
-                    issueDate = DateTime.SpecifyKind(parsedDt, DateTimeKind.Utc);
-                }
+                badDates++;
+                continue;
             }
+            var issueDate = DateTime.SpecifyKind(parsedDt, DateTimeKind.Utc);
 
             var (typeDisplayName, typeCode, letter) = ResolveVoucherTypeInfo(typeRaw);
 
@@ -1136,12 +1135,13 @@ public sealed class PurchaseQueryHandlers :
 
         return Result<ImportArcaCsvResult>.Success(new ImportArcaCsvResult(
             batchId,
-            imported + updated + skipped + linked,
+            imported + updated + skipped + badDates + linked,
             imported + updated,
-            skipped,
+            skipped + badDates,
             linked,
             $"Importación ARCA procesada con éxito: {imported} comprobantes nuevos, {updated} actualizados con datos oficiales, {linked} conciliados con facturas existentes, {skipped} omitidos/duplicados."
             + (repairedCae > 0 ? $" Se repararon {repairedCae} CAE dañados." : "")
+            + (badDates > 0 ? $" Atención: {badDates} no se cargaron porque no se entiende su fecha de emisión: descargá el archivo de ARCA de nuevo y subilo sin abrirlo con Excel." : "")
             + (brokenCae > 0 ? $" Atención: {brokenCae} comprobantes traían el CAE en notación científica (el archivo se abrió y guardó con Excel) y quedaron sin CAE: descargá el archivo de ARCA de nuevo y subilo sin abrirlo." : "")));
     }
 

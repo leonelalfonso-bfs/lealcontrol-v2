@@ -9,6 +9,7 @@ import { matchesSearch, parseSearch } from "../lib/search";
 import { ordersOf, paidOf } from "../lib/purchasePayments";
 import { CancelledPurchaseInvoices } from "../components/purchases/CancelledPurchaseInvoices";
 import { InvoiceCategoriesModal } from "../components/purchases/InvoiceCategoriesModal";
+import { businessDate } from "../lib/dates";
 
 const money = (n: number, c = "ARS") =>
   new Intl.NumberFormat("es-AR", { style: "currency", currency: c }).format(n || 0);
@@ -326,14 +327,14 @@ export function PurchaseInvoicesPage() {
                         </Link>
                       </td>
                       <td>
-                        <div>{new Date(inv.issueDate).toLocaleDateString("es-AR")}</div>
+                        <div>{businessDate(inv.issueDate)}</div>
                         {inv.imputationPeriod && inv.imputationPeriod.slice(0, 7) !== inv.issueDate.slice(0, 7) && (
                           <small className="t-small t-violet" style={{ display: "block" }}>
                             Imputada a {inv.imputationPeriod.slice(5, 7)}/{inv.imputationPeriod.slice(0, 4)}
                           </small>
                         )}
                         <small className="muted t-small" style={{ color: inv.daysOverdue > 0 ? "#dc2626" : "inherit" }}>
-                          Vto: {new Date(inv.dueDate).toLocaleDateString("es-AR")}
+                          Vto: {businessDate(inv.dueDate)}
                         </small>
                       </td>
                       <td>

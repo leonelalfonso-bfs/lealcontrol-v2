@@ -38,6 +38,18 @@ public sealed class ArcaVatBreakdownAndCancelTests : IAsyncLifetime
             .ToDictionary(l => l.GetProperty("rate").GetDecimal(), l => (l.GetProperty("net").GetDecimal(), l.GetProperty("vat").GetDecimal()));
 
     [Fact]
+    public async Task A_row_with_an_unreadable_date_is_reported_instead_of_taking_today()
+    {
+        using var client = _factory.CreateAuthenticatedClient();
+        var rows = Row.Replace("\"270\"", "\"901\"").Replace("2026-11-30", "nov-30") + Row.Replace("\"270\"", "\"902\"");
+        var result = await Json(await client.PostAsJsonAsync("/api/v1/purchases/arca/import", new { csvContent = Header + rows }));
+        Assert.Contains("1 no se cargaron porque no se entiende su fecha", result.GetProperty("message").GetString());
+        var vouchers = (await Json(await client.GetAsync("/api/v1/purchases/arca/vouchers?status=All"))).EnumerateArray().ToList();
+        Assert.DoesNotContain(vouchers, v => v.GetProperty("voucherNumber").GetInt64() == 901);
+        Assert.StartsWith("2026-11-30", vouchers.Single(v => v.GetProperty("voucherNumber").GetInt64() == 902).GetProperty("issueDate").GetString());
+    }
+
+    [Fact]
     public async Task Voucher_with_two_rates_keeps_one_line_per_rate_and_cancelling_a_paid_invoice_asks_to_void_the_order()
     {
         using var client = _factory.CreateAuthenticatedClient();
