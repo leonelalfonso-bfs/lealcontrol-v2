@@ -10,6 +10,7 @@ import { loadHtml2Pdf } from "../utils/loadHtml2Pdf";
 import { savePdfAs } from "../utils/savePdfAs";
 import { documentLabel, isFceType, letterOf, arcaVoucherCode } from "../lib/documents";
 import { provinceLabel, type CompanySettings, type CustomerDetail, type Invoice } from "../api/types";
+import { HistoryButton } from "../components/history/HistoryButton";
 
 const TAX_CONDITION_LABELS: Record<string, string> = {
   ResponsableInscripto: "IVA Responsable Inscripto",
@@ -196,6 +197,7 @@ export function InvoicePrintPage() {
               Borrador sin CAE · autorizalo desde Facturas
             </Link>
           )}
+          {id && <HistoryButton id={id} title="Factura" />}
 
           <button
             type="button"

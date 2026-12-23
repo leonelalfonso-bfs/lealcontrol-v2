@@ -18,6 +18,7 @@ import { richTextIsEmpty } from "../utils/richText";
 import { QuickCustomerModal } from "../components/QuickCustomerModal";
 import { QuickProductModal } from "../components/QuickProductModal";
 import { CustomerPicker, ProductPicker } from "../components/pickers";
+import { askReason } from "../lib/askReason";
 
 interface FormQuoteLine extends QuoteLineWrite {
   nativeCurrency: string;
@@ -517,8 +518,9 @@ export const QuoteFormPage: React.FC = () => {
               type="button"
               className="btn ghost btn-outline danger"
               onClick={() => {
-                if (!confirm(`¿Eliminar el presupuesto ${quoteNumber || ""}? No se puede recuperar.`)) return;
-                void api.deleteQuote(id).then(() => navigate("/presupuestos")).catch((err: unknown) => {
+                const reason = askReason(`¿Eliminar el presupuesto ${quoteNumber || ""}?`);
+                if (!reason) return;
+                void api.deleteQuote(id, reason).then(() => navigate("/presupuestos")).catch((err: unknown) => {
                   setError(err instanceof Error ? err.message : "Error al eliminar el presupuesto");
                 });
               }}

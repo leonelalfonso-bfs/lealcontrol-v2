@@ -8,6 +8,7 @@ import { type CompanySettings, type PurchaseInvoice, type Supplier } from "../ap
 
 import { arcaVoucherCode } from "../lib/documents";
 import { paidOf } from "../lib/purchasePayments";
+import { HistoryButton } from "../components/history/HistoryButton";
 export function PurchaseInvoicePrintPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -195,6 +196,7 @@ export function PurchaseInvoicePrintPage() {
           >
             🖨️ Imprimir (Ctrl+P)
           </button>
+          {id && <HistoryButton id={id} title="Factura de compra" />}
 
           <button
             type="button"

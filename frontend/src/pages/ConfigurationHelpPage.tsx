@@ -10,6 +10,7 @@ const SECTIONS = [
   { id: "comunicaciones", title: "Comunicaciones (correo)" },
   { id: "usuarios", title: "Usuarios y permisos" },
   { id: "avisos", title: "Mis avisos" },
+  { id: "historial", title: "Historial de cambios" },
   { id: "respaldo", title: "Respaldo" },
   { id: "navegacion", title: "Encontrar pantallas y ordenar favoritos" },
   { id: "problemas", title: "Cuando el sistema no te deja" }
@@ -180,7 +181,23 @@ export function ConfigurationHelpPage() {
         </p>
       </ManualPart>
 
-      <ManualPart id="respaldo" title="9. Respaldo">
+      <ManualPart id="historial" title="9. Historial de cambios">
+        <p style={{ marginTop: 0 }}>
+          <Link to="/configuracion/historial">Configuración → Historial de cambios</Link> muestra quién cargó, cambió o borró cada cosa, cuándo y qué decía antes.
+          Lo ve quien administra la empresa. Nadie lo puede modificar ni borrar desde el sistema.
+        </p>
+        <Steps>
+          <Step title="Buscá por número, nombre, usuario o motivo, y filtrá por tipo, acción y fecha.">Para controlar, empezá por “Acción: Borró”.</Step>
+          <Step title="Desde un documento: “🕘 Historial”.">
+            Está en pedidos, presupuestos, remitos, facturas de venta y de compra, órdenes de pago, vehículos, legajos y clientes. Lo ve quien puede ver ese módulo, sin
+            los importes o sueldos que no tenga permitidos.
+          </Step>
+          <Step title="Al borrar, el sistema pide el motivo.">Sin motivo no se borra. Queda guardado con tu nombre y con todo lo que decía lo borrado.</Step>
+        </Steps>
+        <Tip>Las contraseñas y claves nunca se guardan en el historial. Empezó en diciembre de 2026: lo anterior no figura.</Tip>
+      </ManualPart>
+
+      <ManualPart id="respaldo" title="10. Respaldo">
         <p style={{ margin: 0 }}>
           “Descargar copia (.sql.gz)” baja una copia completa de los datos de la empresa. Además, el sistema guarda una copia cifrada todas las noches fuera del servidor.
         </p>
@@ -200,7 +217,7 @@ export function ConfigurationHelpPage() {
         </Steps>
       </ManualPart>
 
-      <ManualPart id="problemas" title="10. Cuando el sistema no te deja">
+      <ManualPart id="problemas" title="12. Cuando el sistema no te deja">
         <Troubleshooting rows={[
           [<>“Indicá un punto de venta ARCA válido (1 a 99998)”</>, <>Cargá el número del punto de venta de web service creado en ARCA.</>],
           [<>“Falta la clave privada (.key)…”</>, <>Generá el archivo de consulta en este sistema (Paso 1), o cargá el .key si lo generaste por tu cuenta.</>],

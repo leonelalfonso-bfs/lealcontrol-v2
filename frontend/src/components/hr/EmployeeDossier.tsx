@@ -4,6 +4,7 @@ import { api } from "../../api/client";
 import type { Dossier, DossierDocument, DossierState, HrDocumentType } from "../../api/types";
 import { todayAr } from "../../lib/dates";
 import { Modal } from "../ui/Modal";
+import { askReason } from "../../lib/askReason";
 
 /** Legajo de una persona (plan 71, L1): qué se le pide, en qué estado está cada documento (calculado por fecha) y el historial. */
 
@@ -227,8 +228,9 @@ export function EmployeeDossier({ employeeId, canEdit }: { employeeId: string; c
                         {canEdit && (
                           <button type="button" className="btn ghost compact" disabled={busy}
                             onClick={() => {
-                              if (!window.confirm(`¿Borrar "${d.typeName}"${d.hasFile ? " con su archivo" : ""}? No se puede deshacer.`)) return;
-                              void run(() => api.deleteEmployeeDocument(d.id));
+                              const reason = askReason(`¿Borrar "${d.typeName}" del legajo?`);
+                              if (!reason) return;
+                              void run(() => api.deleteEmployeeDocument(d.id, reason));
                             }}>🗑️</button>
                         )}
                       </div>
@@ -327,7 +329,7 @@ export function UploadDialog({ employeeId, target, types, documents, onClose, on
           await api.uploadAttachedFile(`/api/v1/hr/documents/${id}/file`, file);
         } catch (e) {
           // Sin archivo, el documento nuevo no sirve: no se deja a medias.
-          if (!existing) await api.deleteEmployeeDocument(id).catch(() => undefined);
+          if (!existing) await api.deleteEmployeeDocument(id, "No se pudo subir el archivo").catch(() => undefined);
           throw e;
         }
       }

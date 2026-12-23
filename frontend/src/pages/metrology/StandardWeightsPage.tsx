@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../../api/client";
 import type { StandardWeight } from "../../api/types";
 import { extractTextFromPdf, parseCertificateText, ParsedCertificateResult, ParsedWeightItem } from "../../utils/certificateParser";
+import { askReason } from "../../lib/askReason";
 
 export function StandardWeightsPage() {
   const navigate = useNavigate();
@@ -102,28 +103,13 @@ export function StandardWeightsPage() {
 
   // Delete Single Weight
   const handleDeleteWeight = async (id: string, code: string) => {
-    if (!confirm(`¿Eliminar el patrón [${code}]? Esta acción no se puede deshacer.`)) return;
+    const reason = askReason(`¿Eliminar el patrón [${code}]?`);
+    if (!reason) return;
     try {
-      await api.deleteStandardWeight(id);
+      await api.deleteStandardWeight(id, reason);
       loadWeights();
     } catch (err: any) {
       alert("Error al eliminar patrón: " + (err?.message || ""));
-    }
-  };
-
-  // Clear All Inventory
-  const handleClearAll = async () => {
-    if (!confirm("⚠️ ¿ESTÁS ABSOLUTAMENTE SEGURO? Esta acción eliminará TODAS las pesas y certificados cargados en el inventario.")) return;
-    if (!confirm("Confirmación final: ¿Realmente querés vaciar todo el inventario de pesas patrón?")) return;
-
-    try {
-      setLoading(true);
-      const res = await api.clearAllStandardWeights();
-      alert(`✅ ${res.message}`);
-      loadWeights();
-    } catch (err: any) {
-      alert("Error al vaciar inventario: " + (err?.message || ""));
-      setLoading(false);
     }
   };
 
@@ -745,14 +731,6 @@ export function StandardWeightsPage() {
               >
                 ➕ Cargar Nuevo Patrón
               </Link>
-              <button
-                type="button"
-                onClick={handleClearAll}
-                className="btn ghost btn-outline danger"
-                title="Vaciar todo el inventario de pesas"
-              >
-                🗑️ Vaciar Inventario
-              </button>
             </div>
           </div>
 

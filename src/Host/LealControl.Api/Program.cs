@@ -397,6 +397,7 @@ try
     app.UseRateLimiter();
     app.UseMiddleware<CommunicationsInboxGateMiddleware>();
     app.UseMiddleware<LealControl.Api.Security.PermissionMiddleware>();
+    app.UseMiddleware<LealControl.Api.History.DeletionReasonMiddleware>();
     app.UseMiddleware<LealControl.Modules.Quality.Infrastructure.PresentationModeMiddleware>();
     app.UseAuthorization();
     app.Use(async (context, next) =>
@@ -446,6 +447,7 @@ try
     LealControl.Api.Ai.CrmReview.MapCrmReview(app);
     LealControl.Api.Automation.CustomerMerge.MapCustomerMerge(app);
     LealControl.Api.People.PeopleEndpoints.MapPeople(app);
+    LealControl.Api.History.ChangeHistory.Map(app);
     LealControl.Api.People.PeopleOffboardingEndpoints.Map(app);
     LealControl.Api.Automation.DirectoryArcaRefresh.MapDirectoryArcaRefresh(app);
     LealControl.Api.Automation.CrmSalesSyncEndpoints.MapCrmSalesSyncEndpoints(app);

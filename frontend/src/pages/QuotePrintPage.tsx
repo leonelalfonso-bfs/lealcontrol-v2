@@ -16,6 +16,8 @@ import {
   type Product,
   type Quote
 } from "../api/types";
+import { askReason } from "../lib/askReason";
+import { HistoryButton } from "../components/history/HistoryButton";
 
 export const QuotePrintPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -127,9 +129,10 @@ export const QuotePrintPage: React.FC = () => {
 
   const handleDeleteQuote = async () => {
     if (!id || !quote) return;
-    if (!confirm(`¿Eliminar el presupuesto ${quote.quoteNumber}? No se puede recuperar.`)) return;
+    const reason = askReason(`¿Eliminar el presupuesto ${quote.quoteNumber}?`);
+    if (!reason) return;
     try {
-      await api.deleteQuote(id);
+      await api.deleteQuote(id, reason);
       navigate("/presupuestos");
     } catch (err: unknown) {
       alert(err instanceof Error ? err.message : "Error al eliminar el presupuesto");
@@ -220,6 +223,7 @@ export const QuotePrintPage: React.FC = () => {
           >
             🖨️ Imprimir
           </button>
+          {id && <HistoryButton id={id} title={`Presupuesto ${quote?.quoteNumber ?? ""}`} />}
 
           {!revisionParam && (
             <button type="button" className="btn btn-outline" onClick={() => setShowEmail(true)} style={{ padding: "8px 14px" }}>

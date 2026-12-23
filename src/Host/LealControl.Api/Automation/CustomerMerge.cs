@@ -111,6 +111,8 @@ public static class CustomerMerge
     {
         await using var db = new NpgsqlConnection(cs);
         await db.OpenAsync(ct);
+        await using (var who = LealControl.BuildingBlocks.Persistence.ChangeLog.IdentifyCommand(db, userId?.ToString(), null, "Unión de clientes repetidos", null))
+            await who.ExecuteNonQueryAsync(ct);
         await using var tx = await db.BeginTransactionAsync(ct);
         var keep = await PartyAsync(db, tx, keepId, ct);
         var remove = await PartyAsync(db, tx, removeId, ct);

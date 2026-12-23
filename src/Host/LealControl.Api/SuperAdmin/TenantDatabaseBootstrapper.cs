@@ -173,6 +173,9 @@ public static class TenantDatabaseBootstrapper
             await people.EnsurePeopleTablesAsync(cancellationToken);
         }
 
+        // Con todas las tablas creadas: el historial de cambios se engancha a cada una.
+        await LealControl.BuildingBlocks.Persistence.ChangeLog.EnsureAsync(connectionString, cancellationToken);
+
         Log.Information("Esquema verificado para base de datos {DbName}", dbName);
     }
 

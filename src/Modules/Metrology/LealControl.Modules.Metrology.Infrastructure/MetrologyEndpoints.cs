@@ -697,27 +697,6 @@ public static class MetrologyEndpoints
             }
         });
 
-        group.MapPost("/weights/clear-all", async (
-            ITenantContext tenantContext,
-            MetrologyDbContext db,
-            CancellationToken ct) =>
-        {
-            try
-            {
-                await db.EnsureMetrologyTablesAsync(ct);
-                var tenantId = tenantContext.TenantId;
-                var weights = await db.StandardWeights.Where(w => w.TenantId == tenantId).ToListAsync(ct);
-                var count = weights.Count;
-                db.StandardWeights.RemoveRange(weights);
-                await db.SaveChangesAsync(ct);
-                return Results.Ok(new { success = true, deleted = count, message = $"Se vació el inventario ({count} patrones eliminados)." });
-            }
-            catch (Exception ex)
-            {
-                return Results.Problem(detail: ex.Message, statusCode: 500);
-            }
-        });
-
         group.MapGet("/weights/history", async (
             [FromQuery] string code,
             ITenantContext tenantContext,

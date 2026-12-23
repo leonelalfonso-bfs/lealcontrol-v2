@@ -12,6 +12,8 @@ import {
   DOC_TYPES, METER_TYPES, VEHICLE_STATUSES, VEHICLE_TYPES, civilDate, daysText, defaultMeterFor, docTypeLabel,
   meterText, requiredDocuments, stateBadge, stateLabel, usesHours, usesKm, vehicleStatusLabel
 } from "../lib/fleet";
+import { askReason } from "../lib/askReason";
+import { HistoryButton } from "../components/history/HistoryButton";
 
 const EMPTY: VehicleWrite = {
   type: "Pickup", plate: "", internalCode: "", brand: "", model: "", year: new Date().getFullYear(),
@@ -128,9 +130,10 @@ export function FleetVehicleFormPage() {
 
   const deleteDocument = (doc: VehicleDocument) => {
     if (!vehicle) return;
-    if (!window.confirm(`¿Borrar ${docTypeLabel(doc.documentType)} con vencimiento ${civilDate(doc.expirationDate)}? Usalo solo para cargas equivocadas: si había uno anterior, vuelve a regir.`)) return;
+    const reason = askReason(`¿Borrar ${docTypeLabel(doc.documentType)} con vencimiento ${civilDate(doc.expirationDate)}? Usalo solo para cargas equivocadas: si había uno anterior, vuelve a regir.`);
+    if (!reason) return;
     void run(async () => {
-      await api.deleteVehicleDocument(doc.id);
+      await api.deleteVehicleDocument(doc.id, reason);
       await load(vehicle.id);
     }, "Vencimiento borrado.");
   };
@@ -157,7 +160,10 @@ export function FleetVehicleFormPage() {
             </p>
           )}
         </div>
-        <Link to="/flota" className="btn btn-outline">← Unidades</Link>
+        <div className="row" style={{ gap: 10 }}>
+          {vehicle && <HistoryButton id={vehicle.id} title={vehicle.label} />}
+          <Link to="/flota" className="btn btn-outline">← Unidades</Link>
+        </div>
       </div>
 
       {error && <div className="alert">{error}</div>}

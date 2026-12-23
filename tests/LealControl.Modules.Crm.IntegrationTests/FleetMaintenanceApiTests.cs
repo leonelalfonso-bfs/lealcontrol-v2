@@ -91,7 +91,7 @@ public sealed class FleetMaintenanceApiTests : IAsyncLifetime
         Assert.Equal("2027-10-02", renewed.GetProperty("nextDate").GetString());
 
         // Borrar el trabajo (carga equivocada): el plan vuelve a contar desde el punto de partida.
-        using (var deleted = await client.DeleteAsync(jobUrl)) Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        using (var deleted = await client.DeleteWithReasonAsync(jobUrl)) Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
         Assert.Equal("Expired", (await PlanAsync(client, pickup)).GetProperty("state").GetString());
 
         // Un trabajo hecho no puede tener fecha futura; uno programado sí.

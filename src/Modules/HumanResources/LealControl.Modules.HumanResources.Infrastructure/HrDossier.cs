@@ -475,12 +475,6 @@ public static class HrDossier
         return code.Length > 60 ? code[..60] : code.Length == 0 ? "Documento" : code;
     }
 
-    /// <summary>Un certificado puede ser de varias personas (capacitación grupal): el archivo se borra con el último documento que lo usa.</summary>
-    public static async Task DeleteFileIfUnusedAsync(HumanResourcesDbContext db, IFileStorage storage, string? key, CancellationToken ct)
-    {
-        if (key is not null && !await db.EmployeeDocuments.AnyAsync(d => d.FileStorageKey == key, ct)) await storage.DeleteAsync(key, ct);
-    }
-
     /// <summary>Motivo por el que un archivo no se acepta, o null.</summary>
     public static string? InvalidFile(IFormFile? file) =>
         file is null || file.Length == 0 ? "Elegí un archivo."
@@ -611,13 +605,11 @@ public static class HrDossier
             var type = file!.ContentType.ToLowerInvariant();
             await using var stream = file.OpenReadStream();
             var stored = await storage.SaveAsync("hr", tenantId, file.FileName, type, stream, ct);
-            var previous = doc.FileStorageKey;
             doc.FileStorageKey = stored.StorageKey;
             doc.FileContentType = type;
             doc.FileName = System.IO.Path.GetFileName(file.FileName);
             doc.FileUrl = null;
             await db.SaveChangesAsync(ct);
-            await DeleteFileIfUnusedAsync(db, storage, previous, ct);
             return Results.Ok(new { fileName = doc.FileName });
         }).DisableAntiforgery();
 
@@ -649,14 +641,13 @@ public static class HrDossier
             return Results.NotFound(new { message = "No tiene archivo cargado." });
         });
 
-        group.MapDelete("/documents/{id:guid}/file", async (Guid id, HumanResourcesDbContext db, ITenantContext tenant, IFileStorage storage, CancellationToken ct) =>
+        group.MapDelete("/documents/{id:guid}/file", async (Guid id, HumanResourcesDbContext db, ITenantContext tenant, CancellationToken ct) =>
         {
             var doc = await db.EmployeeDocuments.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenant.TenantId.Value, ct);
             if (doc is null) return Results.NotFound();
-            var key = doc.FileStorageKey;
+            // El archivo no se borra: el historial guarda dónde está.
             (doc.FileStorageKey, doc.FileContentType, doc.FileUrl, doc.FileName) = (null, null, null, "");
             await db.SaveChangesAsync(ct);
-            await DeleteFileIfUnusedAsync(db, storage, key, ct);
             return Results.NoContent();
         });
     }

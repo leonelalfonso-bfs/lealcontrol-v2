@@ -80,7 +80,7 @@ public static class PermissionRules
     /// <summary>Acciones que comprometen: autorizar, anular, confirmar, cerrar, asentar.</summary>
     private static readonly HashSet<string> ApproveSegments = new(StringComparer.OrdinalIgnoreCase)
     {
-        "authorize-arca", "recover-arca", "apply-arca-rate", "authorize", "approve", "void", "cancel", "reject", "deposit", "reconcile", "link-movement", "unlink-movement",
+        "authorize-arca", "recover-arca", "apply-arca-rate", "authorize", "approve", "void", "cancel", "reject", "deposit", "undo-deposit", "reconcile", "link-movement", "unlink-movement",
         "lock", "unlock", "revert", "confirm", "quick-post", "execute", "fiscal-years", "fx-revaluation", "inventory-valuation", "depreciation", "inflation-adjustment", "close", "reopen"
     };
 
@@ -113,6 +113,8 @@ public static class PermissionRules
 
         var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
         if (segments.Any(s => AdminSegments.Contains(s))) return new Requirement(module, PermissionLevel.Admin);
+        // Descartar una factura la anula; descartar una conversación del correo es trabajo de todos los días.
+        if (module == "sales" && segments.Contains("discard", StringComparer.OrdinalIgnoreCase)) return new Requirement(module, PermissionLevel.Approve);
         if (segments.Any(s => ApproveSegments.Contains(s) || s.StartsWith("auto-post", StringComparison.OrdinalIgnoreCase)
                 || s.StartsWith("batch-post", StringComparison.OrdinalIgnoreCase)))
             return new Requirement(module, PermissionLevel.Approve);

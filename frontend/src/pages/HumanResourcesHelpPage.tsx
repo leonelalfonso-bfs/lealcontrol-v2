@@ -143,6 +143,7 @@ export function HumanResourcesHelpPage() {
             Si ese elemento ya se entregó alguna vez, elegilo de la lista: completa la marca, el certificado y cuánto dura.
           </Step>
           <Step title="Subí la constancia firmada por el trabajador (Resolución SRT 299/2011). La entrega sin constancia queda marcada." />
+          <Step title="Una entrega o un documento mal cargado se borra con el motivo.">Lo borrado queda en “🕘 Historial” del legajo.</Step>
           <Step title="Con la fecha de reposición cargada, avisa en “Mis avisos” 30 días antes.">
             Al registrar una entrega nueva del mismo elemento, la anterior pasa a “Reemplazado” y deja de avisar.
           </Step>

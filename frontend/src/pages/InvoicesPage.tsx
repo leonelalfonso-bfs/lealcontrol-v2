@@ -27,6 +27,7 @@ export function InvoicesPage() {
   const { can } = usePermissions();
   const canAuthorize = can("sales", "Approve");
   const canEditSales = can("sales", "Edit");
+  const canApproveSales = can("sales", "Approve");
   const canCollect = can("finance", "Edit");
   const [items, setItems] = useState<Invoice[]>([]);
   const [receipts, setReceipts] = useState<any[]>([]);
@@ -469,7 +470,7 @@ export function InvoicesPage() {
                             Corregir y reintentar
                           </Link>
                         )}
-                        {inv.status === "Draft" && canEditSales && (!fiscalAttempts[inv.id] || fiscalAttempts[inv.id].status === "Rejected") && (
+                        {inv.status === "Draft" && canApproveSales && (!fiscalAttempts[inv.id] || fiscalAttempts[inv.id].status === "Rejected") && (
                           <button type="button" className="btn ghost compact" onClick={() => void discard(inv)}
                             title="Anula este borrador con su motivo y devuelve el stock o el remito">
                             Descartar

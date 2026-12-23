@@ -7,6 +7,7 @@ import {
   MAINTENANCE_STATUSES, MAINTENANCE_TYPES, civilDate, intervalText, maintenanceStatusBadge, maintenanceStatusLabel,
   maintenanceTypeLabel, money, num, serviceStateLabel, stateBadge, usesHours, usesKm
 } from "../../lib/fleet";
+import { askReason } from "../../lib/askReason";
 
 const SUGGESTIONS = ["Aceite y filtros", "Filtro de aire", "Filtro de combustible", "Correa de distribución", "Frenos", "Cubiertas / rotación", "Engrase", "Revisión general"];
 
@@ -303,8 +304,9 @@ export function VehicleMaintenanceSection({ vehicle, onVehicleChanged }: { vehic
                       )}{" "}
                       <button type="button" className="btn btn-outline compact" onClick={() => editJob(j)}>Editar</button>{" "}
                       <button type="button" className="btn btn-outline compact" onClick={() => {
-                        if (!window.confirm(`¿Borrar "${j.title}" del ${civilDate(j.date)}? Usalo solo para cargas equivocadas.`)) return;
-                        void run(() => api.deleteMaintenance(j.id), "Trabajo borrado.");
+                        const reason = askReason(`¿Borrar "${j.title}" del ${civilDate(j.date)}? Usalo solo para cargas equivocadas.`);
+                        if (!reason) return;
+                        void run(() => api.deleteMaintenance(j.id, reason), "Trabajo borrado.");
                       }}>Borrar</button>
                     </td>
                   </tr>

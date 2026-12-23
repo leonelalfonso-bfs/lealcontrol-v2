@@ -1367,15 +1367,14 @@ public static class HumanResourcesModule
             return Results.Ok(new { doc.Id });
         });
 
-        group.MapDelete("/documents/{id:guid}", async (Guid id, HumanResourcesDbContext db, ITenantContext tenant, LealControl.BuildingBlocks.Storage.IFileStorage storage, CancellationToken ct) =>
+        group.MapDelete("/documents/{id:guid}", async (Guid id, HumanResourcesDbContext db, ITenantContext tenant, CancellationToken ct) =>
         {
             var tenantId = tenant.TenantId.Value;
             var doc = await db.EmployeeDocuments.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, ct);
             if (doc is null) return Results.NotFound();
-            var key = doc.FileStorageKey;
+            // El archivo no se borra: el historial guarda dónde está.
             db.EmployeeDocuments.Remove(doc);
             await db.SaveChangesAsync(ct);
-            await HrDossier.DeleteFileIfUnusedAsync(db, storage, key, ct);
             return Results.NoContent();
         });
 

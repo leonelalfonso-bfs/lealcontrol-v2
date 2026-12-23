@@ -7,6 +7,7 @@ import { EmailComposer } from "../components/EmailComposer";
 import { EmailDeliveries } from "../components/EmailDeliveries";
 import { useDocumentTemplate } from "../context/DocumentTemplateContext";
 import { type CompanySettings, type CustomerDetail, type Remito, type ServiceOrderItem } from "../api/types";
+import { HistoryButton } from "../components/history/HistoryButton";
 
 export function RemitoPrintPage() {
   const { id } = useParams<{ id: string }>();
@@ -111,6 +112,7 @@ export function RemitoPrintPage() {
         </button>
 
         <div style={{ display: "flex", gap: "10px" }}>
+          {id && <HistoryButton id={id} title="Remito" />}
           <button
             type="button"
             onClick={() => setShowEmail(!showEmail)}
