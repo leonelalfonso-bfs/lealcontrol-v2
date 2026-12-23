@@ -4,6 +4,7 @@
 
 - **Cron diario a las 3:00** (root): `/usr/local/bin/leal-backup.sh all`, con `LEAL_BACKUP_CONFIG=/etc/lealcontrol/backup.env`. Log en `/var/backups/lealcontrol/backup.log`.
 - **Qué respalda:** `pg_dump` de cada base de producción (`/opt/lealcontrol-v2`) y de staging (`/opt/lealcontrol-staging`). Cada archivo se verifica: gzip válido, más de 10 KB y con sentencias `COPY`.
+- **Adjuntos y claves (desde el 23/12/2026):** `adjuntos_<fecha>.tar.gz` (carpeta `storage`) y `claves_<fecha>.tar.gz` (claves de cifrado) de cada instalación. Hasta esa fecha solo se copiaban las bases. Si falta alguno, el respaldo termina con error y Healthchecks avisa.
 - **Dónde queda:**
   - local, en `/var/backups/lealcontrol/<fecha>/{prod-erp,staging-v2}`, 14 días;
   - Google Drive **cifrado** con rclone, remoto `gdrive-crypt:lealcontrol/daily/<fecha>` (sobre `gdrive:LealControl-Backups/encrypted`), 30 días.

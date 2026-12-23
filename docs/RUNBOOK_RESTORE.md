@@ -47,6 +47,30 @@ bash scripts/smoke-health.sh 5210 9
 
 Mismo flujo sustituyendo `docker-compose.prod.yml` y puerto `5209`.
 
+## Adjuntos y claves de cifrado
+
+La base no alcanza: los archivos (legajos, comprobantes, documentos) están en `storage/` y las claves que descifran las
+contraseñas guardadas (correo, ARCA, IA), en un volumen de Docker. Van en la misma carpeta del respaldo que los dumps.
+Usá los del **mismo día** que la base.
+
+```bash
+cd /opt/lealcontrol-v2
+B=/var/backups/lealcontrol/20270115_030000/prod-erp
+
+# Adjuntos: la carpeta actual se conserva al lado
+docker compose -f docker-compose.prod.yml stop api
+mv storage "storage_antes_$(date +%F)"
+tar -xzf "$B"/adjuntos_*.tar.gz
+
+# Claves (solo si se perdió el volumen, por ejemplo en un servidor nuevo)
+docker compose -f docker-compose.prod.yml up -d api
+docker compose -f docker-compose.prod.yml exec -T api tar -C /root/.aspnet -xzf - < "$B"/claves_*.tar.gz
+docker compose -f docker-compose.prod.yml restart api
+```
+
+En un servidor nuevo hace falta además el archivo `.env`, que no está en el respaldo: tiene que estar guardado en el
+gestor de contraseñas del dueño.
+
 ## Verificación sin tocar producción
 
 Usa el dump más reciente generado por `scripts/backup-lealcontrol.sh` en
