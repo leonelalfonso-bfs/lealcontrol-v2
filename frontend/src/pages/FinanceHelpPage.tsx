@@ -127,6 +127,10 @@ export function FinanceHelpPage() {
             El banco los muestra con fecha y saldo provisorios; entran cuando los impute, en el próximo extracto. Si alguno se había importado
             antes como pendiente, al volver imputado se actualiza su fecha en lugar de duplicarse.
           </Step>
+          <Step title="Si un movimiento quedó dos veces: “Es un duplicado” (nivel Aprobar).">
+            El botón aparece cuando hay otro renglón del extracto con el mismo importe en esos días. Antes fijate en el banco que la operación figure una sola vez:
+            dos movimientos iguales también pueden ser reales. Pide el motivo y queda en el historial de cambios.
+          </Step>
           <Step title="“♻ Reiniciar extracto” borra lo importado de la cuenta para volver a cargarlo desde cero.">
             Antes de confirmar muestra cuántos movimientos se borran, deja corregir el saldo inicial de la cuenta (el saldo del banco antes
             del primer renglón que vas a cargar) y pide escribir el nombre de la cuenta. Los que tienen un cobro, pago,

@@ -11,6 +11,7 @@ import { LinkPendingModal } from "../components/finance/LinkPendingModal";
 import { useAuth } from "../context/AuthContext";
 import { exportToExcel, type ExcelColumn } from "../components/ExcelTools";
 
+import { askReason } from "../lib/askReason";
 import { todayAr, addDaysAr, monthRangeAr, businessDate } from "../lib/dates";
 type Account = {
   id: string;
@@ -383,6 +384,27 @@ export function FinanceAccountsPage() {
       setSuccessMsg(`Cheque N° ${cheque.checkNumber} desvinculado: el movimiento quedó libre para vincularlo de nuevo.`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo desvincular.");
+    }
+  };
+
+  // Otro renglón del extracto con el mismo importe en esos días: puede ser la misma operación importada dos veces.
+  const twinOf = (x: (typeof movements)[number]) =>
+    x.origin === "Imported" && !x.linkedEntityId && !x.transferId
+      ? movements.find((m) => m.id !== x.id && m.origin === "Imported" && m.kind === x.kind && m.amount === x.amount
+          && Math.abs(new Date(m.operationDateUtc).getTime() - new Date(x.operationDateUtc).getTime()) <= 5 * 86_400_000)
+      : undefined;
+
+  const removeDuplicate = async (x: (typeof movements)[number]) => {
+    const twin = twinOf(x);
+    if (!selectedAccount || !twin) return;
+    const reason = askReason(`¿Sacar "${x.description}" del ${businessDate(x.operationDateUtc)} por ${money(x.amount, x.currency)}?\n\nQueda "${twin.description}" del ${businessDate(twin.operationDateUtc)}. Confirmá en el banco que la operación figura una sola vez.`);
+    if (!reason) return;
+    try {
+      await api.removeBankDuplicate(x.id, reason);
+      await openAccount(selectedAccount);
+      setSuccessMsg("Listo: se sacó el renglón duplicado. Queda en Configuración → Historial de cambios.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo sacar.");
     }
   };
 
@@ -1297,6 +1319,12 @@ export function FinanceAccountsPage() {
                             <button type="button" className="btn ghost compact" style={{ marginLeft: 4 }} onClick={() => void unlinkCheque(linkedCheque)}
                               title={`Vinculado al cheque N° ${linkedCheque.checkNumber}: deshacer el vínculo`}>
                               Desvincular
+                            </button>
+                          )}
+                          {canApprove && isPending && twinOf(x) && (
+                            <button type="button" className="btn ghost compact" style={{ marginLeft: 4 }} onClick={() => void removeDuplicate(x)}
+                              title="Hay otro renglón del extracto con el mismo importe en esos días. Si el banco lo muestra una sola vez, sacá el que sobra">
+                              Es un duplicado
                             </button>
                           )}
                           {mayBeCheque(x) ? (

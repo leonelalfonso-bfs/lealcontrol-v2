@@ -137,7 +137,7 @@ public sealed class DeletionReasonMiddleware(RequestDelegate next)
 
     private static readonly Regex Paths = new(
         $"^/api/v1/(sales/quotes{Id}|communications/(messages|conversations){Id}|fleet/(fuel-logs|maintenances|documents){Id}|hr/epp{Id}|hr/documents{Id}(/file)?"
-        + $"|metrology/(weights|equipment|instruments){Id})/?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        + $"|finance/movements{Id}/bank-duplicate|metrology/(weights|equipment|instruments){Id})/?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     public static bool Applies(string method, string? path) => HttpMethods.IsDelete(method) && path is not null && Paths.IsMatch(path);
 
