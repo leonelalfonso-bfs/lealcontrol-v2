@@ -974,6 +974,8 @@ export const api = {
   createRemito: (body: import("./types").RemitoWrite) =>
     request<import("./types").Remito>("/api/v1/sales/remitos", { method: "POST", body: JSON.stringify(body) }),
 
+  cancelRemito: (id: string, reason: string) =>
+    request<import("./types").Remito>(`/api/v1/sales/remitos/${id}/cancel`, { method: "POST", body: JSON.stringify({ reason }) }),
   listRemitoReturns: (id: string) =>
     request<import("./types").RemitoReturn[]>("/api/v1/sales/remitos/" + id + "/returns"),
   confirmRemitoReturn: (id: string, body: import("./types").RemitoReturnWrite) =>
@@ -987,11 +989,15 @@ export const api = {
     if (status) params.append("status", status);
     if (type) params.append("type", type);
     const q = params.toString();
-    return request<import("./types").Invoice[]>(`/api/v1/sales/invoices${q ? `?${q}` : ""}`);
+    const list = request<import("./types").Invoice[]>(`/api/v1/sales/invoices${q ? `?${q}` : ""}`);
+    // Las anuladas solo se ven en Facturas (que pide "All"): no cuentan en tableros ni cobranzas.
+    return status ? list : list.then((all) => all.filter((i) => i.status !== "Cancelled"));
   },
   getInvoice: (id: string) => request<import("./types").Invoice>(`/api/v1/sales/invoices/${id}`),
   createInvoice: (body: import("./types").InvoiceWrite) =>
     request<import("./types").Invoice>("/api/v1/sales/invoices", { method: "POST", body: JSON.stringify(body) }),
+  discardInvoice: (id: string, reason: string) =>
+    request<import("./types").Invoice>(`/api/v1/sales/invoices/${id}/discard`, { method: "POST", body: JSON.stringify({ reason }) }),
   getInvoiceFiscalStatus: () =>
     request<{ enabled: boolean; attempts: Array<{ invoiceId: string; status: string; voucherNumber: number; rejectionDetail?: string | null }> }>("/api/v1/sales/invoices/fiscal-status"),
   recoverInvoiceArca: (id: string) =>

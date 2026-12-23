@@ -2,8 +2,9 @@ namespace LealControl.Modules.Sales.Contracts.Balances;
 
 /// <summary>Lo que queda por cobrar o pagar de una factura, en la moneda de la factura.</summary>
 /// <param name="PartyId">Cliente (ventas) o proveedor (compras).</param>
+/// <param name="AwaitsAuthorization">Borrador de venta que espera el CAE: todavía no se cobra.</param>
 public sealed record InvoiceBalance(Guid Id, Guid PartyId, string InvoiceType, string Number, string Status, string Currency,
-    decimal ExchangeRate, decimal Total, decimal Pending)
+    decimal ExchangeRate, decimal Total, decimal Pending, bool AwaitsAuthorization = false)
 {
     public bool IsVoid => Status is "Cancelled" or "Rejected";
     public bool IsCreditNote => InvoiceType.StartsWith("NC", StringComparison.Ordinal);

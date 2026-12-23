@@ -36,6 +36,8 @@ public static class DependencyInjection
         services.AddScoped<LealControl.Modules.Accounting.Contracts.Inventory.IInventoryValuationSource, Accounting.SalesInventoryValuationSource>();
         services.AddScoped<IQuoteRepository, QuoteRepository>();
         services.AddScoped<IOrderRepository, OrderRepository>();
+        services.AddScoped<OrderProgress>();
+        services.AddScoped<LealControl.Modules.Sales.Application.Orders.IOrderProgress>(sp => sp.GetRequiredService<OrderProgress>());
         services.AddScoped<IProductRepository, ProductRepository>();
         services.AddScoped<IProductCategoryRepository, ProductCategoryRepository>();
         services.AddHttpClient<IExchangeRateService, ExchangeRateService>();

@@ -46,6 +46,18 @@ export function RemitosPage() {
   const totalPendingInvoice = items.filter(canInvoice).length;
   const totalInvoiced = items.filter((i) => !!i.invoiceId).length;
 
+  const cancel = async (r: Remito) => {
+    const reason = window.prompt(`¿Anular el remito ${r.remitoNumber}? El stock vuelve. Escribí el motivo (queda registrado con tu nombre):`, "")?.trim();
+    if (!reason) return;
+    try {
+      setError(null);
+      await api.cancelRemito(r.id, reason);
+      load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo anular el remito.");
+    }
+  };
+
   // Varios remitos en una factura: siempre del mismo cliente.
   const chosen = items.filter((r) => selected.includes(r.id) && canInvoice(r));
   const openServiceOrder = async (remitoId: string) => {
@@ -129,6 +141,7 @@ export function RemitosPage() {
             <option value="All">Todos los Estados</option>
             <option value="Delivered">🟢 Entregado</option>
             <option value="InService">🛠️ En servicio</option>
+            <option value="Returned">↩ Devuelto</option>
             <option value="Draft">🟡 Borrador</option>
             <option value="Cancelled">🔴 Anulado</option>
           </select>
@@ -235,7 +248,13 @@ export function RemitosPage() {
                         {r.status === "Delivered" && <span className="badge ok">🟢 Entregado</span>}
                         {r.status === "InService" && <span className="badge warn">🛠️ En servicio</span>}
                         {r.status === "Draft" && <span className="badge warn">🟡 Borrador</span>}
-                        {r.status === "Cancelled" && <span className="badge off">🔴 Anulado</span>}
+                        {r.status === "Returned" && <span className="badge off">↩ Devuelto</span>}
+                        {r.status === "Cancelled" && (
+                          <>
+                            <span className="badge off">🔴 Anulado</span>
+                            {r.cancelReason && <div className="muted t-small">{r.cancelReason}{r.cancelledBy ? ` · ${r.cancelledBy}` : ""}</div>}
+                          </>
+                        )}
                       </td>
                       <td>
                         {isInvoiced ? (
@@ -248,7 +267,7 @@ export function RemitosPage() {
                         ) : r.status === "InService" ? (
                           <span className="muted t-small">Al cerrar la orden</span>
                         ) : isDelivered && !canInvoice(r) ? (
-                          <span className="muted t-small">Sin cargo</span>
+                          <span className="muted t-small">{r.items.some((i) => i.alreadyInvoiced) ? "✓ Facturado antes" : "Sin cargo"}</span>
                         ) : isDelivered ? (
                           <span
                             className="badge warn t-warn t-strong t-small"
@@ -262,7 +281,12 @@ export function RemitosPage() {
                       </td>
                       <td className="t-right">
                         <div className="row" style={{ justifyContent: "flex-end", gap: 6 }}>
-                          {isDelivered && (
+                          {isDelivered && !isInvoiced && (
+                            <button type="button" className="btn ghost compact" onClick={() => void cancel(r)} title="Anular un remito mal hecho: devuelve el stock y deja el motivo">
+                              Anular
+                            </button>
+                          )}
+                          {(isDelivered || r.status === "Returned") && (
                             <button
                               type="button"
                               className="btn ghost compact"

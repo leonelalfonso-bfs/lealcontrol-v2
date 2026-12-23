@@ -97,18 +97,34 @@ export function InvoicesPage() {
     }
   };
 
+  const discard = async (invoice: Invoice) => {
+    const reason = window.prompt(`¿Descartar el borrador de ${invoice.customerName} por ${money(invoice.total, invoice.currency)}? Escribí el motivo (queda registrado con tu nombre):`, "")?.trim();
+    if (!reason) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await api.discardInvoice(invoice.id, reason);
+      await load();
+      setNotice("Borrador descartado. Si había movido stock o tomado un remito, volvió atrás.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo descartar el borrador.");
+    }
+  };
+
   // Enhance invoices with collection and pending status
   const enrichedInvoices = useMemo(() => withCollections(items, receipts), [items, receipts]);
 
   // Filtered by payment status
   const filteredInvoices = useMemo(() => {
     if (paymentFilter === "All") return enrichedInvoices;
-    return enrichedInvoices.filter((i) => i.paymentState === paymentFilter);
+    return enrichedInvoices.filter((i) => i.status !== "Cancelled" && !i.awaitsAuthorization && i.paymentState === paymentFilter);
   }, [enrichedInvoices, paymentFilter]);
 
   const totalAuthorized = items.filter((i) => i.status === "Authorized").length;
-  const totalArs = items.filter((i) => i.currency === "ARS").reduce((s, i) => s + i.total, 0);
-  const totalUsd = items.filter((i) => i.currency === "USD").reduce((s, i) => s + i.total, 0);
+  const issued = items.filter((i) => i.status !== "Cancelled" && !i.awaitsAuthorization);
+  const signed = (i: Invoice) => (i.invoiceType.startsWith("NC") ? -i.total : i.total);
+  const totalArs = issued.filter((i) => i.currency === "ARS").reduce((s, i) => s + signed(i), 0);
+  const totalUsd = issued.filter((i) => i.currency === "USD").reduce((s, i) => s + signed(i), 0);
 
   const pendingArs = enrichedInvoices
     .filter((i) => i.currency === "ARS" && !i.isPaid)
@@ -196,10 +212,10 @@ export function InvoicesPage() {
           <span className="muted">Estado de Cobranzas</span>
           <div style={{ display: "flex", gap: 10, marginTop: 4 }}>
             <span className="t-ok t-strong">
-              🟢 {enrichedInvoices.filter((i) => i.isPaid).length} Cobradas
+              🟢 {enrichedInvoices.filter((i) => i.status !== "Cancelled" && i.isPaid && !i.invoiceType.startsWith("NC")).length} Cobradas
             </span>
             <span className="t-danger t-strong">
-              🔴 {enrichedInvoices.filter((i) => !i.isPaid).length} Pendientes
+              🔴 {enrichedInvoices.filter((i) => i.status !== "Cancelled" && !i.awaitsAuthorization && !i.isPaid).length} Pendientes
             </span>
           </div>
         </div>
@@ -236,6 +252,7 @@ export function InvoicesPage() {
             <option value="Authorized">Marcadas autorizadas</option>
             <option value="Draft">🟡 Borrador</option>
             <option value="Rejected">🔴 Rechazado ARCA</option>
+            <option value="Cancelled">Descartadas</option>
           </select>
 
           {/* Payment Status Filter */}
@@ -350,6 +367,11 @@ export function InvoicesPage() {
                             </div>
                           )}
                         </div>
+                      ) : inv.status === "Cancelled" ? (
+                        <div>
+                          <span className="badge off">Descartado</span>
+                          {inv.cancelReason && <div className="muted t-small">{inv.cancelReason}{inv.cancelledBy ? ` · ${inv.cancelledBy}` : ""}</div>}
+                        </div>
                       ) : (
                         <span className="badge off">🔴 Rechazado</span>
                       )}
@@ -357,7 +379,11 @@ export function InvoicesPage() {
 
                     {/* Estado de Cobro y Días sin cobrar */}
                     <td className="t-center">
-                      {inv.isPaid ? (
+                      {inv.status === "Cancelled" ? (
+                        <span className="muted t-small">—</span>
+                      ) : inv.awaitsAuthorization ? (
+                        <span className="muted t-small">Todavía no es deuda</span>
+                      ) : inv.isPaid ? (
                         <div>
                           <span
                             className="badge ok t-ok t-strong"
@@ -407,7 +433,7 @@ export function InvoicesPage() {
 
                     <td className="t-right">
                       <div className="row" style={{ justifyContent: "flex-end", gap: 6 }}>
-                        {canCollect && !inv.isPaid && !inv.invoiceType.startsWith("NC") && (
+                        {canCollect && inv.status !== "Cancelled" && !inv.awaitsAuthorization && !inv.isPaid && !inv.invoiceType.startsWith("NC") && (
                           <Link
                             to={`/finanzas/cobranzas?customerId=${inv.customerId}&invoiceId=${inv.id}`}
                             className="btn compact"
@@ -442,6 +468,12 @@ export function InvoicesPage() {
                             title="Abre el comprobante para corregirlo; al guardarlo se anula este borrador rechazado">
                             Corregir y reintentar
                           </Link>
+                        )}
+                        {inv.status === "Draft" && canEditSales && (!fiscalAttempts[inv.id] || fiscalAttempts[inv.id].status === "Rejected") && (
+                          <button type="button" className="btn ghost compact" onClick={() => void discard(inv)}
+                            title="Anula este borrador con su motivo y devuelve el stock o el remito">
+                            Descartar
+                          </button>
                         )}
                         {inv.status === "Draft" && canAuthorize && !fiscalEnabled && (
                           <span className="muted">Emisión ARCA deshabilitada</span>

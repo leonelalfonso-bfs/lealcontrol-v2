@@ -336,6 +336,10 @@ export type OrderLine = {
   taxRate: number;
   isOptional: boolean;
   lineSubtotal: number;
+  /** En remitos vigentes, menos lo devuelto. */
+  remittedQuantity: number;
+  /** En facturas vigentes (borradores incluidos) o entregado sin cargo. */
+  invoicedQuantity: number;
 };
 
 export type Order = {
@@ -368,6 +372,8 @@ export type Order = {
 };
 
 export type OrderLineWrite = {
+  /** Renglón existente al editar; sin id es nuevo. */
+  id?: string;
   productId?: string | null;
   description: string;
   quantity: number;
@@ -627,6 +633,7 @@ export const labels: Record<string, string> = {
   Dispatched: "Despachado",
   Delivered: "Entregado",
   InService: "En servicio",
+  Returned: "Devuelto",
   Invoiced: "Facturado",
   Cancelled: "Cancelado",
   Note: "Nota",
@@ -893,6 +900,8 @@ export type RemitoItem = {
   unitMeasure: string;
   /** Falso en lo entregado sin cargo: no va a la factura. */
   billable: boolean;
+  /** Facturado antes, directo desde el pedido: no se vuelve a facturar. */
+  alreadyInvoiced?: boolean;
   /** Repuesto cargado al cerrar la orden de servicio, con su precio. */
   usedInService: boolean;
   unitPrice?: number | null;
@@ -918,6 +927,9 @@ export type Remito = {
   notes?: string | null;
   items: RemitoItem[];
   createdAtUtc: string;
+  cancelReason?: string | null;
+  cancelledBy?: string | null;
+  cancelledAtUtc?: string | null;
 };
 
 export type RemitoReturnItem = {
@@ -970,6 +982,7 @@ export type RemitoWrite = {
 export type InvoiceItem = {
   id: string;
   remitoItemId?: string | null;
+  orderLineId?: string | null;
   productId?: string | null;
   code: string;
   description: string;
@@ -1030,6 +1043,11 @@ export type Invoice = {
   notes?: string | null;
   items: InvoiceItem[];
   createdAtUtc: string;
+  /** Borrador que espera el CAE: todavía no es deuda. */
+  awaitsAuthorization?: boolean;
+  cancelReason?: string | null;
+  cancelledBy?: string | null;
+  cancelledAtUtc?: string | null;
 };
 
 export type InvoiceWrite = {

@@ -69,6 +69,9 @@ internal static class CurrentAccounts
         public List<ImputationRow> Imputations { get; init; } = [];
         public List<PaymentRow> Payments { get; init; } = [];
         public List<PaymentImputationRow> PaymentImputations { get; init; } = [];
+        /// <summary>Los borradores que esperan el CAE no son deuda: no van en la cuenta.</summary>
+        public bool DraftsAwaitArca { get; init; }
+        public IEnumerable<SaleRow> AccountSales => Sales.Where(i => !DraftsAwaitArca || !DraftDebt.IsAwaiting(i.InvoiceType, i.Status));
         public IReadOnlyDictionary<Guid, ReceivableBalance> Balances { get; init; } = new Dictionary<Guid, ReceivableBalance>();
     }
 
@@ -122,6 +125,7 @@ internal static class CurrentAccounts
         {
             Sales = sales, Purchases = purchases, Receipts = receipts, Imputations = imputations, Payments = payments,
             PaymentImputations = paymentImputations,
+            DraftsAwaitArca = DraftDebt.AwaitsArca(db),
             Balances = await ReceivableBalances.ComputeAsync(db, tenantId, ct)
         };
     }
@@ -196,7 +200,7 @@ internal static class CurrentAccounts
 
     public static CurrentAccountSummary Summary(Snapshot s, Guid entityId)
     {
-        var sales = s.Sales.Where(i => i.CustomerId == entityId).ToList();
+        var sales = s.AccountSales.Where(i => i.CustomerId == entityId).ToList();
         var receipts = s.Receipts.Where(r => r.CustomerId == entityId && !Voided(r.Status)).ToList();
         var billedSalesArs = sales.Sum(i => Signed(i.InvoiceType, i.Total) * (i.Currency == "USD" ? Rate(i.ExchangeRate) : 1m));
         var billedSalesUsd = sales.Where(i => i.Currency == "USD").Sum(i => Signed(i.InvoiceType, i.Total));
@@ -275,7 +279,7 @@ internal static class CurrentAccounts
             rows.Add((key, new CurrentAccountMovement(date, type, number, description, original,
                 decimal.Round(debit, 2), decimal.Round(credit, 2), 0m, documentBalance, source, muted, pending)));
 
-        foreach (var i in s.Sales.Where(i => i.CustomerId == entityId))
+        foreach (var i in s.AccountSales.Where(i => i.CustomerId == entityId))
         {
             var usd = i.Currency == "USD";
             var ars = i.Total * (usd ? Rate(i.ExchangeRate) : 1m);

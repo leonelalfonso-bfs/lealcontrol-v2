@@ -16,7 +16,8 @@ public sealed record RemitoItemDto(
     bool UsedInService = false,
     decimal? UnitPrice = null,
     decimal DiscountPercent = 0m,
-    decimal? TaxRate = null);
+    decimal? TaxRate = null,
+    bool AlreadyInvoiced = false);
 
 public sealed record RemitoDto(
     Guid Id,
@@ -35,7 +36,10 @@ public sealed record RemitoDto(
     string Status,
     string? Notes,
     IReadOnlyList<RemitoItemDto> Items,
-    DateTime CreatedAtUtc);
+    DateTime CreatedAtUtc,
+    string? CancelReason = null,
+    string? CancelledBy = null,
+    DateTime? CancelledAtUtc = null);
 
 public sealed record RemitoItemWriteDto(
     Guid? ProductId,
@@ -58,6 +62,9 @@ public sealed record CreateRemitoCommand(
     IReadOnlyList<RemitoItemWriteDto> Items,
     /// <summary>Remito previo a un servicio: queda "En servicio" hasta cerrar la orden.</summary>
     bool ForService = false) : IRequest<Result<RemitoDto>>;
+
+/// <summary>Anula un remito mal hecho, sin facturar: devuelve el stock y deja el motivo.</summary>
+public sealed record CancelRemitoCommand(Guid Id, string Reason, string By) : IRequest<Result<RemitoDto>>;
 
 public sealed record ListRemitosQuery(string? Search, string? Status) : IRequest<Result<IReadOnlyList<RemitoDto>>>;
 

@@ -20,6 +20,7 @@ import { todayAr, addDaysAr } from "../lib/dates";
 interface FormInvoiceItem {
   productId?: string;
   remitoItemId?: string;
+  orderLineId?: string;
   code: string;
   description: string;
   quantity: number;
@@ -246,6 +247,7 @@ export function InvoiceFormPage() {
           setItems(draft.items.map((item) => ({
             productId: item.productId ?? undefined,
             remitoItemId: item.remitoItemId ?? undefined,
+            orderLineId: item.orderLineId ?? undefined,
             code: item.code,
             description: item.description,
             quantity: item.quantity,
@@ -303,6 +305,7 @@ export function InvoiceFormPage() {
 
         if (orderId) {
           const order = await api.getOrder(orderId);
+          if (order?.status === "Cancelled") throw new Error(`El pedido ${order.orderNumber} está cancelado: no se puede facturar.`);
           if (order) {
             let custDetail: CustomerDetail | null = null;
             if (order.customerId && order.customerId !== "00000000-0000-0000-0000-000000000000") {
@@ -344,15 +347,19 @@ export function InvoiceFormPage() {
             setNotes(`Emitida a partir del Pedido N° ${order.orderNumber}${order.notes ? ` · ${order.notes}` : ""}`);
 
             const orderLines = order.lines || [];
-            if (orderLines.length > 0) {
+            // Solo lo que falta facturar.
+            const toInvoice = orderLines.filter((i) => !i.isOptional && i.quantity > i.invoicedQuantity);
+            if (orderLines.length > 0 && toInvoice.length === 0) throw new Error(`El pedido ${order.orderNumber} ya está facturado por completo.`);
+            if (toInvoice.length > 0) {
               setItems(
-                orderLines.filter((i) => !i.isOptional).map((i) => {
+                toInvoice.map((i) => {
                   const prod = prodList.find((p) => p.id === i.productId);
                   return {
                     productId: i.productId ?? undefined,
+                    orderLineId: i.id,
                     code: prod?.code || "ITEM",
                     description: i.description || prod?.name || "Ítem de venta",
-                    quantity: Math.round(i.quantity) || 1,
+                    quantity: i.quantity - i.invoicedQuantity,
                     unitPrice: i.unitPrice ?? 0,
                     discountPercent: combinedDiscount(i.discountPercent || 0, order.discountPercent || 0),
                     vatRate: i.taxRate ?? 21.0
@@ -665,6 +672,14 @@ export function InvoiceFormPage() {
       setError("La Factura de Crédito Electrónica requiere el CBU de 22 dígitos donde cobra la empresa.");
       return;
     }
+    if (dueDate < issueDate) {
+      setError("El vencimiento no puede ser anterior a la fecha de emisión.");
+      return;
+    }
+    if (items.some((i) => !(i.quantity > 0))) {
+      setError("Cada ítem necesita una cantidad mayor a cero.");
+      return;
+    }
     if ((fiscalConcept === 2 || fiscalConcept === 3) &&
         (!serviceFrom || !serviceTo || serviceTo < serviceFrom || dueDate < issueDate)) {
       setError("Indicá un período válido del servicio y un vencimiento no anterior a la emisión.");
@@ -706,6 +721,7 @@ export function InvoiceFormPage() {
       items: items.map((i) => ({
         productId: i.productId,
         remitoItemId: i.remitoItemId,
+        orderLineId: i.orderLineId,
         code: i.code || "ITEM",
         description: i.discountPercent > 0 ? `${i.description} (Desc. ${i.discountPercent}%)` : i.description,
         quantity: i.quantity,
