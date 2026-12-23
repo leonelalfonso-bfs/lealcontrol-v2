@@ -119,7 +119,7 @@ export function FinanceHelpPage() {
         <Steps>
           <Step title="En Bancos y cajas, abrí la cuenta y tocá “Importar extracto”: elegí el archivo tal como lo bajaste del home banking.">
             Los extractos de <strong>Galicia</strong> (CSV de movimientos), <strong>Santander</strong> (CSV de movimientos),{" "}
-            <strong>BBVA</strong> (Excel “Movimientos.xls”) y <strong>Credicoop</strong> (CSV “saldos_y_movimientos”) se reconocen solos, sin mapear columnas. Además de la fecha y el importe, guardan
+            <strong>BBVA</strong> (Excel “Movimientos.xls” o CSV) y <strong>Credicoop</strong> (CSV “saldos_y_movimientos”) se reconocen solos, sin mapear columnas. Además de la fecha y el importe, guardan
             la contraparte de cada transferencia (nombre y CUIT) y el código de operación del banco: con el CUIT, el movimiento ya queda
             sugerido para el proveedor o cliente que lo tenga cargado.
           </Step>

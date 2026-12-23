@@ -1106,7 +1106,8 @@ public static class FinanceImport
     {
         var reference = NormalizeReference(externalReference);
         var descriptionHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(description.Trim().ToLowerInvariant())))[..16];
-        return $"{accountId:N}|{date:yyyy-MM-dd}|{amount}|{(int)kind}|{reference}|{descriptionHash}";
+        // Dos decimales siempre: el Excel trae 1100000 y la base devuelve 1100000.00, que es el mismo importe.
+        return $"{accountId:N}|{date:yyyy-MM-dd}|{amount.ToString("0.00", CultureInfo.InvariantCulture)}|{(int)kind}|{reference}|{descriptionHash}";
     }
 
     public static string ComputeFileHash(string csvContent) =>
@@ -1129,6 +1130,9 @@ public static class FinanceImport
                 return (new ParseOutcome(known.Rows, [], RequiresMapping: false), known.Bank);
             return (ParseWithOptions(BankStatementFormats.DecodeText(bytes), profile), null);
         }
+        // Lo pegado a mano se reconoce igual que el archivo.
+        if (BankStatementFormats.TryParse(Encoding.UTF8.GetBytes(request.CsvContent ?? ""), null) is { } pasted)
+            return (new ParseOutcome(pasted.Rows, [], RequiresMapping: false), pasted.Bank);
         return (ParseWithOptions(request.CsvContent ?? "", profile), null);
     }
 
