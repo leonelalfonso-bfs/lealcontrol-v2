@@ -687,7 +687,7 @@ export type PermissionOverrides = {
 export type SensitivePermissions = { amounts: boolean; costs: boolean; salaries: boolean };
 
 /** Persona de la empresa: la misma en todos los módulos. Puede tener usuario, legajo, las dos cosas o ninguna. */
-export type PersonUser = { id: string; email: string; isActive: boolean; lastLoginUtc: string | null };
+export type PersonUser = { id: string; username?: string | null; email: string; isActive: boolean; lastLoginUtc: string | null };
 export type PersonEmployee = { id: string; fileNumber: string; jobTitle: string; status: string; hireDate: string; terminationDate: string | null };
 export type Person = {
   id: string;
@@ -709,6 +709,10 @@ export type TenantUser = {
   /** Persona a la que pertenece el acceso (la misma en todos los módulos). */
   personId?: string | null;
   fullName: string;
+  /** Con lo que entra. Los usuarios de antes pueden no tenerlo: entran con el correo. */
+  username?: string | null;
+  /** Bloqueado por intentos fallidos hasta esa hora. */
+  lockedUntilUtc?: string | null;
   email: string;
   role: string;
   isActive: boolean;

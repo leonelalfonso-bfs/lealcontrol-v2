@@ -822,9 +822,9 @@ export const api = {
   deactivatePersonAccess: (personId: string) => request<void>(`/api/v1/people/${personId}/deactivate-access`, { method: "POST" }),
   mergePeople: (keepId: string, removeId: string) =>
     request<import("./types").Person>("/api/v1/people/merge", { method: "POST", body: JSON.stringify({ keepId, removeId }) }),
-  createTenantUser: (body: { fullName: string; email: string; role: string; password?: string; allowedModulesJson?: string; profileId?: string; overrides?: import("./types").PermissionOverrides | null; personId?: string }) =>
+  createTenantUser: (body: { fullName: string; username?: string; email?: string; role: string; password?: string; allowedModulesJson?: string; profileId?: string; overrides?: import("./types").PermissionOverrides | null; personId?: string }) =>
     request<import("./types").TenantUser>("/api/v1/company/users", { method: "POST", body: JSON.stringify(body) }),
-  updateTenantUser: (id: string, body: { fullName: string; role: string; isActive: boolean; password?: string; allowedModulesJson?: string; profileId?: string; overrides?: import("./types").PermissionOverrides | null }) =>
+  updateTenantUser: (id: string, body: { fullName: string; username?: string; email?: string; role: string; isActive: boolean; password?: string; allowedModulesJson?: string; profileId?: string; overrides?: import("./types").PermissionOverrides | null }) =>
     request<import("./types").TenantUser>(`/api/v1/company/users/${id}`, { method: "PUT", body: JSON.stringify({ id, ...body }) }),
   getMyPermissions: () => request<import("../context/PermissionsContext").EffectivePermissions>("/api/v1/auth/permissions"),
   getPermissionCatalog: () => request<{ modules: import("./types").PermissionModule[] }>("/api/v1/company/permissions/catalog"),
@@ -1447,7 +1447,9 @@ export const api = {
     request<import("./types").ServiceAgenda>(`/api/v1/sales/agenda?days=${days}${from ? `&from=${from}` : ""}`),
 
   // Authentication & Multi-Tenancy
-  login: (body: { email: string; password: string; tenantId?: string }) =>
+  changePassword: (body: { currentPassword: string; newPassword: string }) =>
+    request<void>("/api/v1/auth/change-password", { method: "POST", body: JSON.stringify(body) }),
+  login: (body: { username: string; password: string; tenantId?: string }) =>
     request<import("./types").AuthResponse>("/api/v1/auth/login", { method: "POST", body: JSON.stringify(body) }),
   registerTenant: (body: { companyName: string; cuit?: string; phone?: string; adminFullName?: string; email: string; password: string }) =>
     request<import("./types").AuthResponse>("/api/v1/auth/register-tenant", { method: "POST", body: JSON.stringify(body) }),

@@ -60,6 +60,7 @@ internal sealed class TenantUserConfiguration : IEntityTypeConfiguration<TenantU
 
         builder.Property(u => u.FullName).HasMaxLength(128).IsRequired();
         builder.Property(u => u.Email).HasMaxLength(128).IsRequired();
+        builder.Property(u => u.Username).HasMaxLength(40).IsRequired(false);
         builder.Property(u => u.Role).HasMaxLength(64).IsRequired();
         builder.Property(u => u.PasswordHash).HasMaxLength(256).IsRequired(false);
         builder.Property(u => u.LastLoginUtc).IsRequired(false);

@@ -57,6 +57,9 @@ function Summary({ matrix, sensitive, modules }: { matrix: Record<string, Permis
 type UserForm = {
   id: string | null;
   fullName: string;
+  username: string;
+  /** Todavía entra con el correo: el usuario del formulario es una propuesta. */
+  usernameSuggested: boolean;
   email: string;
   password: string;
   isActive: boolean;
@@ -70,6 +73,19 @@ type UserForm = {
 };
 
 const hasFile = (p: Person | undefined) => Boolean(p && (p.employee || p.pastEmployments.length > 0));
+
+/** "Juan Pérez Gómez" → "juan.perez": lo propone, se puede cambiar. */
+const suggestUsername = (name: string) => {
+  const parts = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  return parts.slice(0, 2).join(".").slice(0, 40);
+};
+
+/** Contraseña inicial al azar, sin letras que se confundan (0/o, 1/l). */
+const randomPassword = () => {
+  const pick = (chars: string, count: number) =>
+    Array.from(crypto.getRandomValues(new Uint32Array(count)), (n) => chars[n % chars.length]).join("");
+  return `${pick("abcdefghjkmnpqrstuvwxyz", 6)}-${pick("23456789", 4)}`;
+};
 
 export function UsersAndPermissions() {
   const { user: currentUser, tenant } = useAuth();
@@ -124,7 +140,8 @@ export function UsersAndPermissions() {
   const newUser = (person?: Person) => {
     setShowExceptions(false);
     setUserForm({
-      id: null, fullName: person?.displayName ?? "", email: person?.email ?? "", password: "Leal" + Math.floor(1000 + Math.random() * 9000), isActive: true,
+      id: null, fullName: person?.displayName ?? "", username: suggestUsername(person ? `${person.firstName} ${person.lastName}` : ""), usernameSuggested: true,
+      email: person?.email ?? "", password: randomPassword(), isActive: true,
       role: "Comercial", profileId: defaultProfile?.id ?? "", overrides: {}, personId: person?.id ?? null, nameFromFile: hasFile(person)
     });
   };
@@ -134,7 +151,8 @@ export function UsersAndPermissions() {
     setShowExceptions(Boolean(overrides.modules && Object.keys(overrides.modules).length) || overrides.amounts != null
       || overrides.costs != null || overrides.salaries != null);
     setUserForm({
-      id: u.id, fullName: u.fullName, email: u.email, password: "", isActive: u.isActive, role: u.role,
+      id: u.id, fullName: u.fullName, username: u.username || suggestUsername(u.fullName), usernameSuggested: !u.username,
+      email: u.email, password: "", isActive: u.isActive, role: u.role,
       profileId: u.profileId ?? defaultProfile?.id ?? "", overrides, personId: u.personId ?? null,
       nameFromFile: hasFile(u.personId ? personById.get(u.personId) : undefined)
     });
@@ -158,6 +176,8 @@ export function UsersAndPermissions() {
     if (overrides.modules && Object.keys(overrides.modules).length === 0) delete overrides.modules;
     const body = {
       fullName: userForm.fullName.trim(),
+      username: userForm.username.trim(),
+      email: userForm.email.trim(),
       role: userForm.role,
       profileId: userForm.profileId,
       overrides,
@@ -165,14 +185,14 @@ export function UsersAndPermissions() {
     };
     void run(async () => {
       if (userForm.id) await api.updateTenantUser(userForm.id, { ...body, isActive: userForm.isActive });
-      else await api.createTenantUser({ ...body, email: userForm.email.trim(), personId: userForm.personId ?? undefined });
+      else await api.createTenantUser({ ...body, personId: userForm.personId ?? undefined });
       setUserForm(null);
-    }, userForm.id ? "Usuario actualizado. Los cambios aplican enseguida (su pantalla se actualiza al volver a la pestaña)." : "Usuario creado.");
+    }, userForm.id ? "Usuario actualizado. Los cambios aplican enseguida (su pantalla se actualiza al volver a la pestaña)." : `Usuario creado. Pasale su usuario (${userForm.username.trim().toLowerCase()}) y la contraseña inicial, y pedile que la cambie al entrar: menú de su nombre → “Cambiar contraseña”.`);
   };
 
   const deleteUser = (u: TenantUser) => {
     if (currentUser?.id === u.id) return;
-    if (!window.confirm(`¿Eliminar a ${u.fullName} (${u.email})? No se puede deshacer.`)) return;
+    if (!window.confirm(`¿Eliminar a ${u.fullName} (${u.username || u.email})? No se puede deshacer.`)) return;
     void run(async () => {
       try {
         await api.deleteTenantUser(u.id);
@@ -260,7 +280,11 @@ export function UsersAndPermissions() {
                   return (
                     <tr key={u.id}>
                       <td>
-                        <strong>{u.fullName}</strong><div className="muted t-small">{u.email}</div>
+                        <strong>{u.fullName}</strong>
+                        <div className="muted t-small">{u.username ? <>{u.username}{u.email && ` · ${u.email}`}</> : <>{u.email} · entra con el correo</>}</div>
+                        {u.lockedUntilUtc && <span className="badge warn" title="Por intentos fallidos. Con una contraseña nueva se desbloquea ya.">
+                          Bloqueado hasta las {new Date(u.lockedUntilUtc).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" })}
+                        </span>}
                         {(() => {
                           const person = u.personId ? personById.get(u.personId) : undefined;
                           if (!person) return null;
@@ -346,14 +370,25 @@ export function UsersAndPermissions() {
               <label>Nombre *
                 <input required value={userForm.fullName} disabled={userForm.nameFromFile}
                   title={userForm.nameFromFile ? "El nombre sale del legajo: se corrige en RRHH." : undefined}
-                  onChange={(e) => setUserForm({ ...userForm, fullName: e.target.value })} />
+                  onChange={(e) => setUserForm({
+                    ...userForm, fullName: e.target.value,
+                    // Mientras no lo toquen, el usuario propuesto sigue al nombre.
+                    username: !userForm.id && userForm.username === suggestUsername(userForm.fullName) ? suggestUsername(e.target.value) : userForm.username
+                  })} />
                 {userForm.nameFromFile && <span className="muted t-small">Sale del legajo: se corrige en RRHH.</span>}
               </label>
-              <label>Correo (para entrar) *
-                <input required type="email" disabled={!!userForm.id} value={userForm.email} onChange={(e) => setUserForm({ ...userForm, email: e.target.value })} />
+              <label>Usuario (para entrar) *
+                <input required value={userForm.username} autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="juan.perez"
+                  onChange={(e) => setUserForm({ ...userForm, username: e.target.value.toLowerCase().replace(/\s/g, "") })} />
+                {userForm.id && userForm.usernameSuggested && <span className="muted t-small">Hoy entra con el correo. Al guardar va a poder entrar con este usuario; el correo le sigue sirviendo.</span>}
+              </label>
+              <label>Correo (opcional)
+                <input type="email" value={userForm.email} onChange={(e) => setUserForm({ ...userForm, email: e.target.value })} />
+                <span className="muted t-small">Solo para recibir sus avisos. No pongas una casilla compartida.</span>
               </label>
               <label>{userForm.id ? "Nueva contraseña (opcional)" : "Contraseña inicial *"}
-                <input required={!userForm.id} value={userForm.password} onChange={(e) => setUserForm({ ...userForm, password: e.target.value })} />
+                <input required={!userForm.id} minLength={8} autoComplete="off" value={userForm.password} onChange={(e) => setUserForm({ ...userForm, password: e.target.value })} />
+                <span className="muted t-small">Mínimo 8, con letras y números.{userForm.id && " También lo desbloquea."}</span>
               </label>
               <label>Perfil *
                 <select required value={userForm.profileId} onChange={(e) => setUserForm({ ...userForm, profileId: e.target.value })}>

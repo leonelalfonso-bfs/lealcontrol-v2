@@ -303,7 +303,7 @@ public sealed class PeopleService(PeopleDbContext people, HumanResourcesDbContex
     private static string Digits(string? value) => new((value ?? "").Where(char.IsDigit).ToArray());
 }
 
-public sealed record PersonUserView(Guid Id, string Email, bool IsActive, DateTime? LastLoginUtc);
+public sealed record PersonUserView(Guid Id, string Email, bool IsActive, DateTime? LastLoginUtc, string? Username = null);
 public sealed record PersonEmployeeView(Guid Id, string FileNumber, string JobTitle, string Status, DateTime HireDate, DateTime? TerminationDate);
 public sealed record PersonView(Guid Id, string DisplayName, string FirstName, string LastName, string DocumentNumber, string Cuil,
     string Email, string Phone, PersonUserView? User, PersonEmployeeView? Employee, IReadOnlyList<PersonEmployeeView> PastEmployments);
@@ -353,7 +353,7 @@ public static class PeopleEndpoints
         var ids = list.Select(p => p.Id).ToList();
         var tenantId = tenant.TenantId;
         var users = await crm.TenantUsers.AsNoTracking().Where(u => u.TenantId == tenantId && u.PersonId != null && ids.Contains(u.PersonId.Value))
-            .Select(u => new { PersonId = u.PersonId!.Value, View = new PersonUserView(u.Id, u.Email, u.IsActive, u.LastLoginUtc) })
+            .Select(u => new { PersonId = u.PersonId!.Value, View = new PersonUserView(u.Id, u.Email, u.IsActive, u.LastLoginUtc, u.Username) })
             .ToListAsync(ct);
         var employees = await hr.Employees.AsNoTracking().Where(e => e.TenantId == tenantId.Value && e.PersonId != null && ids.Contains(e.PersonId.Value))
             .Select(e => new { PersonId = e.PersonId!.Value, e.Id, e.FileNumber, e.JobTitle, e.Status, e.HireDate, e.TerminationDate })

@@ -25,7 +25,7 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [step, setStep] = useState<"credentials" | "tenant">("credentials");
   const [tenantChoices, setTenantChoices] = useState<TenantInfo[]>([]);
-  const [pendingCredentials, setPendingCredentials] = useState<{ email: string; password: string } | null>(null);
+  const [pendingCredentials, setPendingCredentials] = useState<{ username: string; password: string } | null>(null);
 
   const sortTenantChoices = (tenants: TenantInfo[]) => {
     const preferred = typeof window !== "undefined" ? localStorage.getItem("leal_preferred_tenant_id") : null;
@@ -37,23 +37,23 @@ export function LoginPage() {
   };
 
   // Login Form State
-  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim() || !password) {
-      setError("Por favor ingresá tu correo electrónico y contraseña.");
+    if (!username.trim() || !password) {
+      setError("Por favor ingresá tu usuario y contraseña.");
       return;
     }
 
     try {
       setLoading(true);
       setError(null);
-      const res = await api.login({ email: email.trim(), password });
+      const res = await api.login({ username: username.trim(), password });
       if (res.requiresTenantSelection || (res.availableTenants.length > 1 && !res.token)) {
         setTenantChoices(sortTenantChoices(res.availableTenants));
-        setPendingCredentials({ email: email.trim(), password });
+        setPendingCredentials({ username: username.trim(), password });
         setStep("tenant");
         return;
       }
@@ -74,7 +74,7 @@ export function LoginPage() {
     try {
       setLoading(true);
       setError(null);
-      await login(pendingCredentials.email, pendingCredentials.password, tenantId);
+      await login(pendingCredentials.username, pendingCredentials.password, tenantId);
       navigate(from, { replace: true });
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "No se pudo ingresar a la empresa seleccionada.");
@@ -130,8 +130,8 @@ export function LoginPage() {
 
           {step === "credentials" ? (
             <form onSubmit={handleLogin} className="login-form">
-              <label htmlFor="login-email">Correo electrónico</label>
-              <input id="login-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus autoComplete="username" placeholder="tu.usuario@empresa.com" />
+              <label htmlFor="login-username">Usuario</label>
+              <input id="login-username" type="text" value={username} onChange={(e) => setUsername(e.target.value)} required autoFocus autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="juan.perez" />
               <label htmlFor="login-password">Contraseña</label>
               <div className="login-password-field">
                 <input id="login-password" type={showPassword ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" placeholder="Ingresá tu contraseña" />

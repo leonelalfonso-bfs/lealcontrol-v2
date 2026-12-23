@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -25,33 +26,73 @@ public static class MultiTenantAuthResolver
     private const int MaxParallelTenantLookups = 8;
 
     /// <summary>
-    /// Busca las membresías del email. Con <paramref name="onlyTenantIds"/> se limita a esas
+    /// Inicio de sesión: empresas donde ese usuario (o correo) entra con esa contraseña. Entrando con el usuario se suman
+    /// las empresas donde todavía figura solo con el mismo correo. Un intento fallido cuenta para bloquear al usuario.
+    /// </summary>
+    public static async Task<IReadOnlyList<TenantMembership>> LoginAsync(string masterConnectionString, string identifier, string password, CancellationToken ct)
+    {
+        var failures = new ConcurrentBag<(string ConnectionString, Guid UserId)>();
+        var found = (await FindAllAsync(masterConnectionString, identifier, password, ct, failures: failures)).ToList();
+        if (found.Count == 0)
+        {
+            foreach (var (connectionString, userId) in failures.Distinct())
+                await ExecuteAsync(connectionString, """
+                    UPDATE public.tenant_users
+                       SET "FailedLogins" = CASE WHEN "FailedLogins" + 1 >= @max THEN 0 ELSE "FailedLogins" + 1 END,
+                           "LockedUntilUtc" = CASE WHEN "FailedLogins" + 1 >= @max THEN now() + make_interval(mins => @minutes) ELSE NULL END
+                     WHERE "Id" = @id
+                    """, ct, ("max", AccessRules.MaxFailedLogins), ("minutes", AccessRules.LockMinutes), ("id", userId));
+            return found;
+        }
+        foreach (var email in found.Select(m => m.Email).Where(e => e.Length > 0 && e != identifier).Distinct().ToList())
+            found.AddRange((await FindAllAsync(masterConnectionString, email, password, ct)).Where(m => found.All(f => f.TenantId != m.TenantId)));
+        return found.OrderBy(m => m.LegalName, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>Las empresas de la sesión, por los usuarios verificados al entrar (o por el correo, en sesiones anteriores).</summary>
+    public static async Task<IReadOnlyList<TenantMembership>> FromTokenAsync(string masterConnectionString, System.Security.Claims.ClaimsPrincipal user, CancellationToken ct)
+    {
+        var tenants = SimpleJwt.ReadVerifiedTenantIds(user);
+        var members = SimpleJwt.ReadVerifiedUserIds(user);
+        if (members.Count > 0) return await FindAllAsync(masterConnectionString, "", null, ct, tenants, members);
+        var email = user.FindFirst("email")?.Value;
+        return string.IsNullOrWhiteSpace(email) ? [] : await FindAllAsync(masterConnectionString, email, null, ct, tenants);
+    }
+
+    public static async Task ChangePasswordAsync(string masterConnectionString, System.Security.Claims.ClaimsPrincipal user, string current, string next, CancellationToken ct)
+    {
+        var members = SimpleJwt.ReadVerifiedUserIds(user);
+        if (members.Count == 0) return;
+        foreach (var connectionString in await ConnectionStringsAsync(masterConnectionString, SimpleJwt.ReadVerifiedTenantIds(user), ct))
+            foreach (var userId in (await FindInDatabaseAsync(connectionString, "", current, members, null, ct)).Select(m => m.UserId))
+                await ExecuteAsync(connectionString, """UPDATE public.tenant_users SET "PasswordHash" = @hash WHERE "Id" = @id""", ct,
+                    ("hash", PasswordSecurity.HashPassword(next)), ("id", userId));
+    }
+
+    private static async Task ExecuteAsync(string connectionString, string sql, CancellationToken ct, params (string Name, object Value)[] values)
+    {
+        await using var conn = new NpgsqlConnection(connectionString);
+        await conn.OpenAsync(ct);
+        await using var cmd = new NpgsqlCommand(sql, conn);
+        foreach (var (name, value) in values) cmd.Parameters.AddWithValue(name, value);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    /// <summary>
+    /// Busca las membresías del usuario o correo (o de los usuarios indicados). Con <paramref name="onlyTenantIds"/> se limita a esas
     /// empresas (las verificadas con contraseña al iniciar sesión) y no consulta las demás bases.
     /// </summary>
     public static async Task<IReadOnlyList<TenantMembership>> FindAllAsync(
         string masterConnectionString,
-        string email,
+        string identifier,
         string? password,
         CancellationToken cancellationToken = default,
-        IReadOnlySet<Guid>? onlyTenantIds = null)
+        IReadOnlySet<Guid>? onlyTenantIds = null,
+        IReadOnlySet<Guid>? userIds = null,
+        ConcurrentBag<(string ConnectionString, Guid UserId)>? failures = null)
     {
-        var emailLower = email.Trim().ToLowerInvariant();
-        var masterBuilder = new NpgsqlConnectionStringBuilder(masterConnectionString);
-        var defaultDatabase = masterBuilder.Database ?? string.Empty;
-
-        var tenants = await ListDedicatedTenantsAsync(masterConnectionString, cancellationToken);
-        var dedicatedDatabases = tenants
-            .Where(t => onlyTenantIds is null || onlyTenantIds.Contains(t.Id))
-            .Select(t => t.DbName)
-            .Where(dbName => !string.IsNullOrWhiteSpace(dbName)
-                && !string.Equals(dbName, defaultDatabase, StringComparison.OrdinalIgnoreCase))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
-        var connectionStrings = new List<string> { masterConnectionString };
-        connectionStrings.AddRange(dedicatedDatabases.Select(dbName =>
-            new NpgsqlConnectionStringBuilder(masterConnectionString) { Database = dbName }.ConnectionString));
-
+        var identifierLower = identifier.Trim().ToLowerInvariant();
+        var connectionStrings = await ConnectionStringsAsync(masterConnectionString, onlyTenantIds, cancellationToken);
         // Cada base es independiente: consultarlas en paralelo evita que el login crezca
         // linealmente con la cantidad de empresas.
         using var throttle = new SemaphoreSlim(MaxParallelTenantLookups);
@@ -60,7 +101,7 @@ public static class MultiTenantAuthResolver
             await throttle.WaitAsync(cancellationToken);
             try
             {
-                return await FindInDatabaseAsync(connectionString, emailLower, password, skipDatabase: null, cancellationToken);
+                return await FindInDatabaseAsync(connectionString, identifierLower, password, userIds, failures, cancellationToken);
             }
             finally
             {
@@ -82,6 +123,26 @@ public static class MultiTenantAuthResolver
             .ToList();
     }
 
+    private static async Task<List<string>> ConnectionStringsAsync(string masterConnectionString, IReadOnlySet<Guid>? onlyTenantIds, CancellationToken cancellationToken)
+    {
+        var masterBuilder = new NpgsqlConnectionStringBuilder(masterConnectionString);
+        var defaultDatabase = masterBuilder.Database ?? string.Empty;
+
+        var tenants = await ListDedicatedTenantsAsync(masterConnectionString, cancellationToken);
+        var dedicatedDatabases = tenants
+            .Where(t => onlyTenantIds is null || onlyTenantIds.Contains(t.Id))
+            .Select(t => t.DbName)
+            .Where(dbName => !string.IsNullOrWhiteSpace(dbName)
+                && !string.Equals(dbName, defaultDatabase, StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var connectionStrings = new List<string> { masterConnectionString };
+        connectionStrings.AddRange(dedicatedDatabases.Select(dbName =>
+            new NpgsqlConnectionStringBuilder(masterConnectionString) { Database = dbName }.ConnectionString));
+        return connectionStrings;
+    }
+
     public static List<TenantSummaryDto> ToSummaries(IEnumerable<TenantMembership> memberships) =>
         memberships
             .Select(m => new TenantSummaryDto(m.TenantId, m.LegalName, m.TradeName, m.DocumentNumber))
@@ -98,7 +159,8 @@ public static class MultiTenantAuthResolver
                 active.LegalName,
                 active.AllowedModulesJson,
                 active.IsTechnicalDirector,
-                all.Select(m => m.TenantId)),
+                all.Select(m => m.TenantId),
+                all.Select(m => m.UserId)),
             new UserDto(active.UserId, active.FullName, active.Email, active.Role, active.AllowedModulesJson, active.IsTechnicalDirector),
             new TenantSummaryDto(active.TenantId, active.LegalName, active.TradeName, active.DocumentNumber),
             ToSummaries(all));
@@ -132,20 +194,14 @@ public static class MultiTenantAuthResolver
 
     private static async Task<List<TenantMembership>> FindInDatabaseAsync(
         string connectionString,
-        string emailLower,
+        string identifierLower,
         string? password,
-        string? skipDatabase,
+        IReadOnlySet<Guid>? userIds,
+        ConcurrentBag<(string ConnectionString, Guid UserId)>? failures,
         CancellationToken cancellationToken)
     {
         var results = new List<TenantMembership>();
         if (string.IsNullOrWhiteSpace(connectionString))
-        {
-            return results;
-        }
-
-        var builder = new NpgsqlConnectionStringBuilder(connectionString);
-        if (!string.IsNullOrWhiteSpace(skipDatabase)
-            && string.Equals(builder.Database, skipDatabase, StringComparison.OrdinalIgnoreCase))
         {
             return results;
         }
@@ -157,13 +213,23 @@ public static class MultiTenantAuthResolver
 
             // Avoid depending on optional columns (IsTechnicalDirector) so login works on
             // freshly provisioned tenant DBs whose EnsureCrmTables batch may have failed mid-way.
-            const string sql = @"
-                SELECT u.""TenantId"", u.""Id"", u.""PasswordHash"", u.""Role"", u.""FullName"", u.""AllowedModulesJson""
+            // Una base todavía sin la columna de usuario sigue entrando por correo.
+            await using var probe = new NpgsqlCommand(
+                "SELECT count(*) = 2 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'tenant_users' AND column_name IN ('Username', 'LockedUntilUtc')", conn);
+            var hasUsername = await probe.ExecuteScalarAsync(cancellationToken) is true;
+            var match = userIds is not null ? @"u.""Id"" = ANY(@ids)"
+                : hasUsername ? @"(lower(u.""Username"") = @identifier OR lower(u.""Email"") = @identifier)"
+                : @"lower(u.""Email"") = @identifier";
+            var sql = $@"
+                SELECT u.""TenantId"", u.""Id"", u.""PasswordHash"", u.""Role"", u.""FullName"", u.""AllowedModulesJson"", u.""Email"",
+                       {(hasUsername ? @"coalesce(u.""LockedUntilUtc"" > now(), false)" : "false")}
                 FROM public.tenant_users u
-                WHERE lower(u.""Email"") = @email AND u.""IsActive"" = true";
+                WHERE {match} AND u.""IsActive"" = true";
 
             await using var cmd = new NpgsqlCommand(sql, conn);
-            cmd.Parameters.AddWithValue("email", emailLower);
+            if (userIds is not null) cmd.Parameters.AddWithValue("ids", userIds.ToArray());
+            else cmd.Parameters.AddWithValue("identifier", identifierLower);
+            var verified = new List<Guid>();
 
             var legacyHashUserIds = new List<Guid>();
             await using (var reader = await cmd.ExecuteReaderAsync(cancellationToken))
@@ -177,9 +243,16 @@ public static class MultiTenantAuthResolver
                 var allowedModulesJson = reader.IsDBNull(5) ? null : reader.GetString(5);
                 var isTechnicalDirector = false;
 
-                if (password != null && !PasswordSecurity.VerifyPassword(password, pwdHash))
+                if (password != null)
                 {
-                    continue;
+                    // Bloqueado: ni la contraseña correcta entra hasta que venza o se la cambien.
+                    if (failures is not null && reader.GetBoolean(7)) continue;
+                    if (!PasswordSecurity.VerifyPassword(password, pwdHash))
+                    {
+                        if (hasUsername) failures?.Add((connectionString, userId));
+                        continue;
+                    }
+                    verified.Add(userId);
                 }
 
                 if (password != null && PasswordSecurity.IsLegacyHash(pwdHash))
@@ -197,10 +270,18 @@ public static class MultiTenantAuthResolver
                     docNumber,
                     userId,
                     fullName,
-                    emailLower,
+                    reader.GetString(6),
                     role,
                     allowedModulesJson,
                     isTechnicalDirector));
+            }
+
+            if (failures is not null && hasUsername && verified.Count > 0)
+            {
+                await using var reset = new NpgsqlCommand(
+                    @"UPDATE public.tenant_users SET ""FailedLogins"" = 0, ""LockedUntilUtc"" = NULL WHERE ""Id"" = ANY(@ids) AND ""FailedLogins"" > 0", conn);
+                reset.Parameters.AddWithValue("ids", verified.ToArray());
+                await reset.ExecuteNonQueryAsync(cancellationToken);
             }
 
             // Hash heredado (SHA-256 con sal fija): se reemplaza por PBKDF2 en el primer login válido.
