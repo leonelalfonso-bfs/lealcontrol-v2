@@ -14,6 +14,7 @@ public sealed record ReceivableBalance(decimal Collected, decimal Credited, deci
 /// - Recibos viejos sin imputaciones cuentan por su factura (InvoiceId).
 /// - Las notas de crédito autorizadas descuentan el saldo de su factura, salvo las de
 ///   diferencia de cambio, que se cancelan con el cobro que las origina.
+/// - Un borrador que espera su CAE todavía no es deuda (ver DraftDebt).
 /// - Una nota de crédito, o una nota por diferencia de cambio, no es un saldo a cobrar.
 /// </summary>
 public static class ReceivableBalances
@@ -93,12 +94,13 @@ public static class ReceivableBalances
             .GroupBy(n => n.AssociatedInvoiceId!.Value)
             .ToDictionary(g => g.Key, g => g.Sum(n => n.Total));
 
+        var awaitsArca = DraftDebt.AwaitsArca(db);
         return invoices.ToDictionary(i => i.Id, i =>
         {
             var paid = decimal.Round(collected.GetValueOrDefault(i.Id), 2);
             var settled = i.InvoiceType.StartsWith("NC", StringComparison.Ordinal) || i.ExchangeDifferenceImputationId.HasValue;
             var credit = settled ? 0m : credited.GetValueOrDefault(i.Id);
-            var pending = settled ? 0m : Math.Max(0m, decimal.Round(i.Total - paid - credit, 2));
+            var pending = settled || (awaitsArca && DraftDebt.IsAwaiting(i.InvoiceType, i.Status)) ? 0m : Math.Max(0m, decimal.Round(i.Total - paid - credit, 2));
             return new ReceivableBalance(paid, credit, pending);
         });
     }

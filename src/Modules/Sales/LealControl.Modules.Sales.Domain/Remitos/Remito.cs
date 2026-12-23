@@ -75,7 +75,10 @@ public sealed class Remito : Entity<Guid>
     /// <summary>Emitido antes de un servicio, para que el cliente lo firme al terminar. No se factura hasta cerrar la orden.</summary>
     public const string InService = "InService";
 
-    /// <summary>Delivered, InService, Draft o Cancelled.</summary>
+    /// <summary>El cliente devolvió todo lo entregado.</summary>
+    public const string Returned = "Returned";
+
+    /// <summary>Delivered, InService, Returned, Draft o Cancelled.</summary>
     public string Status { get; private set; } = DeliveredStatus;
 
     public Guid? InvoiceId { get; private set; }
@@ -83,6 +86,10 @@ public sealed class Remito : Entity<Guid>
     public string? InvoiceNumber { get; private set; }
 
     public string? Notes { get; private set; }
+    /// <summary>Quién, cuándo y por qué se anuló.</summary>
+    public string? CancelReason { get; private set; }
+    public string? CancelledBy { get; private set; }
+    public DateTime? CancelledAtUtc { get; private set; }
 
     public DateTime CreatedAtUtc { get; private set; }
 
@@ -139,7 +146,7 @@ public sealed class Remito : Entity<Guid>
             DateTime.UtcNow);
     }
 
-    public void AddItem(Guid? productId, string code, string description, decimal quantity, string unitMeasure = "u", bool billable = true)
+    public void AddItem(Guid? productId, string code, string description, decimal quantity, string unitMeasure = "u", bool billable = true, bool alreadyInvoiced = false)
     {
         var item = new RemitoItem(
             Guid.NewGuid(),
@@ -149,7 +156,7 @@ public sealed class Remito : Entity<Guid>
             description,
             quantity,
             unitMeasure,
-            billable);
+            billable && !alreadyInvoiced) { AlreadyInvoiced = alreadyInvoiced };
 
         _items.Add(item);
     }
@@ -160,9 +167,15 @@ public sealed class Remito : Entity<Guid>
     /// <summary>Se reabrió la orden de servicio para corregirla.</summary>
     public void ReopenService() => Status = InService;
 
-    public void Cancel()
+    /// <summary>Volvió todo: no queda nada para facturar.</summary>
+    public void MarkReturned() => Status = Returned;
+
+    public void Cancel(string reason, string by)
     {
         Status = "Cancelled";
+        CancelReason = reason;
+        CancelledBy = by;
+        CancelledAtUtc = DateTime.UtcNow;
     }
 }
 
@@ -206,6 +219,9 @@ public sealed class RemitoItem : Entity<Guid>
 
     /// <summary>Falso en lo que se entrega sin cargo (garantía, cortesía): no va a la factura.</summary>
     public bool Billable { get; private set; } = true;
+
+    /// <summary>Se facturó antes, directo desde el pedido: no se vuelve a facturar ni a descontar del stock.</summary>
+    public bool AlreadyInvoiced { get; internal set; }
 
     /// <summary>Repuesto cargado al cerrar la orden de servicio.</summary>
     public bool UsedInService { get; private set; }

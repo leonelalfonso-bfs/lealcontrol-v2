@@ -79,9 +79,9 @@ export function withCollections<T extends Invoice>(invoices: readonly T[], recei
     const totalCobrado = fromServer ? Number(inv.collected ?? 0) : computedCollected;
     // Una nota de crédito no es un saldo a cobrar: descuenta el de su factura original.
     const totalAcreditado = fromServer ? Number(inv.credited ?? 0) : isCreditNote ? 0 : credits.get(inv.id) ?? 0;
-    const settled = isCreditNote || isExchangeDifference;
+    const settled = isCreditNote || isExchangeDifference || inv.status === "Cancelled";
     const saldoPendiente = fromServer ? Number(inv.pending) : settled ? 0 : Math.max(0, inv.total - totalCobrado - totalAcreditado);
-    const isPaid = settled || (saldoPendiente <= 0.01 && inv.total > 0);
+    const isPaid = settled || (!inv.awaitsAuthorization && saldoPendiente <= 0.01 && inv.total > 0);
     const isPartial = !isPaid && totalCobrado + totalAcreditado > 0.01;
     const isPending = !isPaid && !isPartial;
     const paymentState: InvoiceCollection["paymentState"] = isPaid ? "Paid" : isPartial ? "Partial" : "Pending";

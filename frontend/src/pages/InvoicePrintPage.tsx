@@ -146,7 +146,8 @@ export function InvoicePrintPage() {
   // El número oficial lo asigna ARCA al autorizar: en borrador no se muestra uno provisorio.
   const hasCae = Boolean(invoice.cae) && !simulatedCae;
   const isDraft = invoice.status === "Draft" && !hasCae && !simulatedCae && invoice.invoiceType !== "Proforma";
-  const formattedVoucherNum = isDraft ? "Sin asignar" : String(invoice.invoiceNumber || 1).padStart(8, "0");
+  const isDiscarded = invoice.status === "Cancelled";
+  const formattedVoucherNum = isDraft || (isDiscarded && !hasCae) ? "Sin asignar" : String(invoice.invoiceNumber || 1).padStart(8, "0");
 
   const totalIva = (invoice.iva21 || 0) + (invoice.iva105 || 0) + (invoice.iva27 || 0);
   // En comprobantes B el IVA no se discrimina: los precios se muestran finales y el IVA
@@ -277,6 +278,11 @@ export function InvoicePrintPage() {
           <div style={{ border: "2px solid #b91c1c", color: "#991b1b", padding: "10px", marginBottom: "8px", fontWeight: 700, textAlign: "center" }}>
             SIN AUTORIZACIÓN FISCAL VERIFICADA. El CAE fue generado localmente por una versión anterior.
             Verificar en ARCA antes de usar este documento como comprobante fiscal.
+          </div>
+        )}
+        {isDiscarded && (
+          <div style={{ border: "2px solid #b91c1c", color: "#991b1b", padding: "6px", marginBottom: "8px", fontWeight: 700, textAlign: "center" }}>
+            ANULADO · DOCUMENTO SIN VALIDEZ{invoice.cancelReason ? ` · ${invoice.cancelReason}` : ""}
           </div>
         )}
         {isDraft && (

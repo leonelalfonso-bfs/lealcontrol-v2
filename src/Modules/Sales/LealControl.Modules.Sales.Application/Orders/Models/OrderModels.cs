@@ -14,7 +14,11 @@ public sealed record OrderLineDto(
     decimal TaxRate,
     bool IsOptional,
     decimal LineSubtotal,
-    Guid? SourceQuoteLineId = null);
+    Guid? SourceQuoteLineId = null,
+    /// <summary>En remitos vigentes, menos lo devuelto.</summary>
+    decimal RemittedQuantity = 0m,
+    /// <summary>En facturas vigentes (borradores incluidos) o entregado sin cargo.</summary>
+    decimal InvoicedQuantity = 0m);
 
 public sealed record OrderDto(
     Guid Id,
@@ -53,7 +57,9 @@ public sealed record OrderLineWriteModel(
     string CurrencyCode,
     decimal DiscountPercent,
     decimal TaxRate,
-    bool IsOptional);
+    bool IsOptional,
+    /// <summary>Al editar, el renglón existente. Sin Id es nuevo.</summary>
+    Guid? Id = null);
 
 public sealed record OrderWriteModel(
     Guid CustomerId,

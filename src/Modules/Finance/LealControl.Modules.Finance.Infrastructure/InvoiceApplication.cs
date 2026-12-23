@@ -49,6 +49,8 @@ internal static class InvoiceApplication
                 return "Una de las facturas ya no existe. Actualizá la pantalla y volvé a intentar.";
             var name = $"La factura {invoice.Number}";
             if (invoice.IsVoid) return $"{name} está anulada: no se puede {verb}.";
+            if (invoice.AwaitsAuthorization)
+                return $"{name} todavía es un borrador: autorizala en ARCA antes de cobrarla. Si el cliente ya pagó, cargá el cobro a cuenta y aplicalo después.";
             if (invoice.IsCreditNote) return $"{invoice.Number} es una nota de crédito: no se puede {verb}.";
             if (partyId is { } id && id != invoice.PartyId) return $"{name} es de otro {party}.";
             if (invoice.Currency == "ARS" && documentCurrency != "ARS")

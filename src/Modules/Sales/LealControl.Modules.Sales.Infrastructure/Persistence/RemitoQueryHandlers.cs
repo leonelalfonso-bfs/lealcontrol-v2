@@ -1,3 +1,4 @@
+using LealControl.Modules.Sales.Application.Orders;
 using LealControl.BuildingBlocks.Persistence;
 using System;
 using System.Collections.Generic;
@@ -33,6 +34,8 @@ internal sealed class RemitoConfiguration : IEntityTypeConfiguration<Remito>
         builder.Property(r => r.DriverLicense).HasMaxLength(64);
         builder.Property(r => r.Status).HasMaxLength(32).IsRequired();
         builder.Property(r => r.InvoiceNumber).HasMaxLength(32);
+        builder.Property(r => r.CancelReason).HasMaxLength(400);
+        builder.Property(r => r.CancelledBy).HasMaxLength(200);
 
         builder.HasMany(r => r.Items)
             .WithOne()
@@ -63,9 +66,11 @@ internal sealed class RemitoQueryHandlers
 {
     private readonly SalesDbContext _dbContext;
     private readonly ITenantContext _tenantContext;
+    private readonly OrderProgress _progress;
 
-    public RemitoQueryHandlers(SalesDbContext dbContext, ITenantContext tenantContext)
+    public RemitoQueryHandlers(SalesDbContext dbContext, ITenantContext tenantContext, OrderProgress progress)
     {
+        _progress = progress;
         _dbContext = dbContext;
         _tenantContext = tenantContext;
     }
@@ -123,6 +128,8 @@ internal sealed class RemitoQueryHandlers
         }
 
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        // Lo que ya se facturó directo desde el pedido, por renglón: se entrega sin facturarlo ni descontarlo de nuevo.
+        var invoicedAhead = new Dictionary<string, decimal>();
         if (request.OrderId is Guid orderId)
         {
             // Lock the source order until the delivery and stock movements are saved.
@@ -143,21 +150,15 @@ internal sealed class RemitoQueryHandlers
                 return Result<RemitoDto>.Failure(Error.Validation("Sales.Remito.InvalidOrder", "El pedido está cancelado o pertenece a otro cliente."));
             }
 
-            var previousRemitos = await _dbContext.Remitos
-                .Include(r => r.Items)
-                .AsNoTracking()
-                .Where(r => r.TenantId == tenantId && r.OrderId == orderId && r.Status != "Cancelled")
-                .ToListAsync(cancellationToken);
             // Los opcionales son repuestos posibles: no se entregan con el pedido, se cargan al cerrar el servicio.
             var ordered = order.Lines.Where(line => !line.IsOptional)
-                .GroupBy(line => DeliveryKey(line.ProductId, line.Description))
+                .GroupBy(OrderLineKey.For)
                 .ToDictionary(group => group.Key, group => group.Sum(line => line.Quantity));
-            var delivered = previousRemitos
-                .SelectMany(remito => remito.Items).Where(item => !item.UsedInService)
-                .GroupBy(item => DeliveryKey(item.ProductId, item.Description))
-                .ToDictionary(group => group.Key, group => group.Sum(item => item.Quantity));
+            var progress = (await _progress.ForAsync([order], cancellationToken))[orderId];
+            foreach (var (key, done) in progress) invoicedAhead[key] = done.InvoicedAhead;
+
             var requested = request.Items
-                .GroupBy(item => DeliveryKey(item.ProductId, item.Description))
+                .GroupBy(item => OrderLineKey.For(item.ProductId, item.Description))
                 .ToDictionary(group => group.Key, group => group.Sum(item => item.Quantity));
 
             foreach (var (key, quantity) in requested)
@@ -166,7 +167,7 @@ internal sealed class RemitoQueryHandlers
                 {
                     return Result<RemitoDto>.Failure(Error.Validation("Sales.Remito.ItemNotInOrder", "El remito contiene un ítem que no pertenece al pedido."));
                 }
-                var remaining = Math.Max(0m, orderedQuantity - delivered.GetValueOrDefault(key));
+                var remaining = Math.Max(0m, orderedQuantity - (progress.GetValueOrDefault(key) ?? OrderKeyProgress.None).Remitted);
                 if (quantity > remaining)
                 {
                     return Result<RemitoDto>.Failure(Error.Validation("Sales.Remito.ExceedsPending", "La cantidad a remitir supera el saldo pendiente del pedido. Pendiente: " + remaining + "."));
@@ -206,15 +207,19 @@ internal sealed class RemitoQueryHandlers
             request.Notes,
             request.ForService);
 
+        var toDispatch = new List<RemitoItemWriteDto>();
         foreach (var item in request.Items)
         {
-            remito.AddItem(
-                item.ProductId,
-                item.Code,
-                item.Description,
-                item.Quantity,
-                item.UnitMeasure,
-                item.Billable);
+            var key = OrderLineKey.For(item.ProductId, item.Description);
+            var ahead = Math.Min(item.Quantity, invoicedAhead.GetValueOrDefault(key));
+            if (ahead > 0)
+            {
+                invoicedAhead[key] -= ahead;
+                remito.AddItem(item.ProductId, item.Code, item.Description, ahead, item.UnitMeasure, alreadyInvoiced: true);
+            }
+            if (item.Quantity - ahead is not (> 0 and var rest)) continue;
+            remito.AddItem(item.ProductId, item.Code, item.Description, rest, item.UnitMeasure, item.Billable);
+            toDispatch.Add(item with { Quantity = rest });
         }
 
         _dbContext.Remitos.Add(remito);
@@ -222,7 +227,7 @@ internal sealed class RemitoQueryHandlers
             ?? await _dbContext.Warehouses.FirstOrDefaultAsync(w => w.TenantId == tenantId, cancellationToken);
 
         // A dispatch changes the balance and writes the same immutable ledger used by every stock circuit.
-        foreach (var item in request.Items)
+        foreach (var item in toDispatch)
         {
             Guid? prodId = item.ProductId;
             Product? product = null;
@@ -245,15 +250,9 @@ internal sealed class RemitoQueryHandlers
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await _progress.RefreshAsync(remito.OrderId, undone: false, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return Result<RemitoDto>.Success(MapToDto(remito));
-    }
-
-    private static string DeliveryKey(Guid? productId, string description)
-    {
-        if (productId is Guid id && id != Guid.Empty) return "P:" + id.ToString("N");
-        var clean = Regex.Replace(description ?? "", @"\s*\(S/N:.*\)\s*$", "", RegexOptions.IgnoreCase).Trim();
-        return "D:" + clean.ToUpperInvariant();
     }
 
     internal static RemitoDto MapToDto(Remito r)
@@ -285,7 +284,11 @@ internal sealed class RemitoQueryHandlers
                 i.UsedInService,
                 i.UnitPrice,
                 i.DiscountPercent,
-                i.TaxRate)).ToList(),
-            r.CreatedAtUtc);
+                i.TaxRate,
+                i.AlreadyInvoiced)).ToList(),
+            r.CreatedAtUtc,
+            r.CancelReason,
+            r.CancelledBy,
+            r.CancelledAtUtc);
     }
 }

@@ -1,3 +1,5 @@
+using LealControl.Modules.Sales.Application.Orders;
+using LealControl.Modules.Sales.Domain.Orders;
 using LealControl.BuildingBlocks.Persistence;
 using System;
 using System.Collections.Generic;
@@ -39,6 +41,8 @@ internal sealed class InvoiceConfiguration : IEntityTypeConfiguration<Invoice>
         builder.Property(i => i.FceCbu).HasMaxLength(22);
         builder.Property(i => i.FceAlias).HasMaxLength(20);
         builder.Property(i => i.FceTransferMode).HasMaxLength(3);
+        builder.Property(i => i.CancelReason).HasMaxLength(400);
+        builder.Property(i => i.CancelledBy).HasMaxLength(200);
         builder.HasIndex(i => new { i.TenantId, i.PointOfSale, i.InvoiceType, i.InvoiceNumber })
             .HasDatabaseName("UX_invoice_authorized_number").IsUnique()
             .HasFilter("\"Status\" = 'Authorized'");
@@ -66,6 +70,7 @@ internal sealed class InvoiceQueryHandlers
     : IRequestHandler<ListInvoicesQuery, Result<IReadOnlyList<InvoiceDto>>>,
       IRequestHandler<GetInvoiceByIdQuery, Result<InvoiceDto>>,
       IRequestHandler<CreateInvoiceCommand, Result<InvoiceDto>>,
+      IRequestHandler<DiscardInvoiceCommand, Result<InvoiceDto>>,
       IRequestHandler<AuthorizeInvoiceArcaCommand, Result<InvoiceDto>>
 {
     private readonly SalesDbContext _dbContext;
@@ -73,10 +78,12 @@ internal sealed class InvoiceQueryHandlers
 
     private readonly FiscalAuthorizationService _fiscalAuthorization;
     private readonly IConfiguration _configuration;
+    private readonly OrderProgress _progress;
 
     public InvoiceQueryHandlers(SalesDbContext dbContext, ITenantContext tenantContext,
-        FiscalAuthorizationService fiscalAuthorization, IConfiguration configuration)
+        FiscalAuthorizationService fiscalAuthorization, IConfiguration configuration, OrderProgress progress)
     {
+        _progress = progress;
         _dbContext = dbContext;
         _tenantContext = tenantContext;
         _fiscalAuthorization = fiscalAuthorization;
@@ -115,7 +122,8 @@ internal sealed class InvoiceQueryHandlers
         var list = await query.OrderByDescending(i => i.IssueDate).ThenByDescending(i => i.CreatedAtUtc)
             .ToListAsync(cancellationToken);
         var balances = await ReceivableBalances.ComputeAsync(_dbContext, tenantId, cancellationToken);
-        IReadOnlyList<InvoiceDto> dtos = list.Select(i => WithBalance(MapToDto(i), balances)).ToList();
+        var awaitsArca = DraftDebt.AwaitsArca(_dbContext);
+        IReadOnlyList<InvoiceDto> dtos = list.Select(i => WithBalance(MapToDto(i), balances) with { AwaitsAuthorization = awaitsArca && DraftDebt.IsAwaiting(i.InvoiceType, i.Status) }).ToList();
         return Result<IReadOnlyList<InvoiceDto>>.Success(dtos);
     }
 
@@ -134,7 +142,11 @@ internal sealed class InvoiceQueryHandlers
 
         var balances = await ReceivableBalances.ComputeAsync(_dbContext, tenantId, cancellationToken);
         var remitoIds = await _dbContext.Remitos.AsNoTracking().Where(r => r.TenantId == tenantId && r.InvoiceId == invoice.Id).Select(r => r.Id).ToListAsync(cancellationToken);
-        return Result<InvoiceDto>.Success(WithBalance(MapToDto(invoice), balances) with { RemitoIds = remitoIds });
+        return Result<InvoiceDto>.Success(WithBalance(MapToDto(invoice), balances) with
+        {
+            RemitoIds = remitoIds,
+            AwaitsAuthorization = DraftDebt.AwaitsArca(_dbContext) && DraftDebt.IsAwaiting(invoice.InvoiceType, invoice.Status)
+        });
     }
 
     private static InvoiceDto WithBalance(InvoiceDto dto, IReadOnlyDictionary<Guid, ReceivableBalance> balances) =>
@@ -153,6 +165,12 @@ internal sealed class InvoiceQueryHandlers
         var tenantId = _tenantContext.TenantId;
         if (request.Items is null || request.Items.Count == 0)
             return Result<InvoiceDto>.Failure(Error.Validation("Sales.Invoice.Empty", "La factura debe tener al menos un ítem."));
+        if (request.Items.Any(i => i.Quantity <= 0))
+            return Result<InvoiceDto>.Failure(Error.Validation("Sales.Invoice.Quantity", "Cada ítem necesita una cantidad mayor a cero. Para restar, usá el descuento o una nota de crédito."));
+        if (request.Items.Any(i => i.VatRate is not (0m or 10.5m or 21m or 27m)))
+            return Result<InvoiceDto>.Failure(Error.Validation("Sales.Invoice.VatRate", "Las alícuotas de IVA admitidas son 21 %, 10,5 %, 27 % o exento."));
+        if (request.DueDate.Date < (request.IssueDate ?? DateTime.UtcNow.AddHours(-3)).Date)
+            return Result<InvoiceDto>.Failure(Error.Validation("Sales.Invoice.DueDate", "El vencimiento no puede ser anterior a la fecha de emisión."));
         if (request.FiscalConcept is < 0 or > 3 ||
             (request.FiscalConcept is 2 or 3 &&
                 (!request.ServiceFrom.HasValue || !request.ServiceTo.HasValue ||
@@ -192,7 +210,7 @@ internal sealed class InvoiceQueryHandlers
                 (replacedAttempt is not null && replacedAttempt.Status != "Rejected"))
                 return Result<InvoiceDto>.Failure(Error.Validation("Sales.Invoice.NotReplaceable",
                     "Solo se puede corregir un borrador sin CAE cuyo envío ARCA haya sido rechazado."));
-            replaced.Cancel();
+            replaced.Cancel("Corregido: reemplazado por otro comprobante", "Sistema");
             // Se guarda antes: libera el saldo a acreditar, la diferencia de cambio y el remito.
             await _dbContext.SaveChangesAsync(cancellationToken);
         }
@@ -219,6 +237,7 @@ internal sealed class InvoiceQueryHandlers
                 return Result<InvoiceDto>.Failure(Error.Validation("Sales.Invoice.InvalidAssociation",
                     "La nota debe asociarse a una factura vigente del mismo cliente, moneda y letra."));
         }
+        var orderLines = new Dictionary<InvoiceItemWriteDto, Guid>(ReferenceEqualityComparer.Instance);
         var linkedRemitos = new List<LealControl.Modules.Sales.Domain.Remitos.Remito>();
         if (remitoIds.Count > 0)
         {
@@ -266,11 +285,41 @@ internal sealed class InvoiceQueryHandlers
                 "El pedido tiene una orden de servicio sin cerrar: cerrala con los repuestos usados antes de facturar."));
         }
         else if (request.OrderId is Guid directOrderId &&
-            await _dbContext.Remitos.AnyAsync(r => r.TenantId == tenantId &&
-                r.OrderId == directOrderId && r.Status != "Cancelled", cancellationToken))
+            await _dbContext.Remitos.AnyAsync(r => r.TenantId == tenantId && r.OrderId == directOrderId && r.InvoiceId == null &&
+                (r.Status == "Delivered" || r.Status == "InService") && r.Items.Any(i => i.Billable), cancellationToken))
         {
             return Result<InvoiceDto>.Failure(
                 Error.Validation("Sales.Invoice.UseRemito", "El pedido tiene remitos entregados o en servicio. Facturá desde el remito."));
+        }
+        else if (!isNote && request.OrderId is Guid toInvoiceId)
+        {
+            // Bloquea el pedido: dos personas no facturan a la vez lo mismo.
+            await _progress.LockAsync(toInvoiceId, cancellationToken);
+            var order = await _dbContext.Orders.Include(o => o.Lines).AsNoTracking()
+                .FirstOrDefaultAsync(o => o.Id == new OrderId(toInvoiceId) && o.TenantId == tenantId, cancellationToken);
+            if (order is null || order.CustomerId != request.CustomerId)
+                return Result<InvoiceDto>.Failure(Error.Validation("Sales.Invoice.InvalidOrder", "El pedido no existe o es de otro cliente."));
+            if (order.Status == OrderStatus.Cancelled)
+                return Result<InvoiceDto>.Failure(Error.Validation("Sales.Invoice.OrderCancelled", $"El pedido {order.OrderNumber} está cancelado: no se puede facturar."));
+            var progress = (await _progress.ForAsync([order], cancellationToken))[toInvoiceId];
+            var pending = order.Lines.Where(l => !l.IsOptional).GroupBy(OrderLineKey.For)
+                .ToDictionary(g => g.Key, g => g.Sum(l => l.Quantity) - (progress.GetValueOrDefault(g.Key) ?? OrderKeyProgress.None).Settled);
+            foreach (var item in request.Items)
+            {
+                var key = OrderLineKey.For(item.ProductId, item.Description);
+                var line = order.Lines.FirstOrDefault(l => !l.IsOptional && l.Id.Value == item.OrderLineId)
+                    ?? order.Lines.FirstOrDefault(l => !l.IsOptional && OrderLineKey.For(l) == key);
+                if (line is null)
+                    return Result<InvoiceDto>.Failure(Error.Validation("Sales.Invoice.ItemNotInOrder",
+                        $"\"{item.Description}\" no está en el pedido {order.OrderNumber}: agregalo primero al pedido, o facturalo aparte."));
+                orderLines[item] = line.Id.Value;
+                key = OrderLineKey.For(line);
+                if (item.Quantity > pending[key])
+                    return Result<InvoiceDto>.Failure(Error.Validation("Sales.Invoice.ExceedsOrder", pending[key] <= 0
+                        ? $"\"{line.Description}\" del pedido {order.OrderNumber} ya está facturado."
+                        : $"\"{line.Description}\": quedan {pending[key]:0.##} por facturar del pedido {order.OrderNumber}."));
+                pending[key] -= item.Quantity;
+            }
         }
 
         // Auto calculate next sequential invoice number for PointOfSale & InvoiceType
@@ -320,8 +369,12 @@ internal sealed class InvoiceQueryHandlers
                 item.Quantity,
                 item.UnitPrice,
                 item.VatRate,
-                item.RemitoItemId);
+                item.RemitoItemId,
+                orderLines.TryGetValue(item, out var orderLineId) ? orderLineId : null);
         }
+        if (invoice.Total < 0)
+            return Result<InvoiceDto>.Failure(Error.Validation("Sales.Invoice.Total", "El total no puede ser negativo."));
+        if (replaced is not null) invoice.Replaces(replaced.Id);
 
         if (exchangeDifference)
         {
@@ -445,8 +498,58 @@ internal sealed class InvoiceQueryHandlers
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+        if (!isNote)
+            foreach (var orderId in linkedRemitos.Select(r => r.OrderId).Append(invoice.OrderId).OfType<Guid>().Distinct().ToList())
+                await _progress.RefreshAsync(orderId, undone: replaced is not null, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
+        return Result<InvoiceDto>.Success(MapToDto(invoice));
+    }
+
+    public async Task<Result<InvoiceDto>> Handle(DiscardInvoiceCommand request, CancellationToken cancellationToken)
+    {
+        static Result<InvoiceDto> Fail(string code, string message) => Result<InvoiceDto>.Failure(Error.Validation("Sales.Invoice." + code, message));
+        var reason = (request.Reason ?? "").Trim();
+        if (reason.Length is 0 or > 400) return Fail("Reason", "Contá por qué se descarta, en hasta 400 letras.");
+        var tenantId = _tenantContext.TenantId;
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        // El mismo bloqueo que usa el envío a ARCA: no se descarta algo que se está autorizando.
+        await _dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $@"SELECT 1 FROM sales.invoices WHERE ""Id"" = {request.Id} AND ""TenantId"" = {tenantId.Value} FOR UPDATE", cancellationToken);
+        var invoice = await _dbContext.Invoices.Include(i => i.Items)
+            .FirstOrDefaultAsync(i => i.Id == request.Id && i.TenantId == tenantId, cancellationToken);
+        if (invoice is null) return Result<InvoiceDto>.Failure(Error.NotFound("Sales.Invoice.NotFound", "Comprobante no encontrado."));
+        if (invoice.Status == "Authorized" || invoice.Cae is not null)
+            return Fail("Authorized", "Ya está autorizada en ARCA: se anula con una nota de crédito.");
+        if (invoice.Status != "Draft") return Fail("NotDraft", "Solo se descarta un borrador.");
+        if (await _dbContext.FiscalAuthorizationAttempts.AnyAsync(a => a.TenantId == tenantId && a.InvoiceId == invoice.Id && a.Status != "Rejected", cancellationToken))
+            return Fail("Sent", "Este borrador tiene un envío a ARCA sin confirmar: consultá ARCA antes de descartarlo.");
+        if (await _dbContext.Invoices.AnyAsync(i => i.TenantId == tenantId && i.AssociatedInvoiceId == invoice.Id && i.Status != "Cancelled" && i.Status != "Rejected", cancellationToken))
+            return Fail("HasNotes", "Tiene notas de crédito o débito: descartalas primero.");
+        var balances = await ReceivableBalances.ComputeAsync(_dbContext, tenantId, cancellationToken);
+        if (balances.TryGetValue(invoice.Id, out var balance) && balance.Collected > 0)
+            return Fail("Collected", "Tiene cobros aplicados: anulá el recibo o quitale esta factura antes de descartarla.");
+        if (invoice.OrderId is Guid orderId && await _dbContext.Remitos.AnyAsync(r => r.TenantId == tenantId && r.OrderId == orderId
+                && r.Status != "Cancelled" && r.Items.Any(i => i.AlreadyInvoiced), cancellationToken) && invoice.Items.Any(i => i.OrderLineId != null))
+            return Fail("Delivered", "Lo que factura ya se entregó con un remito: anulá primero ese remito.");
+
+        // Lo que movió este comprobante, o el borrador que corrigió, vuelve atrás.
+        var chain = new List<Guid> { invoice.Id };
+        for (var previous = invoice.ReplacesInvoiceId; previous is Guid id && !chain.Contains(id);)
+        {
+            chain.Add(id);
+            previous = await _dbContext.Invoices.Where(i => i.Id == id && i.TenantId == tenantId).Select(i => i.ReplacesInvoiceId).FirstOrDefaultAsync(cancellationToken);
+        }
+        await RemitoStock.RevertAsync(_dbContext, tenantId, chain, ["Invoice", "CreditNote"],
+            (invoice.Id, invoice.InvoiceType.StartsWith("NC", StringComparison.Ordinal) ? "CreditNote" : "Invoice", invoice.FormattedNumber),
+            request.By, $"Borrador {invoice.FormattedNumber} descartado: {reason}", cancellationToken);
+        var remitos = await _dbContext.Remitos.Where(r => r.TenantId == tenantId && r.InvoiceId == invoice.Id).ToListAsync(cancellationToken);
+        foreach (var remito in remitos) remito.ClearInvoice();
+        invoice.Cancel(reason, request.By);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        foreach (var id in remitos.Select(r => r.OrderId).Append(invoice.OrderId).OfType<Guid>().Distinct().ToList())
+            await _progress.RefreshAsync(id, undone: true, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return Result<InvoiceDto>.Success(MapToDto(invoice));
     }
 
@@ -532,7 +635,8 @@ internal sealed class InvoiceQueryHandlers
                 item.NetSubtotal,
                 item.VatAmount,
                 item.Total,
-                item.RemitoItemId)).ToList(),
+                item.RemitoItemId,
+                item.OrderLineId)).ToList(),
             i.CreatedAtUtc,
             i.FiscalConcept,
             i.ServiceFrom,
@@ -544,7 +648,10 @@ internal sealed class InvoiceQueryHandlers
             i.FceCbu,
             i.FceAlias,
             i.FceTransferMode,
-            i.FceCancellation);
+            i.FceCancellation,
+            CancelReason: i.CancelReason,
+            CancelledBy: i.CancelledBy,
+            CancelledAtUtc: i.CancelledAtUtc);
     }
 
 }

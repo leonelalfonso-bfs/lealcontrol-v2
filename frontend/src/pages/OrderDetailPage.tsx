@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import { EmailComposer } from "../components/EmailComposer";
 import { EmailDeliveries } from "../components/EmailDeliveries";
+import { orderProgress } from "../lib/orderProgress";
 import { OrderServiceOrdersSection } from "../components/sales/OrderServiceOrdersSection";
 import { currencyLabels, label, type CustomerDetail, type Order, type OrderStatus } from "../api/types";
 
@@ -12,11 +13,10 @@ export function OrderDetailPage() {
   const [customer, setCustomer] = useState<CustomerDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [showEmail, setShowEmail] = useState(false);
   const [sentCount, setSentCount] = useState(0);
-  const [canRemit, setCanRemit] = useState<boolean | null>(null);
-  const [hasRemito, setHasRemito] = useState(false);
 
   const loadData = async () => {
     if (!id) return;
@@ -25,30 +25,6 @@ export function OrderDetailPage() {
       setError(null);
       const ord = await api.getOrder(id);
       setOrder(ord);
-      try {
-        const remitos = await api.listRemitos();
-        setHasRemito(remitos.some((r) => r.orderId === id && r.status !== "Cancelled"));
-        const keyFor = (productId: string | null | undefined, description: string) =>
-          productId ? "P:" + productId.toLowerCase() : "D:" + description.replace(/\s*\(S\/N:.*\)\s*$/i, "").trim().toUpperCase();
-        const ordered = new Map<string, number>();
-        const delivered = new Map<string, number>();
-        for (const line of ord.lines) {
-          if (line.isOptional) continue;
-          const key = keyFor(line.productId, line.description);
-          ordered.set(key, (ordered.get(key) ?? 0) + line.quantity);
-        }
-        for (const remito of remitos) {
-          if (remito.orderId !== id || remito.status.toLowerCase() === "cancelled") continue;
-          for (const item of remito.items) {
-            if (item.usedInService) continue;
-            const key = keyFor(item.productId, item.description);
-            delivered.set(key, (delivered.get(key) ?? 0) + item.quantity);
-          }
-        }
-        setCanRemit(ord.status !== "Cancelled" && [...ordered].some(([key, quantity]) => quantity > (delivered.get(key) ?? 0)));
-      } catch {
-        setCanRemit(null);
-      }
       if (ord.customerId && ord.customerId !== "00000000-0000-0000-0000-000000000000") {
         const cust = await api.getCustomer(ord.customerId).catch(() => null);
         setCustomer(cust);
@@ -68,10 +44,11 @@ export function OrderDetailPage() {
     if (!order) return;
     try {
       setUpdatingStatus(true);
+      setStatusError(null);
       const updated = await api.updateOrderStatus(order.id, newStatus);
       setOrder(updated);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error al actualizar el estado");
+      setStatusError(err instanceof Error ? err.message : "Error al actualizar el estado");
     } finally {
       setUpdatingStatus(false);
     }
@@ -87,9 +64,14 @@ export function OrderDetailPage() {
   const currLabel = currencyLabels[order.currency] ?? order.currency;
   const rate = order.currency === "USD_DIVISA" ? (order.exchangeRateUsdDivisa || 1487.5) : (order.exchangeRateUsdBillete || 1510);
   const totalArsEquivalent = order.total * rate;
+  const progress = orderProgress(order);
   const flow: OrderStatus[] = ["Draft", "Confirmed", "InPreparation", "Dispatched", "Delivered", "Invoiced"];
   const currentIndex = flow.indexOf(order.status);
-  const nextStatus = currentIndex >= 0 && currentIndex < flow.length - 1 ? flow[currentIndex + 1] : null;
+  // Facturado por adelantado: lo que falta entregar no se tilda.
+  const done = (step: OrderStatus, index: number) => currentIndex > index
+    && !(step === "Delivered" && progress.toDeliver) && !(step === "Dispatched" && progress.toDeliver && !progress.remitted);
+  // A Facturado pasa solo, cuando se factura todo.
+  const nextStatus = currentIndex >= 0 && currentIndex < flow.length - 2 ? flow[currentIndex + 1] : null;
 
   return (
     <>
@@ -130,19 +112,16 @@ export function OrderDetailPage() {
         <div className="row" style={{ gap: 10 }}>
           <button type="button" className="btn" onClick={() => setShowEmail(true)}>✉ Enviar por email</button>
           {showEmail && <EmailComposer context={{ entityType: "Order", entityId: order.id, to: contact?.email || customer?.email || undefined, subject: `Pedido de venta ${order.orderNumber}`, body: `Hola,\n\nCompartimos la confirmación del pedido de venta ${order.orderNumber}, por un total de ${currLabel} ${order.total.toLocaleString("es-AR")}.\n\nSaludos.\n` }} onClose={() => setShowEmail(false)} onSent={() => setSentCount((n) => n + 1)} />}
-          {canRemit === true ? (
+          {progress.toDeliver && (
             <Link className="btn" to={"/remitos/nuevo?order_id=" + order.id}>
               🚚 Generar Remito
             </Link>
-          ) : (
-            <span className="badge" title={canRemit === false ? "El pedido ya fue remitido por completo" : "No se pudo consultar el saldo de entrega"}>
-              {canRemit === false ? "Pedido remitido" : "Entrega no disponible"}
-            </span>
           )}
-          <Link className="btn" to={hasRemito ? "/remitos" : "/facturas/nueva?order_id=" + order.id}
-           >
-            {hasRemito ? "📄 Facturar desde remito" : "📄 Emitir Factura"}
-          </Link>
+          {progress.toInvoice && (
+            <Link className="btn" to={progress.remitted ? "/remitos" : "/facturas/nueva?order_id=" + order.id}>
+              {progress.remitted ? "📄 Facturar desde remito" : "📄 Emitir Factura"}
+            </Link>
+          )}
           <button
             type="button"
             className="btn ghost"
@@ -150,11 +129,15 @@ export function OrderDetailPage() {
           >
             🖨️ Imprimir / PDF
           </button>
-          <Link className="btn ghost" to={`/pedidos/${order.id}/editar`}>
-            ✏️ Editar
-          </Link>
+          {order.status !== "Cancelled" && (
+            <Link className="btn ghost" to={`/pedidos/${order.id}/editar`}>
+              ✏️ Editar
+            </Link>
+          )}
         </div>
       </div>
+
+      {statusError && <div className="alert" role="alert">{statusError}</div>}
 
       {/* Progress Stepper Bar */}
       <div className="card pad" style={{ marginBottom: 24 }}>
@@ -163,16 +146,23 @@ export function OrderDetailPage() {
           {flow.map((st, index) => (
             <div
               key={st}
-              className={`sales-step ${order.status === st ? "active" : ""} ${currentIndex > index ? "complete" : ""}`}
+              className={`sales-step ${order.status === st ? "active" : ""} ${done(st, index) ? "complete" : ""}`}
               style={{ flex: 1 }}
             >
-              <span>{currentIndex > index ? "✓" : index + 1}</span>{label(st)}
+              <span>{done(st, index) ? "✓" : index + 1}</span>{label(st)}
             </div>
           ))}
         </div>
+        <p className="muted" style={{ margin: "12px 0 0" }}>
+          {order.status === "Cancelled" ? "Pedido cancelado."
+            : progress.toDeliver || progress.toInvoice
+              ? `Falta ${[progress.toDeliver && "entregar", progress.toInvoice && "facturar"].filter(Boolean).join(" y ")}: el detalle está en los renglones.`
+              : "Entregado y facturado por completo."}
+          {" "}El estado avanza solo al hacer remitos y facturas.
+        </p>
         <div className="toolbar" style={{ marginTop: 14 }}>
           {nextStatus && order.status !== "Cancelled" && <button type="button" className="btn" disabled={updatingStatus} onClick={() => changeStatus(nextStatus)}>Avanzar a {label(nextStatus)}</button>}
-          {(["Draft", "Confirmed", "InPreparation"] as OrderStatus[]).includes(order.status) && <button type="button" className="btn danger" disabled={updatingStatus} onClick={() => { if (confirm("¿Cancelar este pedido? La acción quedará cerrada.")) changeStatus("Cancelled"); }}>Cancelar pedido</button>}
+          {(["Draft", "Confirmed", "InPreparation"] as OrderStatus[]).includes(order.status) && !progress.remitted && !progress.invoiced && <button type="button" className="btn danger" disabled={updatingStatus} onClick={() => { if (confirm("¿Cancelar este pedido? La acción quedará cerrada.")) changeStatus("Cancelled"); }}>Cancelar pedido</button>}
         </div>
       </div>
 
@@ -242,6 +232,8 @@ export function OrderDetailPage() {
               <tr>
                 <th>Descripción</th>
                 <th>Cant.</th>
+                <th>Remitido</th>
+                <th>Facturado</th>
                 <th>Precio Unit. ({isUsd ? "U$D" : "ARS $"})</th>
                 <th>Dto %</th>
                 <th>IVA %</th>
@@ -256,6 +248,8 @@ export function OrderDetailPage() {
                     {l.isOptional && <span className="muted" style={{ marginLeft: 6 }}>(repuesto posible: no suma al total)</span>}
                   </td>
                   <td>{l.quantity}</td>
+                  <td>{l.isOptional ? "—" : <span className={l.remittedQuantity >= l.quantity ? "t-ok" : "t-warn"}>{l.remittedQuantity.toLocaleString("es-AR")}</span>}</td>
+                  <td>{l.isOptional ? "—" : <span className={l.invoicedQuantity >= l.quantity ? "t-ok" : "t-warn"}>{l.invoicedQuantity.toLocaleString("es-AR")}</span>}</td>
                   <td>
                     {isUsd ? "U$D " : "ARS $"}
                     {l.unitPrice.toLocaleString("es-AR", { minimumFractionDigits: 2 })}

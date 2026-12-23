@@ -81,18 +81,8 @@ public static class ServiceOrderClosingEndpoints
             if (!order.IsSuccess) problem ??= "No se encontró el pedido de venta.";
             else
             {
-                var delivered = (await sales.Remitos.AsNoTracking().Include(r => r.Items)
-                        .Where(r => r.TenantId == new TenantId(tenantId) && r.OrderId == salesOrderId && r.Status != "Cancelled").ToListAsync(ct))
-                    .SelectMany(r => r.Items).Where(i => !i.UsedInService)
-                    .GroupBy(i => DeliveryKey(i.ProductId, i.Description))
-                    .ToDictionary(g => g.Key, g => g.Sum(i => i.Quantity));
                 foreach (var line in order.Value.Lines.Where(l => !l.IsOptional))
-                {
-                    var key = DeliveryKey(line.ProductId, line.Description);
-                    var done = Math.Min(line.Quantity, delivered.GetValueOrDefault(key));
-                    delivered[key] = delivered.GetValueOrDefault(key) - done;
-                    lines.Add(new PendingOrderLine(line.Id, line.ProductId, line.Description, line.Quantity, done, line.Quantity - done));
-                }
+                    lines.Add(new PendingOrderLine(line.Id, line.ProductId, line.Description, line.Quantity, line.RemittedQuantity, line.Quantity - line.RemittedQuantity));
             }
         }
         return (new ServiceOrderRemitoPreview(problem is null, problem, o.SalesOrderId, o.SalesOrderNumber, lines.ToArray()), o);

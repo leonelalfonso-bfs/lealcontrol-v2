@@ -104,6 +104,13 @@ public static class InvoiceEndpoints
             return res.IsSuccess ? Results.Created($"/api/v1/sales/invoices/{res.Value.Id}", res.Value) : Results.BadRequest(res.Error);
         });
 
+        group.MapPost("/{id:guid}/discard", async (Guid id, CancelDocumentRequest body, HttpContext http, ISender sender, CancellationToken cancellationToken) =>
+        {
+            var by = http.User.FindFirst("name")?.Value ?? http.User.FindFirst("email")?.Value ?? "Usuario";
+            var res = await sender.Send(new DiscardInvoiceCommand(id, body.Reason ?? "", by), cancellationToken);
+            return res.IsSuccess ? Results.Ok(res.Value) : Results.BadRequest(res.Error);
+        });
+
         group.MapPost("/{id:guid}/authorize-arca", async (Guid id, ISender sender, CancellationToken cancellationToken) =>
         {
             var res = await sender.Send(new AuthorizeInvoiceArcaCommand(id), cancellationToken);

@@ -580,6 +580,21 @@ CREATE INDEX IF NOT EXISTS "IX_remito_return_items_RemitoItemId"
                 ADD COLUMN IF NOT EXISTS "CustomerPurchaseOrder" character varying(100);
             ALTER TABLE sales.order_lines
                 ADD COLUMN IF NOT EXISTS "SourceQuoteLineId" uuid;
+            ALTER TABLE sales.invoice_items ADD COLUMN IF NOT EXISTS "OrderLineId" uuid;
+            ALTER TABLE sales.invoices ADD COLUMN IF NOT EXISTS "ReplacesInvoiceId" uuid;
+            ALTER TABLE sales.invoices ADD COLUMN IF NOT EXISTS "CancelReason" character varying(400);
+            ALTER TABLE sales.invoices ADD COLUMN IF NOT EXISTS "CancelledBy" character varying(200);
+            ALTER TABLE sales.invoices ADD COLUMN IF NOT EXISTS "CancelledAtUtc" timestamp with time zone;
+            ALTER TABLE sales.remitos ADD COLUMN IF NOT EXISTS "CancelReason" character varying(400);
+            ALTER TABLE sales.remitos ADD COLUMN IF NOT EXISTS "CancelledBy" character varying(200);
+            ALTER TABLE sales.remitos ADD COLUMN IF NOT EXISTS "CancelledAtUtc" timestamp with time zone;
+            ALTER TABLE sales.remito_items ADD COLUMN IF NOT EXISTS "AlreadyInvoiced" boolean NOT NULL DEFAULT false;
+            -- Los remitos que ya se habían devuelto enteros dejan de figurar pendientes de facturar.
+            UPDATE sales.remitos r SET "Status" = 'Returned'
+            WHERE r."Status" = 'Delivered' AND r."InvoiceId" IS NULL
+              AND EXISTS (SELECT 1 FROM sales.remito_returns x WHERE x."RemitoId" = r."Id")
+              AND NOT EXISTS (SELECT 1 FROM sales.remito_items i WHERE i."RemitoId" = r."Id" AND i."Quantity" >
+                  COALESCE((SELECT SUM(ri."Quantity") FROM sales.remito_return_items ri WHERE ri."RemitoItemId" = i."Id"), 0));
             """, cancellationToken);
 
         if (schemaError is not null)

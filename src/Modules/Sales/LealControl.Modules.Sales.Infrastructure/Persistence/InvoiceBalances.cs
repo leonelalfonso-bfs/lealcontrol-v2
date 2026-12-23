@@ -17,8 +17,10 @@ internal sealed class InvoiceBalances(SalesDbContext db) : IInvoiceBalances
             .Select(i => new { i.Id, i.CustomerId, i.InvoiceType, i.FormattedNumber, i.Status, i.Currency, i.ExchangeRate, i.Total })
             .ToListAsync(ct);
         var balances = await ReceivableBalances.ComputeAsync(db, tenant, ct);
+        var awaitsArca = DraftDebt.AwaitsArca(db);
         return invoices.ToDictionary(i => i.Id, i => new InvoiceBalance(i.Id, i.CustomerId, i.InvoiceType, i.FormattedNumber, i.Status,
-            i.Currency, i.ExchangeRate, i.Total, balances.TryGetValue(i.Id, out var b) ? b.Pending : 0m));
+            i.Currency, i.ExchangeRate, i.Total, balances.TryGetValue(i.Id, out var b) ? b.Pending : 0m,
+            awaitsArca && DraftDebt.IsAwaiting(i.InvoiceType, i.Status)));
     }
 
     public async Task<IReadOnlyDictionary<Guid, InvoiceBalance>?> PayablesAsync(Guid tenantId, IReadOnlyCollection<Guid> purchaseInvoiceIds, CancellationToken ct)
