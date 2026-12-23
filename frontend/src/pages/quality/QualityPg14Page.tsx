@@ -14,7 +14,7 @@ import type {
   QualityPg14UnifiedAsset
 } from "../../api/types/quality";
 import { excelDate, exportToExcel, type ExcelColumn } from "../../components/ExcelTools";
-import { todayAr } from "../../lib/dates";
+import { todayAr, civilDate } from "../../lib/dates";
 import {
   CHECK_RESULT,
   EQUIPMENT_KIND,
@@ -97,8 +97,8 @@ function printCalibrationLabel(asset: QualityPg14UnifiedAsset) {
   <div class="row"><strong>Descripción:</strong> ${esc(asset.description || "—")}</div>
   <div class="row"><strong>Serie:</strong> ${esc(asset.serialNumber || "—")}</div>
   <div class="row"><strong>Certificado:</strong> ${esc(asset.certificateNumber || "—")}</div>
-  <div class="row"><strong>Calibración:</strong> ${esc(asset.calibrationDate ? new Date(asset.calibrationDate).toLocaleDateString("es-AR") : "—")}</div>
-  <div class="row"><strong>Vence:</strong> ${esc(asset.expirationDate ? new Date(asset.expirationDate).toLocaleDateString("es-AR") : "—")}</div>
+  <div class="row"><strong>Calibración:</strong> ${esc(asset.calibrationDate ? civilDate(asset.calibrationDate) : "—")}</div>
+  <div class="row"><strong>Vence:</strong> ${esc(asset.expirationDate ? civilDate(asset.expirationDate) : "—")}</div>
   <div class="muted">Copia no controlada · Sistema de Gestión de Calidad</div>
 </div>
 <script>window.onload=function(){window.print();}</script>
@@ -108,7 +108,7 @@ function printCalibrationLabel(asset: QualityPg14UnifiedAsset) {
 
 function fmtDate(d?: string | null) {
   if (!d) return "—";
-  return new Date(d).toLocaleDateString("es-AR");
+  return civilDate(d);
 }
 
 export function QualityPg14Page() {

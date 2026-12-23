@@ -11,7 +11,7 @@ import type {
 } from "../../api/types/quality";
 import { excelDate, exportToExcel, type ExcelColumn } from "../../components/ExcelTools";
 
-import { todayAr } from "../../lib/dates";
+import { todayAr, civilDate } from "../../lib/dates";
 type Tab = "r01" | "r02" | "r03" | "r04";
 
 const TABS: { id: Tab; label: string }[] = [
@@ -53,7 +53,7 @@ function parseTab(v: string | null): Tab {
 
 function fmtDate(d?: string | null) {
   if (!d) return "—";
-  return new Date(d).toLocaleDateString("es-AR");
+  return civilDate(d);
 }
 
 export function QualityPg06Page() {

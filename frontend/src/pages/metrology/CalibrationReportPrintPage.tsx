@@ -4,6 +4,7 @@ import { api } from "../../api/client";
 import type { CalibrationReport, MetrologyEquipment, MetrologyInstrument, CompanySettings } from "../../api/types";
 import { loadHtml2Pdf } from "../../utils/loadHtml2Pdf";
 import { labelOf, METROLOGY_OPERATION, METROLOGY_REPORT_STATUS, METROLOGY_VERDICT, INDICATOR_TYPE } from "../quality/qualityLabels";
+import { civilDate } from "../../lib/dates";
 
 export function CalibrationReportPrintPage() {
   const { id } = useParams<{ id: string }>();
@@ -107,7 +108,7 @@ export function CalibrationReportPrintPage() {
   const tempVal = (report as any).temperatureCelsius ?? report.ambientTemperature ?? 20;
   const companyName = company?.legalName || company?.tradeName || "LEAL CONTROL ERP";
   const assayDateLabel = report.calibrationDate
-    ? new Date(report.calibrationDate).toLocaleDateString("es-AR")
+    ? civilDate(report.calibrationDate)
     : "—";
 
   const stampPdfChrome = (pdf: any) => {
@@ -378,7 +379,7 @@ export function CalibrationReportPrintPage() {
             {certNumber}
           </div>
           <div style={{ fontSize: "0.8rem", color: "#444" }}>
-            Fecha de Ensayo: {report.calibrationDate ? new Date(report.calibrationDate).toLocaleDateString("es-AR") : "—"}
+            Fecha de Ensayo: {report.calibrationDate ? civilDate(report.calibrationDate) : "—"}
           </div>
         </div>
       </div>
@@ -442,7 +443,7 @@ export function CalibrationReportPrintPage() {
                   <div style={{ color: "#444", fontSize: "0.78rem" }}>
                     ↳ Aprob. Modelo: <strong>{(equipment as any).platformApprovalCode || "—"}</strong>
                     {(equipment as any).platformApprovalNumber ? ` • Disposición: ${(equipment as any).platformApprovalNumber}` : ""}
-                    {(equipment as any).platformApprovalDate ? ` (Fecha: ${new Date((equipment as any).platformApprovalDate).toLocaleDateString("es-AR")})` : ""}
+                    {(equipment as any).platformApprovalDate ? ` (Fecha: ${civilDate((equipment as any).platformApprovalDate)})` : ""}
                   </div>
                 )}
               </div>
@@ -452,7 +453,7 @@ export function CalibrationReportPrintPage() {
                   <div style={{ color: "#444", fontSize: "0.78rem" }}>
                     ↳ Aprob. Modelo: <strong>{(equipment as any).indicator1ApprovalCode || "—"}</strong>
                     {(equipment as any).indicator1ApprovalNumber ? ` • Disposición: ${(equipment as any).indicator1ApprovalNumber}` : ""}
-                    {(equipment as any).indicator1ApprovalDate ? ` (Fecha: ${new Date((equipment as any).indicator1ApprovalDate).toLocaleDateString("es-AR")})` : ""}
+                    {(equipment as any).indicator1ApprovalDate ? ` (Fecha: ${civilDate((equipment as any).indicator1ApprovalDate)})` : ""}
                   </div>
                 )}
               </div>
@@ -463,7 +464,7 @@ export function CalibrationReportPrintPage() {
                     <div style={{ color: "#444", fontSize: "0.78rem" }}>
                       ↳ Aprob. Modelo: <strong>{(equipment as any).indicator2ApprovalCode || "—"}</strong>
                       {(equipment as any).indicator2ApprovalNumber ? ` • Disposición: ${(equipment as any).indicator2ApprovalNumber}` : ""}
-                      {(equipment as any).indicator2ApprovalDate ? ` (Fecha: ${new Date((equipment as any).indicator2ApprovalDate).toLocaleDateString("es-AR")})` : ""}
+                      {(equipment as any).indicator2ApprovalDate ? ` (Fecha: ${civilDate((equipment as any).indicator2ApprovalDate)})` : ""}
                     </div>
                   )}
                 </div>
@@ -491,7 +492,7 @@ export function CalibrationReportPrintPage() {
             <strong>Termómetro:</strong> {thermometer.code}
             {thermometer.certificateNumber ? ` · Cert. ${thermometer.certificateNumber}` : ""}
             {thermometer.expirationDate
-              ? ` · vence ${new Date(thermometer.expirationDate).toLocaleDateString("es-AR")}`
+              ? ` · vence ${civilDate(thermometer.expirationDate)}`
               : ""}
             {thermometer.traceabilityLab ? ` · ${thermometer.traceabilityLab}` : ""}
           </div>

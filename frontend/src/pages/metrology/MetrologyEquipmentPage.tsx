@@ -4,6 +4,7 @@ import { api } from "../../api/client";
 import type { MetrologyEquipment, CustomerSummary } from "../../api/types";
 import { CustomerPicker } from "../../components/pickers";
 import { askReason } from "../../lib/askReason";
+import { civilDate } from "../../lib/dates";
 
 export function MetrologyEquipmentPage() {
   const [equipments, setEquipments] = useState<MetrologyEquipment[]>([]);
@@ -229,7 +230,7 @@ export function MetrologyEquipmentPage() {
                       <td>
                         {eq.nextCalibrationDate ? (
                           <span className="t-small" style={{ color: isExpired ? "#dc2626" : "inherit", fontWeight: isExpired ? 800 : 500 }}>
-                            {new Date(eq.nextCalibrationDate).toLocaleDateString("es-AR")}
+                            {civilDate(eq.nextCalibrationDate)}
                             {isExpired && " ⚠️ Vencida"}
                           </span>
                         ) : (

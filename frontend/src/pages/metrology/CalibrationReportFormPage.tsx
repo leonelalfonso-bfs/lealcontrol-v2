@@ -7,7 +7,7 @@ import { assaysForMode, METROLOGY_ASSAYS } from "./metrologyScope";
 import { SearchField } from "../../components/ui/SearchField";
 import { matchesSearch } from "../../lib/search";
 
-import { todayAr } from "../../lib/dates";
+import { todayAr, civilDate } from "../../lib/dates";
 export type FidelityTrial = {
   initialZero: string;
   indication: string;
@@ -1136,7 +1136,7 @@ export function CalibrationReportFormPage() {
                     {thermometers.map((t) => (
                       <option key={t.id} value={t.id}>
                         {t.code} · {t.certificateNumber || "sin cert."}
-                        {t.expirationDate ? ` · vence ${new Date(t.expirationDate).toLocaleDateString("es-AR")}` : ""}
+                        {t.expirationDate ? ` · vence ${civilDate(t.expirationDate)}` : ""}
                       </option>
                     ))}
                   </select>

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { api } from "../api/client";
 import type { GrainContract, GrainPriceFixation, GrainDelivery } from "../api/types";
+import { civilDate } from "../lib/dates";
 
 export function GrainContractDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -323,7 +324,7 @@ export function GrainContractDetailPage() {
                 {fixations.map((f) => (
                   <tr key={f.id}>
                     <td><strong>{f.fixationNumber}</strong></td>
-                    <td>{new Date(f.fixationDateUtc).toLocaleDateString("es-AR")}</td>
+                    <td>{civilDate(f.fixationDateUtc)}</td>
                     <td><strong>{f.fixedTons.toLocaleString("es-AR")} Tn</strong></td>
                     <td>{f.currency} {f.pricePerTon.toLocaleString("es-AR")}</td>
                     <td><strong className="t-ok">USD {f.brokerageAmount.toLocaleString("es-AR")}</strong></td>

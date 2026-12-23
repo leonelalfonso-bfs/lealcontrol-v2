@@ -5,6 +5,7 @@ import type { CompanySettings } from "../../api/types";
 import type { QualityComplaint } from "../../api/types/quality";
 import { loadHtml2Pdf } from "../../utils/loadHtml2Pdf";
 import { COMPLAINT_CHANNEL, labelOf } from "./qualityLabels";
+import { civilDate } from "../../lib/dates";
 
 const STATUS_LABEL: Record<string, string> = {
   Open: "Registrada",
@@ -18,7 +19,7 @@ const STATUS_LABEL: Record<string, string> = {
 
 function fmt(d?: string | null) {
   if (!d) return "—";
-  return new Date(d).toLocaleDateString("es-AR");
+  return civilDate(d);
 }
 
 /** Impresión / PDF de una instancia PG03-R01 (formato tipo planilla SGC). */

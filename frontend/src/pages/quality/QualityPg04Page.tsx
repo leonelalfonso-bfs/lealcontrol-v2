@@ -4,9 +4,9 @@ import { api } from "../../api/client";
 import type { QualityInternalAudit } from "../../api/types/quality";
 import { excelDate, exportToExcel, type ExcelColumn } from "../../components/ExcelTools";
 
-import { todayAr } from "../../lib/dates";
+import { todayAr, civilDate } from "../../lib/dates";
 const dateInput = (value?: string | null) => value?.slice(0, 10) || "";
-const dateLabel = (value?: string | null) => value ? new Date(value).toLocaleDateString("es-AR") : "—";
+const dateLabel = (value?: string | null) => value ? civilDate(value) : "—";
 const isoDate = (value: string) => new Date(`${value}T12:00:00Z`).toISOString();
 const backups = [
   { code: "PG04-R02", label: "Plan de auditoría", key: "planFileId" },

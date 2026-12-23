@@ -6,7 +6,7 @@ import { excelDate, exportToExcel, type ExcelColumn } from "../../components/Exc
 import { COMPLAINT_CHANNEL, labelOf } from "./qualityLabels";
 import { QualityAuditHistory } from "./QualityAuditHistory";
 import { usePresentationMode } from "../../context/PresentationModeContext";
-import { todayAr } from "../../lib/dates";
+import { todayAr, civilDate } from "../../lib/dates";
 
 const STATUS_LABEL: Record<string, string> = {
   Open: "Registrada",
@@ -336,11 +336,11 @@ export function QualityPg03R01Page() {
                       <td><strong>{r.number}</strong></td>
                       <td>
                         {r.partyName}
-                        <div className="muted t-small">{new Date(r.receivedAt).toLocaleDateString("es-AR")}</div>
+                        <div className="muted t-small">{civilDate(r.receivedAt)}</div>
                       </td>
                       <td>{statusLabel(r.status)}</td>
                       <td style={{ color: r.isOverdue ? "#b91c1c" : undefined, fontWeight: r.isOverdue ? 700 : undefined }}>
-                        {r.currentDueAt ? new Date(r.currentDueAt).toLocaleDateString("es-AR") : "—"}
+                        {r.currentDueAt ? civilDate(r.currentDueAt) : "—"}
                         {r.isOverdue ? " · vencido" : ""}
                       </td>
                     </tr>
@@ -471,10 +471,10 @@ export function QualityPg03R01Page() {
               )}
 
               <div className="muted t-small" style={{ marginTop: 16 }}>
-                SLA: registro {new Date(selected.registerDueAt).toLocaleDateString("es-AR")} ·
-                validación {new Date(selected.validateDueAt).toLocaleDateString("es-AR")} ·
-                investigación {new Date(selected.investigateDueAt).toLocaleDateString("es-AR")} ·
-                cierre {new Date(selected.closeDueAt).toLocaleDateString("es-AR")}
+                SLA: registro {civilDate(selected.registerDueAt)} ·
+                validación {civilDate(selected.validateDueAt)} ·
+                investigación {civilDate(selected.investigateDueAt)} ·
+                cierre {civilDate(selected.closeDueAt)}
               </div>
 
               <QualityAuditHistory entityType="Complaint" entityId={selected.id} />

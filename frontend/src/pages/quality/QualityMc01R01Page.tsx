@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../../api/client";
 import type { QualityConfidentialityCommitment } from "../../api/types/quality";
 import { EQUIPMENT_STATUS, labelOf } from "./qualityLabels";
-import { todayAr } from "../../lib/dates";
+import { todayAr, civilDate } from "../../lib/dates";
 
 type Variant = "MC01-R01" | "MC01-R02";
 
@@ -219,7 +219,7 @@ export function QualityConfidentialityRecordPage({ variant }: Props) {
                     </td>
                     {meta.showOrganization && <td>{r.organization || "—"}</td>}
                     <td>{r.personRole || "—"}</td>
-                    <td>{r.signedAt ? new Date(r.signedAt).toLocaleDateString("es-AR") : "—"}</td>
+                    <td>{r.signedAt ? civilDate(r.signedAt) : "—"}</td>
                     <td>
                       {r.signedFileId ? (
                         <button

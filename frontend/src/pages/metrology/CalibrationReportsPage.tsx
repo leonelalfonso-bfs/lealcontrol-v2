@@ -4,6 +4,7 @@ import { api } from "../../api/client";
 import { useAuth } from "../../context/AuthContext";
 import type { CalibrationReport } from "../../api/types";
 import { labelOf, METROLOGY_REPORT_STATUS, METROLOGY_VERDICT } from "../quality/qualityLabels";
+import { civilDate } from "../../lib/dates";
 
 function certNumberOf(r: CalibrationReport): string {
   return (r as { certificateNumber?: string }).certificateNumber || r.reportNumber || "—";
@@ -187,7 +188,7 @@ export function CalibrationReportsPage() {
                           </div>
                         )}
                       </td>
-                      <td>{new Date(r.calibrationDate).toLocaleDateString("es-AR")}</td>
+                      <td>{civilDate(r.calibrationDate)}</td>
                       <td>
                         <strong>{r.equipmentCode}</strong>
                         <div className="muted t-small">{r.equipmentDescription}</div>

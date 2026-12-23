@@ -4,6 +4,7 @@ import { HrTabs } from "../components/hr/HrTabs";
 import { api, type HrArea } from "../api/client";
 import { FileAttachment } from "../components/FileAttachment";
 import { type ProcedureManual } from "../api/types";
+import { civilDate } from "../lib/dates";
 
 
 export function ProcedureManualsPage() {
@@ -148,7 +149,7 @@ export function ProcedureManualsPage() {
                     </td>
                     <td className="t-center t-strong">{m.version}</td>
                     <td className="muted t-center t-small">
-                      {m.effectiveDate ? new Date(m.effectiveDate).toLocaleDateString("es-AR") : "—"}
+                      {m.effectiveDate ? civilDate(m.effectiveDate) : "—"}
                     </td>
                     <td className="t-center">
                       <span

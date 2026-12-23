@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../../api/client";
 import type { MetrologyInstrument } from "../../api/types";
 import { askReason } from "../../lib/askReason";
+import { civilDate } from "../../lib/dates";
 
 const emptyForm = {
   code: "",
@@ -95,8 +96,8 @@ export function MetrologyInstrumentsPage() {
                       <div className="muted t-small">{[i.brand, i.model, i.serialNumber].filter(Boolean).join(" · ")}</div>
                     </td>
                     <td>{i.certificateNumber || "—"}</td>
-                    <td>{i.calibrationDate ? new Date(i.calibrationDate).toLocaleDateString("es-AR") : "—"}</td>
-                    <td>{i.expirationDate ? new Date(i.expirationDate).toLocaleDateString("es-AR") : "—"}</td>
+                    <td>{i.calibrationDate ? civilDate(i.calibrationDate) : "—"}</td>
+                    <td>{i.expirationDate ? civilDate(i.expirationDate) : "—"}</td>
                     <td><span className={`badge ${i.status === "Valid" ? "ok" : "warn"}`}>{i.status}</span></td>
                     <td className="t-right" style={{ whiteSpace: "nowrap" }}>
                       <Link to={`/metrologia/instrumentos/${i.id}`} className="btn ghost compact">Editar</Link>

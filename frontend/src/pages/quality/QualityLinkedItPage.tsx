@@ -9,6 +9,7 @@ import {
   METROLOGY_REPORT_STATUS,
   METROLOGY_VERDICT
 } from "./qualityLabels";
+import { civilDate } from "../../lib/dates";
 
 const IT_TITLES: Record<string, string> = {
   IT01: "Balanzas de Alta Capacidad Cargas Rodantes",
@@ -58,7 +59,7 @@ function verdictLabel(r: CalibrationReport): string {
 
 function fmtDate(d?: string | null) {
   if (!d) return "—";
-  return new Date(d).toLocaleDateString("es-AR");
+  return civilDate(d);
 }
 
 export function QualityLinkedItPage() {

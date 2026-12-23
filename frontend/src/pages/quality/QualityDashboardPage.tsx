@@ -3,11 +3,12 @@ import { Link } from "react-router-dom";
 import { api } from "../../api/client";
 import { labelOf, QUALITY_DOC_STATUS } from "./qualityLabels";
 import { usePresentationMode } from "../../context/PresentationModeContext";
+import { civilDate } from "../../lib/dates";
 
 function fmtDate(v?: string | null) {
   if (!v) return "—";
   try {
-    return new Date(v).toLocaleDateString("es-AR");
+    return civilDate(v);
   } catch {
     return v;
   }

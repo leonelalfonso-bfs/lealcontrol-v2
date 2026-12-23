@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../api/client";
 import type { StandardWeight, CompanySettings } from "../../api/types";
+import { civilDate } from "../../lib/dates";
 
 export function StandardWeightsPrintPage() {
   const [weights, setWeights] = useState<StandardWeight[]>([]);
@@ -128,10 +129,10 @@ export function StandardWeightsPrintPage() {
                   {w.certificateNumber || "—"}
                 </td>
                 <td style={{ padding: "5px 8px", textAlign: "center", border: "1px solid #cbd5e1" }}>
-                  {w.calibrationDate ? new Date(w.calibrationDate).toLocaleDateString("es-AR") : "—"}
+                  {w.calibrationDate ? civilDate(w.calibrationDate) : "—"}
                 </td>
                 <td style={{ padding: "5px 8px", textAlign: "center", border: "1px solid #cbd5e1", color: isExpired ? "#dc2626" : "inherit" }}>
-                  {w.expirationDate ? new Date(w.expirationDate).toLocaleDateString("es-AR") : "—"}
+                  {w.expirationDate ? civilDate(w.expirationDate) : "—"}
                 </td>
                 <td style={{ padding: "5px 8px", textAlign: "center", border: "1px solid #cbd5e1" }}>
                   {isExpired ? "Vencido" : "Vigente"}

@@ -6,7 +6,7 @@ import { excelDate, exportToExcel, type ExcelColumn } from "../../components/Exc
 import { QualityAuditHistory } from "./QualityAuditHistory";
 import { usePresentationMode } from "../../context/PresentationModeContext";
 
-import { todayAr } from "../../lib/dates";
+import { todayAr, civilDate } from "../../lib/dates";
 const KIND_LABEL: Record<string, string> = {
   NonConformity: "No conformidad",
   NonConformingWork: "Trabajo no conforme",
@@ -24,7 +24,7 @@ type ActionDraft = { action: string; responsible: string; implementationDate: st
 type EvaluationDraft = { result: "Pending" | "Effective" | "NotEffective"; check: string };
 
 const dateInput = (value?: string | null) => value?.slice(0, 10) ?? "";
-const dateLabel = (value?: string | null) => value ? new Date(value).toLocaleDateString("es-AR") : "—";
+const dateLabel = (value?: string | null) => value ? civilDate(value) : "—";
 const utcDate = (value: string) => new Date(`${value}T12:00:00Z`).toISOString();
 
 function previewRating(kind: string, probability: number, impact: number): QualityRating | null {

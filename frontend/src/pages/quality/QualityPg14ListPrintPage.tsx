@@ -5,9 +5,9 @@ import type { CompanySettings } from "../../api/types";
 import type { QualityPg14CalibrationProgramRow, QualityPg14UnifiedAsset } from "../../api/types/quality";
 import { loadHtml2Pdf } from "../../utils/loadHtml2Pdf";
 
-import { todayAr } from "../../lib/dates";
+import { todayAr, civilDate } from "../../lib/dates";
 const SOURCE: Record<string, string> = { StandardWeight: "Pesa", Instrument: "Instrumento", QualityEquipment: "Auxiliar" };
-const date = (value?: string | null) => value ? new Date(value).toLocaleDateString("es-AR") : "—";
+const date = (value?: string | null) => value ? civilDate(value) : "—";
 const cell: CSSProperties = { border: "1px solid #cbd5e1", padding: "5px 6px", fontSize: 10, verticalAlign: "top", overflowWrap: "anywhere" };
 const head: CSSProperties = { ...cell, background: "#eaf1f8", color: "#173653", fontWeight: 700 };
 

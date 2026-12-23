@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import type { GrainMarketPrice } from "../api/types";
+import { civilDate } from "../lib/dates";
 
 export function GrainFixationsPage() {
   const [prices, setPrices] = useState<GrainMarketPrice[]>([]);
@@ -71,7 +72,7 @@ export function GrainFixationsPage() {
                   <tr key={p.id}>
                     <td><strong>{p.grainType}</strong></td>
                     <td>{p.market}</td>
-                    <td>{new Date(p.priceDate).toLocaleDateString("es-AR")}</td>
+                    <td>{civilDate(p.priceDate)}</td>
                     <td>
                       <strong style={{ fontSize: "1.05rem" }}>
                         {p.currency} {p.settlementPrice.toLocaleString("es-AR", { minimumFractionDigits: 2 })}

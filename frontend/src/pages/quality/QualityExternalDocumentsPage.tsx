@@ -4,6 +4,7 @@ import { api } from "../../api/client";
 import type { QualityExternalDocumentList, QualityExternalDocumentRow } from "../../api/types/quality";
 import { excelDate, exportToExcel, type ExcelColumn } from "../../components/ExcelTools";
 import { labelOf, QUALITY_DOC_STATUS } from "./qualityLabels";
+import { civilDate } from "../../lib/dates";
 
 export function qualityExternalError(err: unknown): string {
   const message = err instanceof Error ? err.message : String(err);
@@ -141,7 +142,7 @@ export function QualityPg01R02Page() {
                 <td><Link to={`/calidad/documentos/${encodeURIComponent(row.code)}`}>{row.codigo}</Link></td>
                 <td>{row.nombre}</td><td>{row.organismo || "—"}</td>
                 <td>{row.url && /^https?:\/\//i.test(row.url) ? <a href={row.url} target="_blank" rel="noreferrer">Fuente</a> : row.url || "—"}</td>
-                <td>{row.proximaRevision ? new Date(row.proximaRevision).toLocaleDateString("es-AR") : "—"}</td>
+                <td>{row.proximaRevision ? civilDate(row.proximaRevision) : "—"}</td>
                 <td>{labelOf(QUALITY_DOC_STATUS, row.estado)}</td>
                 <td>
                   {row.originalFileId && <button type="button" className="btn btn-outline" disabled={busy} title={row.originalFileName || undefined} onClick={() => void download(row)}>Descargar PDF</button>}
