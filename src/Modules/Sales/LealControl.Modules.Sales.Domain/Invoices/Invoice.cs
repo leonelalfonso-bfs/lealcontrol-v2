@@ -163,6 +163,12 @@ public sealed class Invoice : Entity<Guid>
     public string? AfipRawResponse { get; private set; }
 
     public string? Notes { get; private set; }
+    /// <summary>Borrador que esta factura corrigió. El stock que movió aquel sigue contando para esta.</summary>
+    public Guid? ReplacesInvoiceId { get; private set; }
+    /// <summary>Quién, cuándo y por qué se anuló.</summary>
+    public string? CancelReason { get; private set; }
+    public string? CancelledBy { get; private set; }
+    public DateTime? CancelledAtUtc { get; private set; }
 
     public DateTime CreatedAtUtc { get; private set; }
 
@@ -298,7 +304,8 @@ public sealed class Invoice : Entity<Guid>
         decimal quantity,
         decimal unitPrice,
         decimal vatRate,
-        Guid? remitoItemId = null)
+        Guid? remitoItemId = null,
+        Guid? orderLineId = null)
     {
         var net = Math.Round(quantity * unitPrice, 2);
         var vat = Math.Round(net * (vatRate / 100m), 2);
@@ -316,7 +323,7 @@ public sealed class Invoice : Entity<Guid>
             net,
             vat,
             tot,
-            remitoItemId);
+            remitoItemId) { OrderLineId = orderLineId };
 
         _items.Add(item);
         RecalculateTotals();
@@ -367,9 +374,14 @@ public sealed class Invoice : Entity<Guid>
         Status = "Rejected";
     }
 
-    public void Cancel()
+    public void Replaces(Guid invoiceId) => ReplacesInvoiceId = invoiceId;
+
+    public void Cancel(string reason, string by)
     {
         Status = "Cancelled";
+        CancelReason = reason;
+        CancelledBy = by;
+        CancelledAtUtc = DateTime.UtcNow;
     }
 }
 
@@ -410,6 +422,8 @@ public sealed class InvoiceItem : Entity<Guid>
     public Guid InvoiceId { get; private set; }
 
     public Guid? RemitoItemId { get; private set; }
+    /// <summary>Renglón del pedido, cuando se facturó directo desde él.</summary>
+    public Guid? OrderLineId { get; internal set; }
 
     public Guid? ProductId { get; private set; }
 

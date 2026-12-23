@@ -43,6 +43,23 @@ public sealed record GetOrderQuery(Guid Id)
 
 internal static class OrderMappingExtensions
 {
+    /// <summary>Con lo remitido y lo facturado repartido en los renglones, en orden.</summary>
+    public static OrderDto ToDto(this Order order, IReadOnlyDictionary<string, OrderKeyProgress> progress)
+    {
+        var left = progress.ToDictionary(p => p.Key, p => (p.Value.Remitted, Invoiced: p.Value.Settled));
+        var dto = order.ToDto();
+        return dto with
+        {
+            Lines = dto.Lines.Select(l =>
+            {
+                if (l.IsOptional || !left.TryGetValue(OrderLineKey.For(l.ProductId, l.Description), out var rest)) return l;
+                var (remitted, invoiced) = (Math.Min(l.Quantity, rest.Remitted), Math.Min(l.Quantity, rest.Invoiced));
+                left[OrderLineKey.For(l.ProductId, l.Description)] = (rest.Remitted - remitted, rest.Invoiced - invoiced);
+                return l with { RemittedQuantity = remitted, InvoicedQuantity = invoiced };
+            }).ToList()
+        };
+    }
+
     public static OrderDto ToDto(this Order order)
     {
         return new OrderDto(
@@ -114,6 +131,11 @@ internal sealed class CreateOrderCommandHandler : IRequestHandler<CreateOrderCom
 
     public async Task<Result<OrderDto>> Handle(CreateOrderCommand request, CancellationToken cancellationToken)
     {
+        if (request.Model.Lines is not { Count: > 0 } || request.Model.Lines.Any(l => l.Quantity <= 0 || string.IsNullOrWhiteSpace(l.Description)))
+        {
+            return Result.Failure<OrderDto>(Error.Validation("Sales.Order.InvalidLine", "Cada renglón del pedido necesita descripción y una cantidad mayor a cero."));
+        }
+
         var count = await _orderRepository.GetCountAsync(_tenantContext.TenantId, cancellationToken);
         var orderNumber = $"PED-{(count + 1):D4}";
         var now = DateTime.UtcNow;
@@ -376,14 +398,17 @@ internal sealed class UpdateOrderCommandHandler : IRequestHandler<UpdateOrderCom
     private readonly IOrderRepository _orderRepository;
     private readonly ISalesUnitOfWork _unitOfWork;
     private readonly IOpportunityQuoteSync _crm;
+    private readonly IOrderProgress _progress;
     private readonly ILogger<UpdateOrderCommandHandler> _logger;
 
     public UpdateOrderCommandHandler(
         IOrderRepository orderRepository,
         ISalesUnitOfWork unitOfWork,
         IOpportunityQuoteSync crm,
+        IOrderProgress progress,
         ILogger<UpdateOrderCommandHandler>? logger = null)
     {
+        _progress = progress;
         _orderRepository = orderRepository;
         _unitOfWork = unitOfWork;
         _crm = crm;
@@ -398,13 +423,39 @@ internal sealed class UpdateOrderCommandHandler : IRequestHandler<UpdateOrderCom
             return Result.Failure<OrderDto>(Error.NotFound("Order.NotFound", $"No se encontró el pedido '{request.Id}'."));
         }
 
+        if (order.Status == OrderStatus.Cancelled)
+        {
+            return Result.Failure<OrderDto>(Error.Validation("Sales.Order.Cancelled", "El pedido está cancelado: no se puede editar."));
+        }
+
         var now = DateTime.UtcNow;
+        var progress = (await _progress.ForAsync([order], cancellationToken))[order.Id.Value];
+        var invoiced = progress.Values.Any(p => p.Invoiced > 0);
+        if ((invoiced || progress.Values.Any(p => p.Remitted > 0)) &&
+            (request.Model.CustomerId != order.CustomerId || (request.Model.Currency ?? "ARS") != order.Currency))
+        {
+            return Result.Failure<OrderDto>(Error.Validation("Sales.Order.Documented", "El pedido ya tiene remitos o facturas: no se puede cambiar el cliente ni la moneda."));
+        }
+        if (invoiced && request.Model.DiscountPercent != order.DiscountPercent)
+        {
+            return Result.Failure<OrderDto>(Error.Validation("Sales.Order.Documented", "El pedido ya tiene facturas: no se puede cambiar el descuento general."));
+        }
+        var replaced = order.ReplaceLines(
+            (request.Model.Lines ?? []).Select(l => new OrderLineEdit(l.Id, l.ProductId, l.Description, l.Quantity, l.UnitPrice,
+                string.IsNullOrWhiteSpace(l.CurrencyCode) ? request.Model.Currency ?? "ARS" : l.CurrencyCode, l.DiscountPercent, l.TaxRate, l.IsOptional)).ToList(),
+            progress.ToDictionary(p => p.Key, p => (p.Value.Remitted, p.Value.Invoiced)));
+        if (replaced.IsFailure)
+        {
+            return Result.Failure<OrderDto>(replaced.Error);
+        }
+
         order.UpdateHeader(
             request.Model.CustomerId,
             request.Model.LocationId,
             request.Model.ContactId,
-            request.Model.OpportunityId,
-            request.Model.Currency,
+            // La pantalla de edición no manda estos dos: se conservan.
+            request.Model.OpportunityId ?? order.OpportunityId,
+            request.Model.Currency ?? "ARS",
             request.Model.ExchangeRateUsdBillete,
             request.Model.ExchangeRateUsdDivisa,
             request.Model.DiscountPercent,
@@ -414,11 +465,12 @@ internal sealed class UpdateOrderCommandHandler : IRequestHandler<UpdateOrderCom
             request.Model.Transportation,
             request.Model.Warranty,
             request.Model.Notes,
-            request.Model.OwnerName,
+            request.Model.OwnerName ?? order.OwnerName,
             now,
             request.Model.DeliveryTimeText);
+        // Agregar un renglón a un pedido terminado lo vuelve a abrir; sacar lo que faltaba lo termina.
+        order.ApplyProgress(progress.ToDictionary(p => p.Key, p => (p.Value.Completed, p.Value.Settled)), undone: progress.Count > 0, now);
 
-        _orderRepository.Update(order);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         if (order.OpportunityId is { } oppId && order.Status != OrderStatus.Draft && order.Status != OrderStatus.Cancelled)
@@ -433,7 +485,7 @@ internal sealed class UpdateOrderCommandHandler : IRequestHandler<UpdateOrderCom
             }
         }
 
-        return Result.Success(order.ToDto());
+        return Result.Success(order.ToDto(progress));
     }
 }
 
@@ -444,6 +496,7 @@ internal sealed class UpdateOrderStatusCommandHandler : IRequestHandler<UpdateOr
     private readonly ISalesUnitOfWork _unitOfWork;
     private readonly ITenantContext _tenantContext;
     private readonly IOpportunityQuoteSync _crm;
+    private readonly IOrderProgress _progress;
     private readonly ILogger<UpdateOrderStatusCommandHandler> _logger;
 
     public UpdateOrderStatusCommandHandler(
@@ -452,8 +505,10 @@ internal sealed class UpdateOrderStatusCommandHandler : IRequestHandler<UpdateOr
         ISalesUnitOfWork unitOfWork,
         ITenantContext tenantContext,
         IOpportunityQuoteSync crm,
+        IOrderProgress progress,
         ILogger<UpdateOrderStatusCommandHandler>? logger = null)
     {
+        _progress = progress;
         _orderRepository = orderRepository;
         _quoteRepository = quoteRepository;
         _unitOfWork = unitOfWork;
@@ -471,6 +526,18 @@ internal sealed class UpdateOrderStatusCommandHandler : IRequestHandler<UpdateOr
         }
 
         var now = DateTime.UtcNow;
+        var progress = (await _progress.ForAsync([order], cancellationToken))[order.Id.Value];
+        if (request.NewStatus == OrderStatus.Cancelled && progress.Values.Any(p => p.Remitted > 0 || p.Invoiced > 0))
+        {
+            return Result.Failure<OrderDto>(Error.Validation("Sales.Order.Documented",
+                "El pedido tiene remitos o facturas: anulá primero esos comprobantes y después cancelá el pedido."));
+        }
+        if (request.NewStatus == OrderStatus.Invoiced && order.Status == OrderStatus.Delivered)
+        {
+            return Result.Failure<OrderDto>(Error.Validation("Sales.Order.NotInvoiced",
+                "El pedido pasa a Facturado solo, cuando se factura todo."));
+        }
+
         var result = order.ChangeStatus(request.NewStatus, now);
         if (result.IsFailure)
         {
@@ -507,7 +574,7 @@ internal sealed class UpdateOrderStatusCommandHandler : IRequestHandler<UpdateOr
             }
         }
 
-        return Result.Success(order.ToDto());
+        return Result.Success(order.ToDto(progress));
     }
 }
 
@@ -515,9 +582,11 @@ internal sealed class ListOrdersQueryHandler : IRequestHandler<ListOrdersQuery, 
 {
     private readonly IOrderRepository _orderRepository;
     private readonly ITenantContext _tenantContext;
+    private readonly IOrderProgress _progress;
 
-    public ListOrdersQueryHandler(IOrderRepository orderRepository, ITenantContext tenantContext)
+    public ListOrdersQueryHandler(IOrderRepository orderRepository, ITenantContext tenantContext, IOrderProgress progress)
     {
+        _progress = progress;
         _orderRepository = orderRepository;
         _tenantContext = tenantContext;
     }
@@ -525,7 +594,8 @@ internal sealed class ListOrdersQueryHandler : IRequestHandler<ListOrdersQuery, 
     public async Task<Result<IReadOnlyList<OrderDto>>> Handle(ListOrdersQuery request, CancellationToken cancellationToken)
     {
         var orders = await _orderRepository.ListAsync(_tenantContext.TenantId, request.Search, request.Status, cancellationToken);
-        var dtos = orders.Select(o => o.ToDto()).ToList();
+        var progress = await _progress.ForAsync(orders, cancellationToken);
+        var dtos = orders.Select(o => o.ToDto(progress[o.Id.Value])).ToList();
         return Result.Success<IReadOnlyList<OrderDto>>(dtos);
     }
 }
@@ -533,9 +603,11 @@ internal sealed class ListOrdersQueryHandler : IRequestHandler<ListOrdersQuery, 
 internal sealed class GetOrderQueryHandler : IRequestHandler<GetOrderQuery, Result<OrderDto>>
 {
     private readonly IOrderRepository _orderRepository;
+    private readonly IOrderProgress _progress;
 
-    public GetOrderQueryHandler(IOrderRepository orderRepository)
+    public GetOrderQueryHandler(IOrderRepository orderRepository, IOrderProgress progress)
     {
+        _progress = progress;
         _orderRepository = orderRepository;
     }
 
@@ -547,6 +619,6 @@ internal sealed class GetOrderQueryHandler : IRequestHandler<GetOrderQuery, Resu
             return Result.Failure<OrderDto>(Error.NotFound("Order.NotFound", $"No se encontró el pedido '{request.Id}'."));
         }
 
-        return Result.Success(order.ToDto());
+        return Result.Success(order.ToDto((await _progress.ForAsync([order], cancellationToken))[order.Id.Value]));
     }
 }

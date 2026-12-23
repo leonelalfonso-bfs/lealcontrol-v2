@@ -1,3 +1,4 @@
+import { orderProgress } from "../lib/orderProgress";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
@@ -36,12 +37,23 @@ function getStatusBadge(status: OrderStatus) {
   }
 }
 
+function pendingLabel(order: Order) {
+  if (order.status === "Cancelled") return "—";
+  const p = orderProgress(order);
+  const missing = [
+    p.toDeliver && (p.remitted ? "Entregar el resto" : "Entregar"),
+    p.toInvoice && (p.invoiced ? "Facturar el resto" : "Facturar")
+  ].filter(Boolean);
+  return missing.length ? <span className="t-warn t-small">{missing.join(" · ")}</span> : <span className="t-ok t-small">Completo</span>;
+}
+
 export function OrdersPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [customers, setCustomers] = useState<CustomerSummary[]>([]);
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search);
   const [statusFilter, setStatusFilter] = useState("");
+  const [pendingFilter, setPendingFilter] = useState<"" | "deliver" | "invoice">("");
   const [loading, setLoading] = useState(true);
   const [customersLoading, setCustomersLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -81,10 +93,16 @@ export function OrdersPage() {
     return map;
   }, [customers]);
 
+  const shown = useMemo(() => orders.filter((o) => {
+    if (!pendingFilter) return true;
+    const p = orderProgress(o);
+    return pendingFilter === "deliver" ? p.toDeliver : p.toInvoice;
+  }), [orders, pendingFilter]);
+
   const kpis = useMemo(() => {
     const total = orders.length;
-    const pending = orders.filter((o) => o.status === "Confirmed" || o.status === "InPreparation").length;
-    const delivered = orders.filter((o) => o.status === "Delivered" || o.status === "Invoiced").length;
+    const pending = orders.filter((o) => orderProgress(o).toDeliver).length;
+    const toInvoice = orders.filter((o) => orderProgress(o).toInvoice).length;
     const totalArs = orders
       .filter((o) => o.status !== "Cancelled")
       .reduce((sum, o) => {
@@ -94,7 +112,7 @@ export function OrdersPage() {
         return sum + val;
       }, 0);
 
-    return { total, pending, delivered, totalArs };
+    return { total, pending, toInvoice, totalArs };
   }, [orders]);
 
   return (
@@ -104,7 +122,7 @@ export function OrdersPage() {
           <h1>Pedidos de Venta</h1>
           <p className="muted">Gestión de órdenes confirmadas, preparación de entrega y remitación</p>
         </div>
-        <div className="toolbar"><ExcelToolbar fileName="pedidos-venta" rows={orders} columns={[{ key: "orderNumber", header: "Número" }, { key: "customerId", header: "Cliente", value: row => customerMap[row.customerId] ?? "Cliente registrado" }, { key: "createdAtUtc", header: "Fecha", value: row => excelDate(row.createdAtUtc) }, { key: "status", header: "Estado" }, { key: "currency", header: "Moneda" }, { key: "total", header: "Total", value: row => excelNumber(row.total) }]} /><Link className="btn" to="/pedidos/nuevo">
+        <div className="toolbar"><ExcelToolbar fileName="pedidos-venta" rows={shown} columns={[{ key: "orderNumber", header: "Número" }, { key: "customerId", header: "Cliente", value: row => customerMap[row.customerId] ?? "Cliente registrado" }, { key: "createdAtUtc", header: "Fecha", value: row => excelDate(row.createdAtUtc) }, { key: "status", header: "Estado" }, { key: "currency", header: "Moneda" }, { key: "total", header: "Total", value: row => excelNumber(row.total) }]} /><Link className="btn" to="/pedidos/nuevo">
           + Nuevo Pedido
         </Link></div>
       </div>
@@ -115,12 +133,12 @@ export function OrdersPage() {
           <strong>{kpis.total}</strong>
         </div>
         <div className="card">
-          <span className="muted">En Preparación / Pendientes</span>
+          <span className="muted">Falta entregar</span>
           <strong className="t-warn">{kpis.pending}</strong>
         </div>
         <div className="card">
-          <span className="muted">Entregados / Cumplidos</span>
-          <strong className="t-ok">{kpis.delivered}</strong>
+          <span className="muted">Falta facturar</span>
+          <strong className="t-warn">{kpis.toInvoice}</strong>
         </div>
         <div className="card">
           <span className="muted">Monto Total Acumulado</span>
@@ -145,6 +163,11 @@ export function OrdersPage() {
             </option>
           ))}
         </select>
+        <select aria-label="Qué falta" value={pendingFilter} onChange={(e) => setPendingFilter(e.target.value as typeof pendingFilter)} style={{ width: 200 }}>
+          <option value="">Completos y pendientes</option>
+          <option value="deliver">Falta entregar</option>
+          <option value="invoice">Falta facturar</option>
+        </select>
       </div>
 
       <section className="card">
@@ -159,13 +182,14 @@ export function OrdersPage() {
                   <th>Cliente</th>
                   <th>Cotización Origen</th>
                   <th>Estado</th>
+                  <th>Qué falta</th>
                   <th>Moneda / Total</th>
                   <th>Fecha</th>
                   <th className="t-right">Acciones</th>
                 </tr>
               </thead>
               <tbody>
-                {orders.map((o) => (
+                {shown.map((o) => (
                   <tr key={o.id}>
                     <td>
                       <Link to={`/pedidos/${o.id}`}>
@@ -175,6 +199,7 @@ export function OrdersPage() {
                     <td>{customerMap[o.customerId] ?? "Cliente registrado"}</td>
                     <td>{o.quoteNumber ? <span className="badge muted">📄 {o.quoteNumber}</span> : "—"}</td>
                     <td>{getStatusBadge(o.status)}</td>
+                    <td>{pendingLabel(o)}</td>
                     <td>
                       <strong>
                         {o.currency === "ARS" ? "ARS $" : "USD $"}
@@ -189,9 +214,9 @@ export function OrdersPage() {
                     </td>
                   </tr>
                 ))}
-                {orders.length === 0 && (
+                {shown.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="muted t-center">
+                    <td colSpan={8} className="muted t-center">
                       No se encontraron pedidos de venta cargados.
                     </td>
                   </tr>

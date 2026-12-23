@@ -33,6 +33,13 @@ public static class RemitoEndpoints
             return res.IsSuccess ? Results.Created($"/api/v1/sales/remitos/{res.Value.Id}", res.Value) : Results.BadRequest(res.Error);
         });
 
+        group.MapPost("/{id:guid}/cancel", async (Guid id, CancelDocumentRequest body, HttpContext http, ISender sender, CancellationToken cancellationToken) =>
+        {
+            var by = http.User.FindFirst("name")?.Value ?? http.User.FindFirst("email")?.Value ?? "Usuario";
+            var res = await sender.Send(new CancelRemitoCommand(id, body.Reason ?? "", by), cancellationToken);
+            return res.IsSuccess ? Results.Ok(res.Value) : Results.BadRequest(res.Error);
+        });
+
         group.MapGet("/{id:guid}/returns", async (Guid id, ISender sender, CancellationToken cancellationToken) =>
         {
             var res = await sender.Send(new ListRemitoReturnsQuery(id), cancellationToken);
@@ -48,6 +55,9 @@ public static class RemitoEndpoints
         return endpoints;
     }
 }
+
+/// <summary>Anular un remito o descartar un borrador: siempre con motivo.</summary>
+public sealed record CancelDocumentRequest(string? Reason);
 
 public sealed record ConfirmRemitoReturnRequest(Guid? WarehouseId, string Reason, string? Notes,
     IReadOnlyList<RemitoReturnItemWriteDto> Items);

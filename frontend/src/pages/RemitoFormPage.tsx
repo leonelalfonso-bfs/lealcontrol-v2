@@ -62,7 +62,7 @@ export function RemitoFormPage() {
         setProducts(prodList);
 
         if (orderId) {
-          const [order, remitos] = await Promise.all([api.getOrder(orderId), api.listRemitos()]);
+          const order = await api.getOrder(orderId);
           if (order) {
             setOrderNumber(order.orderNumber);
             let custDetail: CustomerDetail | null = null;
@@ -95,21 +95,8 @@ export function RemitoFormPage() {
             setCarrierName(order.transportation || "");
             setNotes(`Generado desde Pedido N° ${order.orderNumber}${order.notes ? ` · ${order.notes}` : ""}`);
 
-            const keyFor = (productId: string | null | undefined, description: string) =>
-              productId ? "P:" + productId.toLowerCase() : "D:" + description.replace(/\s*\(S\/N:.*\)\s*$/i, "").trim().toUpperCase();
-            const delivered = new Map<string, number>();
-            for (const remito of remitos) {
-              if (remito.orderId !== orderId || remito.status.toLowerCase() === "cancelled") continue;
-              for (const item of remito.items) {
-                if (item.usedInService) continue;
-                const key = keyFor(item.productId, item.description);
-                delivered.set(key, (delivered.get(key) ?? 0) + item.quantity);
-              }
-            }
             const pendingLines = (order.lines || []).filter((i) => !i.isOptional).map((i) => {
-              const key = keyFor(i.productId, i.description);
-              const alreadyDelivered = Math.min(i.quantity, delivered.get(key) ?? 0);
-              delivered.set(key, Math.max(0, (delivered.get(key) ?? 0) - i.quantity));
+              const alreadyDelivered = i.remittedQuantity;
               const pendingQty = Math.max(0, i.quantity - alreadyDelivered);
               const prod = prodList.find((p) => p.id === i.productId);
               return {

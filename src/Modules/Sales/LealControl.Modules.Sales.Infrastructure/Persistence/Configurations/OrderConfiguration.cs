@@ -39,7 +39,7 @@ internal sealed class OrderConfiguration : IEntityTypeConfiguration<Order>
                 .HasColumnName("OrderId")
                 .HasConversion(id => id.Value, value => new OrderId(value));
             line.HasKey(x => x.Id);
-            line.Property(x => x.Id).HasColumnName("Id").HasConversion(id => id.Value, value => new OrderLineId(value));
+            line.Property(x => x.Id).ValueGeneratedNever().HasColumnName("Id").HasConversion(id => id.Value, value => new OrderLineId(value));
             line.Property(x => x.ProductId).HasColumnName("ProductId");
             line.Property(x => x.SourceQuoteLineId).HasColumnName("SourceQuoteLineId");
             line.Property(x => x.Description).HasMaxLength(500).IsRequired();

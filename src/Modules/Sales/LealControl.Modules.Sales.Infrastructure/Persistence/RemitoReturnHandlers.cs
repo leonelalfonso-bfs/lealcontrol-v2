@@ -48,8 +48,11 @@ internal sealed class RemitoReturnHandlers :
 {
     private readonly SalesDbContext _db;
     private readonly ITenantContext _tenant;
-    public RemitoReturnHandlers(SalesDbContext db, ITenantContext tenant)
+    private readonly OrderProgress _progress;
+
+    public RemitoReturnHandlers(SalesDbContext db, ITenantContext tenant, OrderProgress progress)
     {
+        _progress = progress;
         _db = db;
         _tenant = tenant;
     }
@@ -118,6 +121,9 @@ internal sealed class RemitoReturnHandlers :
             if (source is null || line.Quantity > source.Quantity - returned.GetValueOrDefault(line.RemitoItemId))
                 return Result<RemitoReturnDto>.Failure(
                     Error.Validation("Sales.RemitoReturn.ExceedsDelivered", "La cantidad devuelta supera lo enviado menos las devoluciones anteriores."));
+            if (source.AlreadyInvoiced)
+                return Result<RemitoReturnDto>.Failure(Error.Validation("Sales.RemitoReturn.Invoiced",
+                    $"\"{source.Description}\" ya está facturado: la devolución se hace con una nota de crédito que reingrese el stock."));
             returnRecord.AddItem(source.Id, line.Quantity);
 
             Guid? productId = source.ProductId;
@@ -173,7 +179,11 @@ internal sealed class RemitoReturnHandlers :
         }
 
         _db.RemitoReturns.Add(returnRecord);
+        foreach (var line in request.Items)
+            returned[line.RemitoItemId] = returned.GetValueOrDefault(line.RemitoItemId) + line.Quantity;
+        if (remito.Items.All(i => returned.GetValueOrDefault(i.Id) >= i.Quantity)) remito.MarkReturned();
         await _db.SaveChangesAsync(cancellationToken);
+        await _progress.RefreshAsync(remito.OrderId, undone: true, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return Result<RemitoReturnDto>.Success(Map(returnRecord, remito));
     }

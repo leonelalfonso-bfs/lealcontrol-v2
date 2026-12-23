@@ -92,7 +92,13 @@ export function SalesHelpPage() {
       <ManualPart id="pedidos" title="5. Pedidos de venta">
         <ul style={{ margin: 0, display: "grid", gap: 6 }}>
           <li>Se crean desde el presupuesto o con “+ Nuevo Pedido” en <Link to="/pedidos">Pedidos de venta</Link>.</li>
-          <li>En la ficha (“Ver Ficha ➔”) está el progreso: qué se entregó y qué falta. “✏️ Editar”, “🖨️ Imprimir / PDF”, “✉ Enviar por email” y “Cancelar pedido”.</li>
+          <li>En la ficha (“Ver Ficha ➔”) cada renglón dice cuánto se remitió y cuánto se facturó. En el listado, la columna <strong>Qué falta</strong> y su filtro muestran lo que queda por entregar o facturar.</li>
+          <li>El estado <strong>avanza solo</strong>: con un remito parcial pasa a Despachado, con todo entregado a Entregado y con todo facturado a Facturado. Si anulás un comprobante, vuelve atrás.</li>
+          <li>
+            <strong>Editar:</strong> podés cambiar cantidades, precios y renglones mientras no estén remitidos o facturados. De lo ya remitido no se puede bajar la cantidad, y de lo facturado tampoco cambiar el precio.
+            Si el cliente ya no quiere lo que falta, bajá la cantidad a lo entregado y el pedido queda completo.
+          </li>
+          <li><strong>Cancelar pedido</strong> se puede solo si no tiene remitos ni facturas vigentes: anulá primero esos comprobantes.</li>
           <li>
             Los opcionales que el cliente todavía no confirmó quedan como <strong>repuestos posibles</strong>: con su precio, sin sumar al total y sin entregarse con el remito.
             Al convertir el presupuesto podés destildar esa opción; en un pedido a mano, marcá “Posible” en el renglón.
@@ -154,10 +160,17 @@ export function SalesHelpPage() {
           </Step>
           <Step title="Al emitirlo se descuenta el stock y se abre el remito para imprimir y firmar." />
           <Step title="Si el cliente devuelve algo, antes de facturar: “↩ Devoluciones” → elegí ítems, cantidad y motivo, y confirmá la recepción.">
-            Lo devuelto vuelve al stock. Después “Facturar saldo neto →” factura lo entregado menos lo devuelto.
+            Lo devuelto vuelve al stock. Después “Facturar saldo neto →” factura lo entregado menos lo devuelto. Si volvió todo, el remito queda Devuelto y el pedido, otra vez por entregar.
+          </Step>
+          <Step title="Si el remito se hizo mal y todavía no se facturó: “Anular”, con el motivo.">
+            El stock vuelve y queda registrado quién lo anuló. El de una orden de servicio se corrige desde la orden.
           </Step>
         </Steps>
         <Tip>En <Link to="/remitos">Remitos oficiales</Link> filtrá “⏳ Solo Pendientes de Facturar” para ver lo que falta facturar.</Tip>
+        <h3 style={{ margin: "8px 0 0", fontSize: "1.05rem" }}>Entregar algo que ya se facturó</h3>
+        <p style={{ margin: 0 }}>
+          Si facturaste primero desde el pedido (por ejemplo, porque pagó por adelantado), hacé el remito igual: el sistema reconoce lo ya facturado, no lo descuenta otra vez del stock ni lo ofrece para facturar.
+        </p>
         <h3 style={{ margin: "8px 0 0", fontSize: "1.05rem" }}>Facturar varios remitos juntos</h3>
         <p style={{ margin: 0 }}>
           En el listado, tildá los remitos y tocá “📄 Facturar juntos”. Tienen que ser del mismo cliente y de pedidos en la misma moneda. También podés facturarlos de a uno.
@@ -179,7 +192,13 @@ export function SalesHelpPage() {
           <Step title="Si ARCA la rechazó: leé el motivo debajo del estado y tocá “Corregir y reintentar”.">
             Se abre una copia para corregir; al guardarla, el borrador rechazado se anula.
           </Step>
+          <Step title="Si el borrador no va: “Descartar”, con el motivo.">
+            Devuelve el stock que había movido y libera el remito o el pedido para facturarlo de nuevo. Queda en el listado (filtro “Descartadas”) con el motivo y quién lo hizo. Una factura con CAE no se descarta: se hace una nota de crédito.
+          </Step>
         </Steps>
+        <Tip>
+          Un borrador <strong>todavía no es deuda</strong>: entra en la cuenta corriente del cliente y se puede cobrar recién cuando ARCA lo autoriza. Si el cliente pagó antes, cargá el cobro a cuenta y aplicalo después.
+        </Tip>
         <Tip warn>
           La fecha de emisión tiene que estar dentro de los <strong>5 días</strong> anteriores o posteriores a hoy si son productos, o <strong>10 días</strong> si son servicios.
           A un borrador viejo hay que cambiarle la fecha antes de autorizarlo.
@@ -217,6 +236,11 @@ export function SalesHelpPage() {
           [<>“Desde $10.000.000 el consumidor final debe identificarse con DNI o CUIT”</>, <>Cargá el documento del cliente.</>],
           [<>“La cantidad a remitir supera el saldo pendiente del pedido”</>, <>Bajá la cantidad: ya se remitió parte.</>],
           [<>“El pedido tiene remitos entregados o en servicio. Facturá desde el remito”</>, <>Facturá con “📄 Facturar Remito” desde Remitos oficiales.</>],
+          [<>“… ya está facturado” / “quedan X por facturar del pedido”</>, <>Ese renglón ya tiene factura, aunque sea en borrador. Si el borrador está mal, descartalo y facturá de nuevo.</>],
+          [<>“… no está en el pedido”</>, <>Agregá el renglón al pedido con “✏️ Editar” y después facturá, o hacé una factura aparte.</>],
+          [<>“El pedido tiene remitos o facturas: anulá primero…”</>, <>Para cancelar el pedido, anulá el remito o descartá el borrador. Si la factura tiene CAE, hacé la nota de crédito.</>],
+          [<>“… todavía es un borrador: autorizala en ARCA antes de cobrarla”</>, <>Autorizá la factura, o cargá el cobro a cuenta y aplicalo después.</>],
+          [<>“Tiene cobros aplicados” / “Lo que factura ya se entregó con un remito”</>, <>Para descartar el borrador, primero anulá ese recibo o ese remito.</>],
           [<>“La devolución debe confirmarse antes de facturar el remito”</>, <>Terminá la devolución en “↩ Devoluciones”.</>],
           [<>“… <strong>ocupada</strong> en OS-…”</>, <>Esa persona o unidad ya está en otra orden en ese horario: cambiá el horario o elegí otra.</>],
           [<>“Para generar el remito, la orden tiene que tener un cliente de la base o un pedido de venta”</>, <>Editá la orden y elegí el cliente buscándolo en la base (no como texto suelto), o vinculala a un pedido.</>],

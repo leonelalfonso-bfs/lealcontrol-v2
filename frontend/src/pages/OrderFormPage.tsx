@@ -75,6 +75,7 @@ export function OrderFormPage() {
             setNotes(ord.notes ?? "");
             setLines(
               ord.lines.map((l) => ({
+                id: l.id,
                 productId: l.productId,
                 description: l.description,
                 quantity: l.quantity,

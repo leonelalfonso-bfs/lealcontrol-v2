@@ -16,7 +16,8 @@ public sealed record InvoiceItemDto(
     decimal NetSubtotal,
     decimal VatAmount,
     decimal Total,
-    Guid? RemitoItemId);
+    Guid? RemitoItemId,
+    Guid? OrderLineId = null);
 
 public sealed record InvoiceDto(
     Guid Id,
@@ -66,7 +67,12 @@ public sealed record InvoiceDto(
     decimal? Credited = null,
     decimal? Pending = null,
     /// <summary>Todos los remitos facturados (RemitoId solo se completa cuando es uno). Se informa al pedir una factura.</summary>
-    IReadOnlyList<Guid>? RemitoIds = null);
+    IReadOnlyList<Guid>? RemitoIds = null,
+    /// <summary>Borrador que espera su autorización de ARCA: todavía no es deuda del cliente.</summary>
+    bool AwaitsAuthorization = false,
+    string? CancelReason = null,
+    string? CancelledBy = null,
+    DateTime? CancelledAtUtc = null);
 
 public sealed record InvoiceItemWriteDto(
     Guid? ProductId,
@@ -75,7 +81,8 @@ public sealed record InvoiceItemWriteDto(
     decimal Quantity,
     decimal UnitPrice,
     decimal VatRate,
-    Guid? RemitoItemId = null);
+    Guid? RemitoItemId = null,
+    Guid? OrderLineId = null);
 
 public sealed record CreateInvoiceCommand(
     string InvoiceType,
@@ -113,6 +120,9 @@ public sealed record CreateInvoiceCommand(
     Guid? ReplacesInvoiceId = null,
     /// <summary>Varios remitos del mismo cliente en una factura. Con uno solo alcanza RemitoId.</summary>
     IReadOnlyList<Guid>? RemitoIds = null) : IRequest<Result<InvoiceDto>>;
+
+/// <summary>Descarta un borrador: queda anulado con su motivo, y devuelve lo que había movido.</summary>
+public sealed record DiscardInvoiceCommand(Guid Id, string Reason, string By) : IRequest<Result<InvoiceDto>>;
 
 public sealed record AuthorizeInvoiceArcaCommand(Guid Id) : IRequest<Result<InvoiceDto>>;
 
