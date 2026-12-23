@@ -198,6 +198,9 @@ const remove = <T = void>(path: string, reason: string) =>
   request<T>(path, { method: "DELETE", headers: { "X-Reason": encodeURIComponent(reason) } });
 
 export const api = {
+  documentNumbers: () => request<import("./types").DocumentNumber[]>("/api/v1/document-numbers"),
+  updateDocumentNumber: (kind: string, body: { pointOfSale: string | null; nextNumber: number }) =>
+    request<import("./types").DocumentNumber>(`/api/v1/document-numbers/${kind}`, { method: "PUT", body: JSON.stringify(body) }),
   changeHistory: (params: { entityId?: string; entity?: string; action?: string; search?: string; from?: string; to?: string; before?: number }) => {
     const query = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)]));
     return request<{ items: import("./types").ChangeEntry[]; next?: number | null }>(`/api/v1/change-history?${query}`);

@@ -136,8 +136,6 @@ internal sealed class CreateOrderCommandHandler : IRequestHandler<CreateOrderCom
             return Result.Failure<OrderDto>(Error.Validation("Sales.Order.InvalidLine", "Cada renglón del pedido necesita descripción y una cantidad mayor a cero."));
         }
 
-        var count = await _orderRepository.GetCountAsync(_tenantContext.TenantId, cancellationToken);
-        var orderNumber = $"PED-{(count + 1):D4}";
         var now = DateTime.UtcNow;
 
         Quote? linkedQuote = null;
@@ -149,6 +147,7 @@ internal sealed class CreateOrderCommandHandler : IRequestHandler<CreateOrderCom
         // Sin OpportunityId explícito (del modelo o del presupuesto) el pedido NO se vincula a ninguna oportunidad.
         var opportunityId = request.Model.OpportunityId ?? linkedQuote?.OpportunityId;
 
+        var orderNumber = await _orderRepository.NextNumberAsync(_tenantContext.TenantId, cancellationToken);
         var order = Order.Create(
             _tenantContext.TenantId,
             orderNumber,
@@ -274,8 +273,6 @@ internal sealed class CreateOrderFromQuoteCommandHandler : IRequestHandler<Creat
                 "No se puede generar otro pedido desde un presupuesto anulado, rechazado o ya pedido."));
         }
 
-        var count = await _orderRepository.GetCountAsync(_tenantContext.TenantId, cancellationToken);
-        var orderNumber = $"PED-{(count + 1):D4}";
         var now = DateTime.UtcNow;
 
         List<QuoteLine> linesToAdd;
@@ -299,6 +296,7 @@ internal sealed class CreateOrderFromQuoteCommandHandler : IRequestHandler<Creat
                 "Seleccioná al menos un renglón del presupuesto para generar el pedido."));
         }
 
+        var orderNumber = await _orderRepository.NextNumberAsync(_tenantContext.TenantId, cancellationToken);
         var order = Order.Create(
             _tenantContext.TenantId,
             orderNumber,

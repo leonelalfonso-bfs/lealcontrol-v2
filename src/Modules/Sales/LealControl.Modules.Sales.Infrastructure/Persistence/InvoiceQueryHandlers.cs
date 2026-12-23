@@ -322,7 +322,8 @@ internal sealed class InvoiceQueryHandlers
             }
         }
 
-        // Auto calculate next sequential invoice number for PointOfSale & InvoiceType
+        // Correlativo por punto de venta y tipo; el de una factura fiscal lo asigna ARCA al autorizarla.
+        await _dbContext.LockNumberingAsync(tenantId, $"invoice:{request.PointOfSale}:{request.InvoiceType}", cancellationToken);
         var lastInvoice = await _dbContext.Invoices
             .Where(i => i.TenantId == tenantId && i.PointOfSale == request.PointOfSale && i.InvoiceType == request.InvoiceType)
             .OrderByDescending(i => i.InvoiceNumber)

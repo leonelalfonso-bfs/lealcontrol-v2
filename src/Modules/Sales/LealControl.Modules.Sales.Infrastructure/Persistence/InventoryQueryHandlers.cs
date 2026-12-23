@@ -281,8 +281,7 @@ internal sealed class InventoryQueryHandlers
             return Result<StockTransferDto>.Failure(Error.Validation("Sales.Transfer.EmptyItems", "Debe incluir al menos un artículo en la transferencia."));
         }
 
-        var count = await _dbContext.StockTransfers.CountAsync(t => t.TenantId == tenantId, cancellationToken) + 1;
-        var transferNumber = $"TRF-{count:D5}";
+        var transferNumber = await _dbContext.NextNumberAsync(tenantId, DocumentKind.Transfer, cancellationToken);
 
         var transfer = StockTransfer.Create(
             tenantId,
@@ -478,8 +477,7 @@ internal sealed class InventoryQueryHandlers
         var products = await _dbContext.Products.AsNoTracking().Where(p => typedProductIds.Contains(p.Id)).ToListAsync(cancellationToken);
         var prodMap = products.ToDictionary(p => p.Id.Value);
 
-        var count = await _dbContext.PurchaseRequests.CountAsync(pr => pr.TenantId == tenantId, cancellationToken) + 1;
-        var reqNumber = $"SC-{count:D5}";
+        var reqNumber = await _dbContext.NextNumberAsync(tenantId, DocumentKind.PurchaseRequest, cancellationToken);
 
         var purchaseRequest = PurchaseRequest.Create(
             tenantId,

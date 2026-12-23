@@ -469,6 +469,7 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
       { path: "/configuracion/arca", label: "Facturación ARCA", icon: "🧾" },
       { path: "/configuracion/bancos", label: "Cobros y bancos", icon: "🏦" },
       { path: "/configuracion/documentos", label: "Documentos", icon: "📄" },
+      { path: "/configuracion/numeracion", label: "Numeración", icon: "🔢" },
       { path: "/configuracion/comunicaciones", label: "Comunicaciones", icon: "✉️" },
       { path: "/configuracion/usuarios", label: "Usuarios y permisos", icon: "👥" },
       { path: "/configuracion/personas", label: "Personas", icon: "🧑‍🤝‍🧑" },

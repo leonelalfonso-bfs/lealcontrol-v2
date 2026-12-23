@@ -7,6 +7,7 @@ const SECTIONS = [
   { id: "arca", title: "Facturación ARCA (certificado y punto de venta)" },
   { id: "bancos", title: "Cobros y bancos" },
   { id: "documentos", title: "Documentos" },
+  { id: "numeracion", title: "Numeración" },
   { id: "comunicaciones", title: "Comunicaciones (correo)" },
   { id: "usuarios", title: "Usuarios y permisos" },
   { id: "avisos", title: "Mis avisos" },
@@ -82,7 +83,20 @@ export function ConfigurationHelpPage() {
         </p>
       </ManualPart>
 
-      <ManualPart id="comunicaciones" title="6. Comunicaciones (correo)">
+      <ManualPart id="numeracion" title="6. Numeración">
+        <p style={{ marginTop: 0 }}>
+          <Link to="/configuracion/numeracion">Configuración → Numeración</Link> dice con qué número sigue cada documento: presupuestos, pedidos, remitos, compras,
+          transferencias, recibos, órdenes de pago, retenciones y rendiciones. Sirve para continuar la numeración del sistema anterior.
+        </p>
+        <Steps>
+          <Step title="Buscá el último número que usaste en el otro sistema." />
+          <Step title="Tocá “Cambiar” y poné el siguiente.">En los remitos va también el punto de venta. Si el último fue 0003-00001234, cargá 3 y 1235.</Step>
+          <Step title="Guardá y revisá “El próximo va a ser”.">Si te equivocaste, volvé a cambiarlo antes de cargar otro documento.</Step>
+        </Steps>
+        <Tip>El sistema no deja poner un número que ya existe, y borrar o anular un documento no libera el suyo. Las facturas A, B y C las numera ARCA. Cada cambio queda en el Historial.</Tip>
+      </ManualPart>
+
+      <ManualPart id="comunicaciones" title="7. Comunicaciones (correo)">
         <Steps>
           <Step title="En “Agregar cuenta”, elegí el proveedor y cargá la casilla.">
             <strong>Gmail</strong>: con una <em>contraseña de aplicación</em> (no la contraseña normal) o conectando con Google (OAuth).
@@ -133,7 +147,7 @@ export function ConfigurationHelpPage() {
         </Steps>
       </ManualPart>
 
-      <ManualPart id="usuarios" title="7. Usuarios y permisos">
+      <ManualPart id="usuarios" title="8. Usuarios y permisos">
         <Steps>
           <Step title="“+ Nuevo usuario”: nombre, usuario, contraseña inicial y perfil.">
             Se entra con el <strong>usuario</strong> (por ejemplo juan.perez): cada persona tiene el suyo, no se comparte. El correo es opcional y sirve
@@ -174,14 +188,14 @@ export function ConfigurationHelpPage() {
         <Tip>Los cambios de permisos se aplican en menos de un minuto, sin que la persona tenga que volver a entrar.</Tip>
       </ManualPart>
 
-      <ManualPart id="avisos" title="8. Mis avisos">
+      <ManualPart id="avisos" title="9. Mis avisos">
         <p style={{ margin: 0 }}>
           Cada persona elige en <Link to="/mi-perfil/avisos">Mi perfil → Mis avisos</Link> qué avisos quiere (facturas vencidas, presupuestos por vencer,
           cheques a depositar, vencimientos de flota…) y si quiere el resumen diario por correo. Solo ve avisos de lo que tiene permiso.
         </p>
       </ManualPart>
 
-      <ManualPart id="historial" title="9. Historial de cambios">
+      <ManualPart id="historial" title="10. Historial de cambios">
         <p style={{ marginTop: 0 }}>
           <Link to="/configuracion/historial">Configuración → Historial de cambios</Link> muestra quién cargó, cambió o borró cada cosa, cuándo y qué decía antes.
           Lo ve quien administra la empresa. Nadie lo puede modificar ni borrar desde el sistema.
@@ -197,7 +211,7 @@ export function ConfigurationHelpPage() {
         <Tip>Las contraseñas y claves nunca se guardan en el historial. Empezó en diciembre de 2026: lo anterior no figura.</Tip>
       </ManualPart>
 
-      <ManualPart id="respaldo" title="10. Respaldo">
+      <ManualPart id="respaldo" title="11. Respaldo">
         <p style={{ margin: 0 }}>
           “Descargar copia (.sql.gz)” baja una copia completa de los datos de la empresa. Además, el sistema guarda una copia cifrada todas las noches fuera del servidor.
         </p>
@@ -217,7 +231,7 @@ export function ConfigurationHelpPage() {
         </Steps>
       </ManualPart>
 
-      <ManualPart id="problemas" title="12. Cuando el sistema no te deja">
+      <ManualPart id="problemas" title="13. Cuando el sistema no te deja">
         <Troubleshooting rows={[
           [<>“Indicá un punto de venta ARCA válido (1 a 99998)”</>, <>Cargá el número del punto de venta de web service creado en ARCA.</>],
           [<>“Falta la clave privada (.key)…”</>, <>Generá el archivo de consulta en este sistema (Paso 1), o cargá el .key si lo generaste por tu cuenta.</>],

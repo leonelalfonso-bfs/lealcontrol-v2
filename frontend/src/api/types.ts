@@ -3166,3 +3166,9 @@ export type ChangeEntry = {
   id: number; atUtc: string; userName?: string | null; origin?: string | null; reason?: string | null; action: "I" | "U" | "D";
   entity: string; entityId?: string | null; parentId?: string | null; label?: string | null; changes: ChangeField[];
 };
+
+/** Con qué número sigue un documento. */
+export interface DocumentNumber {
+  kind: string; label: string; usesPointOfSale: boolean; pointOfSale?: string | null; nextNumber: number; example: string;
+  lastUsed?: string | null; changedBy?: string | null; changedAtUtc?: string | null;
+}

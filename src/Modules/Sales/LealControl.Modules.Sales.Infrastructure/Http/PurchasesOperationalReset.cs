@@ -76,6 +76,10 @@ public static class PurchasesOperationalReset
             var requests = db.PurchaseRequests.Where(x => x.TenantId == t).Select(x => x.Id);
             await db.Set<PurchaseRequestItem>().Where(i => requests.Contains(i.PurchaseRequestId)).ExecuteDeleteAsync(ct);
             await db.PurchaseRequests.Where(x => x.TenantId == t).ExecuteDeleteAsync(ct);
+            // Los documentos de prueba se fueron: se vuelve a numerar desde 1, salvo lo que alguien fijó a mano en Configuración.
+            await db.Database.ExecuteSqlInterpolatedAsync($@"DELETE FROM sales.document_numbers n WHERE n.""TenantId"" = {t.Value}
+                AND n.""Kind"" IN ('PurchaseOrder', 'Reception', 'PurchaseRequest')
+                AND NOT EXISTS (SELECT 1 FROM sales.document_number_changes c WHERE c.""TenantId"" = n.""TenantId"" AND c.""Kind"" = n.""Kind"")", ct);
             await tx.CommitAsync(ct);
             return Results.Ok(summary);
         }).RequireAuthorization("RequireAdmin");

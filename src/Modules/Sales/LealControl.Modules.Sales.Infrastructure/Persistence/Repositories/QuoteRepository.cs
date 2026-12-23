@@ -58,41 +58,9 @@ internal sealed class QuoteRepository : IQuoteRepository
     public Task<int> CountAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
         _db.Quotes.CountAsync(x => x.TenantId == tenantId, cancellationToken);
 
-    public async Task<string> NextNumberAsync(TenantId tenantId, int year, CancellationToken cancellationToken = default)
-    {
-        // Continúa la secuencia numérica aunque existan números legacy ("3698")
-        // o de otros años ("P-2025-3600"), y siempre emite P-{año}-{nnnn}.
-        var numbers = await _db.Quotes.AsNoTracking()
-            .Where(x => x.TenantId == tenantId)
-            .Select(x => x.QuoteNumber)
-            .ToListAsync(cancellationToken);
-
-        var max = 0;
-        foreach (var number in numbers)
-        {
-            if (TryParseQuoteSequence(number, out var value) && value > max)
-                max = value;
-        }
-
-        return $"P-{year}-{(max + 1):D4}";
-    }
-
-    /// <summary>
-    /// Acepta "3698", "P-2026-0001" o "P-2026-3698".
-    /// </summary>
-    internal static bool TryParseQuoteSequence(string? quoteNumber, out int sequence)
-    {
-        sequence = 0;
-        if (string.IsNullOrWhiteSpace(quoteNumber)) return false;
-        var value = quoteNumber.Trim();
-        if (int.TryParse(value, out sequence) && sequence > 0) return true;
-
-        // P-YYYY-NNNN…
-        if (value.Length < 8 || value[0] is not ('P' or 'p') || value[1] != '-') return false;
-        var lastDash = value.LastIndexOf('-');
-        if (lastDash < 2 || lastDash >= value.Length - 1) return false;
-        return int.TryParse(value.AsSpan(lastDash + 1), out sequence) && sequence > 0;
-    }
+    // Sigue la secuencia aunque existan números anteriores ("3698") o de otros años ("P-2025-3600").
+    public Task<string> NextNumberAsync(TenantId tenantId, int year, CancellationToken cancellationToken = default) =>
+        _db.NextNumberAsync(tenantId, DocumentKind.Quote, year, cancellationToken);
 
     public Task EnsureTechnicalDetailColumnAsync(CancellationToken cancellationToken = default) =>
         SchemaInitializationGate.RunOnceAsync(_db, "sales.quote-technical-detail", EnsureTechnicalDetailColumnCoreAsync);

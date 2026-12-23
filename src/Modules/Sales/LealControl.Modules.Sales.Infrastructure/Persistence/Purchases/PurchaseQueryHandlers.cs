@@ -244,8 +244,7 @@ public sealed class PurchaseQueryHandlers :
     public async Task<Result<PurchaseOrderDto>> Handle(CreatePurchaseOrderCommand request, CancellationToken cancellationToken)
     {
         var tenantId = _tenantContext.TenantId;
-        var count = await _dbContext.Set<PurchaseOrder>().CountAsync(o => o.TenantId == tenantId, cancellationToken);
-        var orderNum = $"OC-{(count + 1):D4}";
+        var orderNum = await _dbContext.NextNumberAsync(tenantId, DocumentKind.PurchaseOrder, cancellationToken);
 
         var order = PurchaseOrder.Create(
             tenantId,
@@ -391,8 +390,7 @@ public sealed class PurchaseQueryHandlers :
                 .FirstOrDefaultAsync(x => x.Id == request.PurchaseInvoiceId.Value && x.TenantId == tenantId, cancellationToken);
         }
 
-        var count = await _dbContext.Set<PurchaseReception>().CountAsync(r => r.TenantId == tenantId, cancellationToken);
-        var recNum = $"REC-{(count + 1):D4}";
+        var recNum = await _dbContext.NextNumberAsync(tenantId, DocumentKind.Reception, cancellationToken);
 
         var reception = PurchaseReception.Create(
             tenantId,
@@ -721,9 +719,12 @@ public sealed class PurchaseQueryHandlers :
             // Compra sin factura: sin IVA, sin percepciones ni CAE. Sin número, toma el siguiente interno.
             var number = request.InvoiceNumber;
             if (number < 1)
+            {
+                await _dbContext.LockNumberingAsync(tenantId, "purchase:X", cancellationToken);
                 number = (await _dbContext.Set<PurchaseInvoice>()
                     .Where(x => x.TenantId == tenantId && x.InvoiceType == PurchaseInvoice.NonFiscalType)
                     .MaxAsync(x => (long?)x.InvoiceNumber, cancellationToken) ?? 0) + 1;
+            }
             request = request with
             {
                 PointOfSale = Math.Max(request.PointOfSale, 0), InvoiceNumber = number,
@@ -1438,8 +1439,7 @@ public sealed class PurchaseQueryHandlers :
     public async Task<Result<PurchaseRequestDto>> Handle(CreatePurchaseRequestCommand request, CancellationToken cancellationToken)
     {
         var tenantId = _tenantContext.TenantId;
-        var count = await _dbContext.Set<PurchaseRequest>().CountAsync(r => r.TenantId == tenantId, cancellationToken);
-        var reqNum = $"SOL-{(count + 1):D4}";
+        var reqNum = await _dbContext.NextNumberAsync(tenantId, DocumentKind.PurchaseRequest, cancellationToken);
 
         var purReq = PurchaseRequest.Create(
             tenantId,

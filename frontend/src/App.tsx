@@ -44,6 +44,7 @@ import {
   EmployeesListPage,
   PeoplePage,
   ChangeHistoryPage,
+  DocumentNumbersPage,
   HrContractorsPage,
   HrDocumentTypesPage,
   HrTrainingsPage,
@@ -692,6 +693,7 @@ export function App() {
               <Route path="/configuracion/comunicaciones" element={<CommunicationsSettingsPage messagingEnabled={communicationsEnabled && hasCommunications} />} />
               <Route path="/configuracion/usuarios" element={<SettingsPage section="users" />} />
               <Route path="/configuracion/personas" element={<PeoplePage />} />
+              <Route path="/configuracion/numeracion" element={<DocumentNumbersPage />} />
               <Route path="/configuracion/historial" element={<ChangeHistoryPage />} />
               <Route path="/configuracion/respaldo" element={<SettingsPage section="backup" />} />
               {/* Direcciones viejas: el retorno de OAuth del correo puede traer ?oauth=… */}

@@ -21,7 +21,7 @@ export const ENTITIES: Record<string, string> = {
   "fleet.ServiceOrderItems": "Renglón de orden de servicio", "metrology.calibration_reports": "Informe de calibración", "metrology.standard_weights": "Pesa patrón",
   "metrology.instruments": "Instrumento", "metrology.equipments": "Balanza", "communications.email_messages": "Correo", "communications.conversations": "Conversación",
   "communications.mail_accounts": "Casilla de correo", "public.tenant_users": "Usuario", "public.permission_profiles": "Perfil de permisos", "public.tenant_settings": "Configuración de la empresa",
-  "public.people": "Persona"
+  "public.people": "Persona", "sales.document_number_changes": "Numeración"
 };
 
 const FIELDS: Record<string, string> = {
