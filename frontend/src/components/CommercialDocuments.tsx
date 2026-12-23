@@ -1,4 +1,5 @@
 import { currencyMeta, label, provinceLabel, type CompanySettings, type CustomerDetail, type Order, type PurchaseOrder, type Remito, type ServiceOrderItem, type Supplier } from "../api/types";
+import type { CollectionReceiptDetail } from "../api/types/finance";
 import { DEFAULT_DOCUMENT_TEMPLATES, useDocumentTemplate } from "../context/DocumentTemplateContext";
 import { CommercialDocument, CommercialSection, documentCuit, documentDate, documentMoney } from "./CommercialDocumentParts";
 
@@ -75,6 +76,30 @@ export function RemitoDocument({ remito, parts, customer, company }: { remito: R
     <div className="commercial-document__legal quote-document__keep"><p>{settings.remito.carrierLegalText}</p><p>{settings.remito.receptionClause}</p></div>
     {settings.remito.showSignaturesBox && <Signatures left="Entregó · firma y aclaración" right="Recibió conforme · firma, aclaración y fecha" />}
     <p className="commercial-document__notice quote-document__keep">{settings.remito.customFooterText}</p>
+  </CommercialDocument>;
+}
+
+const RECEIPT_METHODS: Record<string, string> = { BankTransfer: "Transferencia", Cash: "Efectivo", Cheque: "Cheque", Retention: "Retención", Compensation: "Compensación" };
+
+export function ReceiptDocument({ receipt, customer, company }: { receipt: CollectionReceiptDetail; customer: CustomerDetail | null; company: CompanySettings | null }) {
+  const symbol = (currency: string) => currencyMeta[currency]?.symbol ?? currency;
+  const imputations = receipt.imputations ?? [];
+  return <CommercialDocument id="receipt-pdf-sheet" company={company} title="Recibo" eyebrow="COMPROBANTE DE COBRO" number={receipt.receiptNumber} badge={receipt.status === "Voided" ? "ANULADO" : undefined}
+    meta={<Recipient heading="RECIBIMOS DE" name={customer?.legalName || "Cliente"} document={customer?.documentNumber}
+      address={[customer?.fiscalAddress?.street, customer?.fiscalAddress?.city, customer?.fiscalAddress?.province && provinceLabel(customer.fiscalAddress.province)].filter(Boolean).join(" · ")}
+      meta={[{ label: "FECHA", value: documentDate(receipt.receiptDateUtc) }, { label: "MONEDA", value: receipt.currency }]} />}>
+    <CommercialSection index="01" title="Medios de cobro" description="Cómo se recibió el pago"><table className="quote-document__items commercial-document__delivery-items"><thead><tr><th>MEDIO</th><th>DETALLE</th><th>IMPORTE</th></tr></thead><tbody>
+      {(receipt.lines ?? []).map((line) => <tr key={line.id}><td><strong>{RECEIPT_METHODS[line.method] ?? line.method}</strong></td>
+        <td>{line.retentionCertificate ? `Certificado ${line.retentionCertificate}` : "—"}</td><td className="quote-document__item-total">{symbol(line.currency)} {documentMoney(line.amount)}</td></tr>)}
+    </tbody></table></CommercialSection>
+    <CommercialSection index="02" title="Comprobantes que cancela" description={imputations.length ? "Importe aplicado a cada uno" : "Pago a cuenta"}>
+      {imputations.length ? <table className="quote-document__items commercial-document__delivery-items"><thead><tr><th>COMPROBANTE</th><th>TOTAL</th><th>APLICADO</th></tr></thead><tbody>
+        {imputations.map((item) => <tr key={item.id}><td><strong>{item.invoiceNumber}</strong></td><td>{symbol(receipt.currency)} {documentMoney(item.invoiceTotal)}</td><td className="quote-document__item-total">{symbol(receipt.currency)} {documentMoney(item.amountImputed)}</td></tr>)}
+      </tbody></table> : <p>Queda como anticipo en la cuenta corriente.</p>}
+    </CommercialSection>
+    <section className="quote-document__closing quote-document__keep"><div className="quote-document__closing-note" />
+      <div className="quote-document__totals"><div className="quote-document__grand-total"><span>Total recibido</span><strong>{symbol(receipt.currency)} {documentMoney(receipt.amount)}</strong></div></div>
+    </section>
   </CommercialDocument>;
 }
 

@@ -146,15 +146,18 @@ public sealed class NoticeCenter(
         string connectionString,
         bool seesAmounts,
         IReadOnlySet<string> allowedModules,
+        Guid userId,
+        UserPermissions permissions,
         CancellationToken ct)
     {
+        var viewable = HttpMailboxAccess.Modules(permissions, PermissionLevel.View);
         var modulesKey = string.Join(",", allowedModules.OrderBy(m => m, StringComparer.OrdinalIgnoreCase));
         var key = (tenantId, connectionString, provider.Code, seesAmounts, modulesKey);
-        if (ItemsCache.TryGetValue(key, out var cached) && cached.Expires > DateTime.UtcNow) return cached.Items;
+        if (!provider.PerUser && ItemsCache.TryGetValue(key, out var cached) && cached.Expires > DateTime.UtcNow) return cached.Items;
         IReadOnlyList<NoticeItem> items;
         try
         {
-            items = await provider.GetAsync(new NoticeContext(tenantId, connectionString, Today, seesAmounts, allowedModules), ct);
+            items = await provider.GetAsync(new NoticeContext(tenantId, connectionString, Today, seesAmounts, allowedModules, userId, viewable), ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -162,7 +165,7 @@ public sealed class NoticeCenter(
             logger.LogWarning(ex, "Aviso {Code} falló para la empresa {TenantId}", provider.Code, tenantId);
             items = [];
         }
-        ItemsCache[key] = (DateTime.UtcNow.Add(ItemsTtl), items);
+        if (!provider.PerUser) ItemsCache[key] = (DateTime.UtcNow.Add(ItemsTtl), items);
         return items;
     }
 
@@ -177,7 +180,7 @@ public sealed class NoticeCenter(
         var groups = new List<NoticeGroup>();
         foreach (var provider in Chosen(permissions, subscriptions))
         {
-            var items = await ItemsAsync(provider, tenantId, cs, SeesAmounts(permissions), allowedModules, ct);
+            var items = await ItemsAsync(provider, tenantId, cs, SeesAmounts(permissions), allowedModules, userId, permissions, ct);
             if (items.Count > 0) groups.Add(new NoticeGroup(provider.Code, provider.Module, provider.Label, items));
         }
         return groups;
@@ -253,7 +256,7 @@ public sealed class NoticeCenter(
         var groups = new List<NoticeGroup>();
         foreach (var provider in Chosen(permissions, subscriptions))
         {
-            var items = await ItemsAsync(provider, tenantId, cs, SeesAmounts(permissions), allowedModules, ct);
+            var items = await ItemsAsync(provider, tenantId, cs, SeesAmounts(permissions), allowedModules, userId, permissions, ct);
             if (items.Count > 0) groups.Add(new NoticeGroup(provider.Code, provider.Module, provider.Label, items));
         }
         if (groups.Count == 0) return (false, "Sin novedades para hoy.");

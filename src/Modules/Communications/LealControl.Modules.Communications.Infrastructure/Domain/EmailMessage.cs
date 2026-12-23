@@ -26,6 +26,10 @@ public sealed class EmailMessage
     public string ChannelType { get; private set; } = "email";
     public Guid? ConversationId { get; private set; }
 
+    /// <summary>Quién lo mandó desde Leal Control; vacío en los recibidos y en los enviados desde otro programa.</summary>
+    public Guid? SentByUserId { get; private set; }
+    public string? SentByName { get; private set; }
+
     public List<EmailAttachment> Attachments { get; private set; } = [];
     /// <summary>Contenido borrado al descartar: la fila queda solo para que la sincronización no lo vuelva a traer.</summary>
     public bool Redacted { get; private set; }
@@ -67,6 +71,12 @@ public sealed class EmailMessage
         Subject = subject;
         FromAddress = fromAddress;
         ToAddresses = toAddresses;
+    }
+
+    public void SetSentBy(Guid userId, string? name)
+    {
+        SentByUserId = userId == Guid.Empty ? null : userId;
+        SentByName = name;
     }
 
     public void SetConversationId(Guid conversationId)

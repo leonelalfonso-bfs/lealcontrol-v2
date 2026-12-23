@@ -1,31 +1,41 @@
-using LealControl.Modules.Communications.Infrastructure.Domain;
+using System.Security.Claims;
 using LealControl.Modules.Communications.Infrastructure.Services;
+using LealControl.Modules.Communications.Infrastructure.Persistence;
 using LealControl.Modules.Crm.Domain.Settings;
 using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
 
 namespace LealControl.Api.Security;
 
 /// <summary>
-/// Quién ve cada casilla. Comercial y Servicios: todos los que usan el correo. Administración: Finanzas o Compras.
-/// Metrología: Metrología o Calidad. RRHH: solo RRHH. Gerencia: quien administra la empresa.
+/// El usuario del pedido, para el correo. Quién lee cada casilla lo decide MailReaders.
 /// </summary>
 public sealed class HttpMailboxAccess(IHttpContextAccessor accessor, PermissionResolver resolver) : IMailboxAccess
 {
     public async Task<MailboxPermissions> ForCurrentUserAsync(CancellationToken cancellationToken)
     {
         // Las rutas del correo no pasan por el control de módulos: los permisos se resuelven acá.
-        if (accessor.HttpContext is not { User.Identity.IsAuthenticated: true } http) return new(new HashSet<MailUse>(), false);
-        return For(await resolver.ResolveAsync(http, cancellationToken));
+        if (accessor.HttpContext is not { User.Identity.IsAuthenticated: true } http) return new(Guid.Empty, null, new HashSet<string>(), new HashSet<string>(), false);
+        Guid.TryParse(http.User.FindFirst("sub")?.Value ?? http.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var userId);
+        return For(await resolver.ResolveAsync(http, cancellationToken), userId, http.User.FindFirst("name")?.Value ?? http.User.FindFirst("email")?.Value);
     }
 
-    public static MailboxPermissions For(UserPermissions permissions)
+    public static MailboxPermissions For(UserPermissions permissions, Guid userId, string? userName) =>
+        new(userId, userName, Modules(permissions, PermissionLevel.View), Modules(permissions, PermissionLevel.Edit),
+            permissions.Allows(PermissionCatalog.Administration, PermissionLevel.Edit));
+
+    public static IReadOnlySet<string> Modules(UserPermissions permissions, PermissionLevel level) =>
+        PermissionCatalog.Modules.Select(m => m.Key).Where(m => permissions.Allows(m, level)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+}
+
+/// <summary>Lo que la IA hace sobre una conversación, solo para quien lee esa casilla.</summary>
+internal sealed class ConversationReaderFilter : IEndpointFilter
+{
+    public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
-        bool Sees(params string[] modules) => modules.Any(m => permissions.Allows(m, PermissionLevel.View));
-        var readable = new HashSet<MailUse> { MailUse.Commercial, MailUse.Service };
-        if (Sees("finance", "purchases")) readable.Add(MailUse.Administration);
-        if (Sees("metrology", "quality")) readable.Add(MailUse.Metrology);
-        if (Sees("hr")) readable.Add(MailUse.HumanResources);
-        if (Sees(PermissionCatalog.Administration)) readable.Add(MailUse.Management);
-        return new(readable, permissions.Allows(PermissionCatalog.Administration, PermissionLevel.Edit));
+        var http = context.HttpContext;
+        var db = http.RequestServices.GetRequiredService<CommunicationsDbContext>();
+        var id = Guid.Parse((string)http.Request.RouteValues["id"]!);
+        return await db.Conversations.AnyAsync(c => c.Id == id, http.RequestAborted) ? await next(context) : Results.NotFound();
     }
 }

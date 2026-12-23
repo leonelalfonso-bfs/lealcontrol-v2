@@ -9,6 +9,7 @@ import { withCollections, type ReceiptForImputation } from "../lib/receivables";
 import { documentLabel } from "../lib/documents";
 import { loadHtml2Pdf } from "../utils/loadHtml2Pdf";
 import { EmailComposer } from "../components/EmailComposer";
+import { EmailDeliveries } from "../components/EmailDeliveries";
 import type { CompanySettings } from "../api/types";
 import "./collections.css";
 
@@ -150,6 +151,7 @@ export function CurrentAccountsPage() {
   const [company, setCompany] = useState<CompanySettings | null>(null);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [sendVia, setSendVia] = useState<"email" | "reminder" | null>(null);
+  const [sentCount, setSentCount] = useState(0);
   const [draftingReminder, setDraftingReminder] = useState(false);
   const [reminderDraft, setReminderDraft] = useState<{ to?: string; subject: string; body: string } | null>(null);
   const [reminderError, setReminderError] = useState<string | null>(null);
@@ -491,9 +493,11 @@ export function CurrentAccountsPage() {
                 setSendVia(null);
                 setReminderDraft(null);
               }}
+              onSent={() => setSentCount((n) => n + 1)}
             />
           );
         })()}
+        <EmailDeliveries entityType="AccountStatement" entityId={ledgerEntity.id} refresh={sentCount} />
 
         {/* Hoja del estado de cuenta para el PDF (fuera de pantalla). */}
         <div style={{ position: "absolute", left: -10000, top: 0 }} aria-hidden="true">

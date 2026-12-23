@@ -11,7 +11,7 @@
 .provider-picker button.active {border-color: var(--lc-accent); background: var(--lc-accent-soft); color: var(--lc-accent-ink);}
 .oauth-notice {display: grid; gap: 4px; padding: 12px; border-left: 3px solid var(--lc-warn); border-radius: 8px; background: var(--lc-warn-bg); color: var(--lc-warn); font-size: .8rem;}
 .mail-account-list {display: grid; gap: 10px;}
-.mail-account-card {display: grid; grid-template-columns: 42px 1fr auto; gap: 12px; align-items: center; padding: 14px; border: 1px solid var(--lc-line); border-radius: 13px; background: var(--lc-surface-2);}
+.mail-account-card {display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 12px; align-items: center; padding: 14px; border: 1px solid var(--lc-line); border-radius: 13px; background: var(--lc-surface-2);}
 .provider-mark {width: 40px; height: 40px; display: grid; place-items: center; border-radius: 12px; background: var(--lc-surface-sunken); color: var(--lc-ink-2); font-weight: 900;}
 .mail-account-main {display: grid; gap: 2px; min-width: 0;}
 .mail-account-main span {color: var(--lc-ink-2);}
@@ -23,20 +23,17 @@
 .mail-account-main .mail-health-neutral {color: var(--lc-ink-2); background: var(--lc-line);}
 .mail-account-main .mail-health-hint-warning {color: var(--lc-warn);}
 .mail-account-main .mail-health-hint-error {color: var(--lc-danger);}
-.mail-account-actions {display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px;}
+.mail-account-actions {grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px;}
 @media (max-width: 1050px) {
   .mail-layout {grid-template-columns: 1fr;}
   .mail-account-form {position: static;}
 }
 @media (max-width: 700px) {
-  .mail-account-card {grid-template-columns: 42px minmax(0, 1fr);}
-  .mail-account-actions {grid-column: 1 / -1; justify-content: flex-start;}
+  .mail-account-actions {justify-content: flex-start;}
 }
 .email-composer {width: min(720px, 100%); max-height: calc(100vh - 48px); overflow: auto;}
 .email-composer form {display: grid; gap: 14px;}
 .email-composer textarea {min-height: 220px; resize: vertical;}
-.email-attach-row {display: flex; align-items: center; gap: 8px; font-size: .9rem; font-weight: 600;}
-.email-attach-row input {width: auto;}
 .mail-layout {display: grid; grid-template-columns: minmax(320px, 42%) 1fr; min-height: 610px; overflow: hidden;}
 @media (max-width: 900px) {
   .mail-layout {grid-template-columns: 1fr;}

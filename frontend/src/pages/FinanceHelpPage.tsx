@@ -54,6 +54,9 @@ export function FinanceHelpPage() {
           <Step title="2. ¿Cómo pagó? Agregá los medios: transferencia, efectivo, cheque (“+ Cargar un cheque nuevo” o uno ya cargado) y retenciones que te hicieron (Ganancias, Ingresos Brutos…)." />
           <Step title="3. ¿Qué cancela? El importe se aplica solo a las facturas pendientes, en orden; podés ajustarlo a mano o “Volver a aplicar automáticamente”. Lo que sobra queda a cuenta." />
           <Step title="Revisá el resumen y guardá: se emite el recibo y la factura queda cobrada (o con cobro parcial)." />
+          <Step title="Para mandarlo, abrí el recibo y tocá “📄 PDF / enviar por mail”.">
+            Sale de la casilla de administración aunque no la leas: la respuesta la sigue el área. Abajo queda anotado quién lo mandó, cuándo y a quién. Un recibo anulado no se puede enviar.
+          </Step>
         </Steps>
         <Tip>
           Si el cliente pagó en dólares, elegí “Pagó en: Dólares” y completá la “Cotización del día” (sugiere la del BNA). Con esa cotización

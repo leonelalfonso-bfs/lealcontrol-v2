@@ -23,7 +23,11 @@ using MimeKit;
 
 namespace LealControl.Modules.Communications.Infrastructure.Http;
 
-public sealed record SaveMailAccountRequest(Guid? Id, MailAccountSettings Settings, string? Secret);
+/// <summary>Sin Readers en el pedido, quedan los que tenía.</summary>
+public sealed record SaveMailAccountRequest(Guid? Id, MailAccountSettings Settings, string? Secret, MailReadersChoice? Readers = null);
+public sealed record MailReadersChoice(bool ByArea, Guid[]? UserIds);
+/// <summary>MailAccountId vacío = la casilla del área.</summary>
+public sealed record SaveDocumentSender(string DocumentType, Guid? MailAccountId);
 public sealed record SetMailAutoSyncRequest(bool Enabled);
 public sealed record CommunicationSettingsRequest(int UnattendedAfterHours);
 public sealed record ConfigureMetaChannelRequest(string ChannelType, string PageAccessToken);

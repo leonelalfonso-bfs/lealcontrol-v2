@@ -52,6 +52,7 @@ public sealed class CommunicationsDbContext(DbContextOptions<CommunicationsDbCon
     public DbSet<ConversationActivity> ConversationActivities => Set<ConversationActivity>();
     public DbSet<MessageReplyTemplate> ReplyTemplates => Set<MessageReplyTemplate>();
     public DbSet<StoredMedia> StoredMedia => Set<StoredMedia>();
+    public DbSet<DocumentSender> DocumentSenders => Set<DocumentSender>();
     public DbSet<CommunicationSettings> Settings => Set<CommunicationSettings>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -81,8 +82,13 @@ public sealed class CommunicationsDbContext(DbContextOptions<CommunicationsDbCon
             b.Property(x => x.AutoSyncEnabled).HasDefaultValue(false);
             b.Property(x => x.IncomingFolders).HasMaxLength(500).HasDefaultValue(MailAccount.DefaultIncomingFolder);
             b.Property(x => x.SentFolder).HasMaxLength(200);
+            b.Property(x => x.ReadersChangedBy).HasMaxLength(200);
             b.Ignore(x => x.IncomingFolderList);
             b.HasIndex(x => new { x.TenantId, x.EmailAddress }).IsUnique();
+        });
+        modelBuilder.Entity<DocumentSender>(b => {
+            b.ToTable("document_senders"); b.HasKey(x => new { x.TenantId, x.DocumentType });
+            b.Property(x => x.DocumentType).HasMaxLength(40);
         });
         modelBuilder.Entity<CommunicationSettings>(b => {
             b.ToTable("settings"); b.HasKey(x => x.TenantId);
@@ -93,6 +99,7 @@ public sealed class CommunicationsDbContext(DbContextOptions<CommunicationsDbCon
             b.Property(x => x.BodyHtml).HasColumnType("text");
             b.Property(x => x.ChannelType).HasMaxLength(50).HasDefaultValue("email");
             b.Property(x => x.Redacted).HasDefaultValue(false);
+            b.Property(x => x.SentByName).HasMaxLength(200);
             // El mismo mail puede llegar a casillas de distinto uso: cada una guarda el suyo.
             b.HasIndex(x => new { x.TenantId, x.MailAccountId, x.InternetMessageId }).IsUnique();
             b.HasIndex(x => new { x.TenantId, x.InternetMessageId }).HasDatabaseName("IX_email_messages_TenantId_MessageId");
@@ -428,6 +435,20 @@ public sealed class CommunicationsDbContext(DbContextOptions<CommunicationsDbCon
                 ORDER BY e.""ConversationId"", (a.""Use"" = 'Commercial'), e.""OccurredAtUtc"" DESC
             ) m
             WHERE c.""Id"" = m.""ConversationId"" AND c.""MailAccountId"" IS NULL;
+
+            -- Lectores elegidos por casilla (null = según el área), casilla de salida por documento y quién mandó cada mail.
+            ALTER TABLE communications.mail_accounts ADD COLUMN IF NOT EXISTS ""ReaderUserIds"" uuid[];
+            ALTER TABLE communications.mail_accounts ADD COLUMN IF NOT EXISTS ""ReadersChangedBy"" character varying(200);
+            ALTER TABLE communications.mail_accounts ADD COLUMN IF NOT EXISTS ""ReadersChangedAtUtc"" timestamp with time zone;
+            CREATE TABLE IF NOT EXISTS communications.document_senders (
+                ""TenantId"" uuid NOT NULL,
+                ""DocumentType"" character varying(40) NOT NULL,
+                ""MailAccountId"" uuid NOT NULL REFERENCES communications.mail_accounts (""Id"") ON DELETE CASCADE,
+                PRIMARY KEY (""TenantId"", ""DocumentType"")
+            );
+            ALTER TABLE communications.email_messages ADD COLUMN IF NOT EXISTS ""SentByUserId"" uuid;
+            ALTER TABLE communications.email_messages ADD COLUMN IF NOT EXISTS ""SentByName"" character varying(200);
+            CREATE INDEX IF NOT EXISTS ""IX_email_messages_TenantId_RelatedEntityId"" ON communications.email_messages (""TenantId"", ""RelatedEntityId"");
 
             -- El mismo mail en dos casillas de distinto uso se guarda en las dos.
             DROP INDEX IF EXISTS communications.""IX_email_messages_TenantId_InternetMessageId"";

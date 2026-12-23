@@ -151,6 +151,7 @@ export const HistoricalQuotesPage = named(() => import("../pages/HistoricalQuote
 export const HistoricalQuoteDetailPage = named(() => import("../pages/HistoricalQuotesPage"), "HistoricalQuoteDetailPage");
 export const QuotesPage = named(() => import("../pages/QuotesPage"), "QuotesPage");
 export const RemitoFormPage = named(() => import("../pages/RemitoFormPage"), "RemitoFormPage");
+export const ReceiptPrintPage = named(() => import("../pages/ReceiptPrintPage"), "ReceiptPrintPage");
 export const RemitoPrintPage = named(() => import("../pages/RemitoPrintPage"), "RemitoPrintPage");
 export const RemitosPage = named(() => import("../pages/RemitosPage"), "RemitosPage");
 export const RemitoReturnsPage = named(() => import("../pages/RemitoReturnsPage"), "RemitoReturnsPage");

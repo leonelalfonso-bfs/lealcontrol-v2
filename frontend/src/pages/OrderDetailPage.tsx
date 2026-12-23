@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import { EmailComposer } from "../components/EmailComposer";
+import { EmailDeliveries } from "../components/EmailDeliveries";
 import { OrderServiceOrdersSection } from "../components/sales/OrderServiceOrdersSection";
 import { currencyLabels, label, type CustomerDetail, type Order, type OrderStatus } from "../api/types";
 
@@ -13,6 +14,7 @@ export function OrderDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [showEmail, setShowEmail] = useState(false);
+  const [sentCount, setSentCount] = useState(0);
   const [canRemit, setCanRemit] = useState<boolean | null>(null);
   const [hasRemito, setHasRemito] = useState(false);
 
@@ -127,7 +129,7 @@ export function OrderDetailPage() {
 
         <div className="row" style={{ gap: 10 }}>
           <button type="button" className="btn" onClick={() => setShowEmail(true)}>✉ Enviar por email</button>
-          {showEmail && <EmailComposer context={{ entityType: "Order", entityId: order.id, to: contact?.email || customer?.email || undefined, subject: `Pedido de venta ${order.orderNumber}`, body: `Hola,\n\nCompartimos la confirmación del pedido de venta ${order.orderNumber}, por un total de ${currLabel} ${order.total.toLocaleString("es-AR")}.\n\nSaludos.\n` }} onClose={() => setShowEmail(false)} />}
+          {showEmail && <EmailComposer context={{ entityType: "Order", entityId: order.id, to: contact?.email || customer?.email || undefined, subject: `Pedido de venta ${order.orderNumber}`, body: `Hola,\n\nCompartimos la confirmación del pedido de venta ${order.orderNumber}, por un total de ${currLabel} ${order.total.toLocaleString("es-AR")}.\n\nSaludos.\n` }} onClose={() => setShowEmail(false)} onSent={() => setSentCount((n) => n + 1)} />}
           {canRemit === true ? (
             <Link className="btn" to={"/remitos/nuevo?order_id=" + order.id}>
               🚚 Generar Remito
@@ -273,6 +275,7 @@ export function OrderDetailPage() {
         </div>
       </section>
 
+      <EmailDeliveries entityType="Order" entityId={order.id} refresh={sentCount} />
       <OrderServiceOrdersSection order={order} customerName={customer?.legalName ?? ""} />
 
       {/* Totals & Financial Summary */}

@@ -30,9 +30,9 @@ internal static class CommunicationsMailEndpoints
         // Para escribir: las casillas que el usuario ve. Para configurar (all=true): todas, si administra la empresa.
         group.MapGet("/accounts", async (bool? all, CommunicationsDbContext db, ITenantContext tenant, IMailboxAccess access, IConfiguration configuration, CancellationToken ct) => {
             var permissions = await access.ForCurrentUserAsync(ct);
-            var uses = all == true && permissions.CanManage ? Enum.GetValues<MailUse>() : [.. permissions.Readable];
+            var everything = all == true && permissions.CanManage;
             var globalAutoSyncEnabled = configuration.GetValue<bool>("Communications:BackgroundSyncEnabled");
-            return Results.Ok(await db.MailAccounts.AsNoTracking().Where(x => x.TenantId == tenant.TenantId.Value && uses.Contains(x.Use))
+            return Results.Ok(await db.MailAccounts.AsNoTracking().Where(x => x.TenantId == tenant.TenantId.Value && (everything || !db.HiddenMailAccountIds.Contains(x.Id)))
                 .OrderBy(x => x.DisplayName).Select(x => new {
                     x.Id, x.DisplayName, x.EmailAddress, Use = x.Use.ToString(),
                     Provider = x.Provider.ToString(), AuthMode = x.AuthMode.ToString(),
@@ -41,9 +41,59 @@ internal static class CommunicationsMailEndpoints
                     x.IsDefaultSender, x.LastSyncAtUtc, x.LastError, x.Signature, x.SignatureLogoUrl, x.IncomingFolders, x.SentFolder,
                     HasSecret = x.ProtectedSecret != "",
                     OAuthConnected = x.AuthMode == MailAuthMode.OAuth2 && x.OAuthConnectedAtUtc != null && x.ProtectedSecret != "",
-                    x.OAuthConnectedAtUtc
+                    x.OAuthConnectedAtUtc, x.ReaderUserIds, x.ReadersChangedBy, x.ReadersChangedAtUtc
                 }).ToListAsync(ct));
         });
+
+        // Para mandar un documento: la casilla que le corresponde (aunque el usuario no la lea) y las que lee, por si la cambia.
+        group.MapGet("/accounts/for-document/{type}", async (string type, CommunicationsDbContext db, ITenantContext tenant, IMailboxAccess access, CancellationToken ct) =>
+        {
+            if (MailDocuments.Find(type) is not { } document) return Results.NotFound();
+            var permissions = await access.ForCurrentUserAsync(ct);
+            var sender = permissions.Sends(document) ? await DocumentSenders.ResolveAsync(db, tenant.TenantId.Value, document, ct) : null;
+            var accounts = await db.MailAccounts.AsNoTracking()
+                .Where(x => x.TenantId == tenant.TenantId.Value && x.IsActive && !db.HiddenMailAccountIds.Contains(x.Id)).OrderBy(x => x.DisplayName).ToListAsync(ct);
+            if (sender is not null && accounts.All(a => a.Id != sender.Id)) accounts.Insert(0, sender);
+            var suggested = sender ?? accounts.FirstOrDefault(a => a.IsDefaultSender) ?? accounts.FirstOrDefault(a => a.Use == MailUse.Commercial) ?? accounts.FirstOrDefault();
+            return Results.Ok(new
+            {
+                SuggestedId = suggested?.Id,
+                Accounts = accounts.Select(a => new { a.Id, a.DisplayName, a.EmailAddress, a.Signature, a.SignatureLogoUrl, CanRead = !db.HiddenMailAccountIds.Contains(a.Id) })
+            });
+        });
+
+        // De qué casilla sale cada documento.
+        group.MapGet("/accounts/document-senders", async (CommunicationsDbContext db, ITenantContext tenant, CancellationToken ct) =>
+        {
+            var chosen = await db.DocumentSenders.AsNoTracking().Where(s => s.TenantId == tenant.TenantId.Value).ToDictionaryAsync(s => s.DocumentType, s => s.MailAccountId, ct);
+            var rows = new List<object>();
+            foreach (var d in MailDocuments.All)
+                rows.Add(new
+                {
+                    DocumentType = d.Type, d.Label, MailAccountId = chosen.TryGetValue(d.Type, out var id) ? id : (Guid?)null, DefaultUse = d.DefaultUse.ToString(),
+                    Current = (await DocumentSenders.ResolveAsync(db, tenant.TenantId.Value, d, ct))?.EmailAddress
+                });
+            return Results.Ok(rows);
+        }).AddEndpointFilter<ManageMailboxesFilter>();
+
+        group.MapPut("/accounts/document-senders", async (SaveDocumentSender[] body, CommunicationsDbContext db, ITenantContext tenant, CancellationToken ct) =>
+        {
+            var tenantId = tenant.TenantId.Value;
+            var wanted = new Dictionary<string, Guid?>();
+            foreach (var item in body)
+            {
+                if (MailDocuments.Find(item.DocumentType) is not { } document) return Results.BadRequest(new { detail = "Ese tipo de documento no existe." });
+                wanted[document.Type] = item.MailAccountId;
+            }
+            var ids = wanted.Values.OfType<Guid>().Distinct().ToList();
+            if (await db.MailAccounts.CountAsync(a => a.TenantId == tenantId && ids.Contains(a.Id), ct) != ids.Count)
+                return Results.BadRequest(new { detail = "Una de las casillas elegidas no existe." });
+            db.DocumentSenders.RemoveRange(await db.DocumentSenders.Where(s => s.TenantId == tenantId && wanted.Keys.Contains(s.DocumentType)).ToListAsync(ct));
+            await db.SaveChangesAsync(ct);
+            db.DocumentSenders.AddRange(wanted.Where(w => w.Value is not null).Select(w => DocumentSender.For(tenantId, w.Key, w.Value!.Value)));
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        }).AddEndpointFilter<ManageMailboxesFilter>();
 
         // Plazo para considerar un mail "sin atender" (horas hábiles), por empresa.
         group.MapGet("/settings", async (CommunicationsDbContext db, ITenantContext tenant, CancellationToken ct) =>
@@ -162,7 +212,9 @@ internal static class CommunicationsMailEndpoints
             return Results.Ok(new { id = account.Id, oauthConnected = false });
         }).AddEndpointFilter<ManageMailboxesFilter>();
 
-        group.MapPost("/accounts", async (SaveMailAccountRequest request, CommunicationsDbContext db, ITenantContext tenant, MailSecretProtector protector, CancellationToken ct) => {
+        group.MapPost("/accounts", async (SaveMailAccountRequest request, CommunicationsDbContext db, ITenantContext tenant, IMailboxAccess access, MailSecretProtector protector, CancellationToken ct) => {
+            if (request.Readers is { ByArea: false } readers && readers.UserIds is not { Length: > 0 })
+                return Results.BadRequest(new { detail = "Elegí al menos una persona que lea la casilla, o dejala según el área." });
             var normalizedEmail = request.Settings.EmailAddress.Trim().ToLowerInvariant();
             var account = request.Id.HasValue
                 ? await db.MailAccounts.FirstOrDefaultAsync(x => x.Id == request.Id && x.TenantId == tenant.TenantId.Value, ct)
@@ -188,6 +240,8 @@ internal static class CommunicationsMailEndpoints
                         && db.EmailMessages.Any(m => m.ConversationId == c.Id && m.MailAccountId == account.Id && m.ChannelType == CommunicationChannelHelper.Email)).ToListAsync(ct))
                         conversation.SetMailAccount(account.Id);
             }
+            if (request.Readers is { } choice)
+                account.SetReaders(choice.ByArea ? null : choice.UserIds, (await access.ForCurrentUserAsync(ct)).UserName, DateTime.UtcNow);
             try { await db.SaveChangesAsync(ct); return Results.Ok(new { account.Id }); }
             catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: "23505" })
             {
@@ -222,9 +276,19 @@ internal static class CommunicationsMailEndpoints
             catch (Exception ex) { var detail = CommunicationsEndpointHelpers.FriendlyMailError(account, ex); account.RecordError(detail, DateTime.UtcNow); await db.SaveChangesAsync(ct); return Results.BadRequest(new { detail }); }
         }).AddEndpointFilter<ManageMailboxesFilter>();
 
-        group.MapPost("/accounts/{id:guid}/send", async (Guid id, SendEmailRequest request, CommunicationsDbContext db, ITenantContext tenant, MailTransportService transport, MailOAuthService oauth, ConversationService conversationService, CancellationToken ct) => {
+        group.MapPost("/accounts/{id:guid}/send", async (Guid id, SendEmailRequest request, CommunicationsDbContext db, ITenantContext tenant, MailTransportService transport, MailOAuthService oauth, ConversationService conversationService, IMailboxAccess access, CancellationToken ct) => {
             var account = await db.MailAccounts.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenant.TenantId.Value && x.IsActive, ct);
-            if (account is null || db.HiddenMailAccountIds.Contains(account.Id)) return Results.NotFound();
+            if (account is null) return Results.NotFound();
+            var permissions = await access.ForCurrentUserAsync(ct);
+            if (db.HiddenMailAccountIds.Contains(account.Id))
+            {
+                // Desde una casilla que no lee solo puede mandar el documento que sale de ahí, nunca seguir una conversación.
+                if (MailDocuments.Find(request.RelatedEntityType) is not { } document || request.RelatedEntityId is null || !string.IsNullOrWhiteSpace(request.InReplyTo)
+                    || !permissions.Sends(document) || (await DocumentSenders.ResolveAsync(db, tenant.TenantId.Value, document, ct))?.Id != account.Id)
+                    return Results.NotFound();
+                // Para registrar el envío en la conversación de esa casilla.
+                db.HiddenMailAccountIds = [];
+            }
             MimeMessage mime;
             try
             {
@@ -236,6 +300,7 @@ internal static class CommunicationsMailEndpoints
             var cleanPreview = !string.IsNullOrWhiteSpace(request.TextBody) ? request.TextBody.Trim() : CommunicationsEndpointHelpers.StripHtml(request.HtmlBody ?? "");
             if (cleanPreview.Length > 500) cleanPreview = cleanPreview[..500];
             var stored = EmailMessage.Create(tenant.TenantId.Value, account.Id, mime.MessageId ?? $"sent-{Guid.NewGuid():N}", mime.InReplyTo, MailUses.ThreadKey(account.Use, MailTransportService.ThreadKey(mime)), EmailDirection.Outgoing, mime.Subject ?? request.Subject, account.EmailAddress, string.Join(",", request.To), cleanPreview, DateTime.UtcNow, request.RelatedEntityType, request.RelatedEntityId, request.HtmlBody, CommunicationChannelHelper.Email);
+            stored.SetSentBy(permissions.UserId, permissions.UserName);
             await CommunicationsEndpointHelpers.AttachMessageToConversationAsync(db, conversationService, stored, ct: ct);
             db.Add(stored);
             foreach (var attachment in request.Attachments ?? Array.Empty<OutgoingEmailAttachment>())
@@ -276,6 +341,8 @@ internal static class CommunicationsMailEndpoints
         group.MapPost("/accounts/{id:guid}/sync", async (Guid id, CommunicationsDbContext db, ITenantContext tenant, MailSyncService mailSync, MailOAuthService oauth, ConversationService conversationService, CancellationToken ct) => {
             var account = await db.MailAccounts.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenant.TenantId.Value && x.IsActive, ct);
             if (account is null || db.HiddenMailAccountIds.Contains(account.Id)) return Results.NotFound();
+            // Recibir es de la casilla, no del usuario: sin esto no encontraría conversaciones que él no ve.
+            db.HiddenMailAccountIds = [];
             try
             {
                 await oauth.EnsureFreshAccessTokenAsync(account, ct);
@@ -299,6 +366,17 @@ internal static class CommunicationsMailEndpoints
 
             var msgs = await query.Include(x => x.Attachments).OrderByDescending(x => x.OccurredAtUtc).Take(200).ToListAsync(ct);
             return Results.Ok(msgs.Select(CommunicationsEndpointHelpers.MapMessageDto).ToList());
+        });
+
+        // Envíos de un documento: quién, cuándo, a quién y desde dónde. Lo ve quien ve el documento, aunque no lea esa casilla.
+        group.MapGet("/messages/deliveries", async (string entityType, Guid entityId, CommunicationsDbContext db, ITenantContext tenant, IMailboxAccess access, CancellationToken ct) =>
+        {
+            if (MailDocuments.Find(entityType) is not { } document || !(await access.ForCurrentUserAsync(ct)).Sees(document)) return Results.NotFound();
+            return Results.Ok(await db.EmailMessages.IgnoreQueryFilters().AsNoTracking()
+                .Where(x => x.TenantId == tenant.TenantId.Value && x.RelatedEntityType == document.Type && x.RelatedEntityId == entityId
+                    && x.Direction == EmailDirection.Outgoing && x.ChannelType == CommunicationChannelHelper.Email && !x.Redacted)
+                .OrderByDescending(x => x.OccurredAtUtc).Take(50)
+                .Select(x => new { x.Id, x.OccurredAtUtc, x.FromAddress, x.ToAddresses, x.SentByName }).ToListAsync(ct));
         });
 
         group.MapGet("/messages/{messageId:guid}/attachments/{attachmentId:guid}/download", async (Guid messageId, Guid attachmentId, CommunicationsDbContext db, ITenantContext tenant, CancellationToken ct) => {
