@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using LealControl.BuildingBlocks.Mail;
 using LealControl.BuildingBlocks.Notices;
+using LealControl.BuildingBlocks.Security;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -178,6 +179,42 @@ public sealed class PlantAccessApiTests : IAsyncLifetime
         _mail.Senders.RemoveAt(1);
         Assert.Contains("rrhh@", await (await _client.PostAsJsonAsync($"{url}/send", send)).Content.ReadAsStringAsync());
         Assert.Single(_mail.Sent);
+    }
+
+    [Fact]
+    public async Task Monthly_documents_keep_only_the_last_month_and_their_file_needs_the_salary_permission()
+    {
+        const string url = "/api/v1/hr/company-documents";
+        object Doc(string category, string? period, string? issuer = null, string? title = null) => new { category, period, issuer, title, alertDaysBefore = 30 };
+        Assert.Equal(HttpStatusCode.BadRequest, (await _client.PostAsJsonAsync(url, Doc("F931", null))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _client.PostAsJsonAsync(url, Doc("UnionDues", "2026-11"))).StatusCode);
+        await Create(url, Doc("F931", "2026-10"));
+        await Create(url, Doc("UnionDues", "2026-10", "UECARA"));
+        await Create(url, Doc("UnionDues", "2026-10", "Otro gremio"));
+        var union = await Create(url, Doc("UnionDues", "2026-11", "uecara"));
+        await Create(url, Doc("F931", "2026-11"));
+        await Create(url, Doc("F931", "2026-11", title: "pago"));
+        await Create(url, Doc("F931", "2026-09")); // Uno atrasado no reemplaza al último.
+        async Task<List<string?>> Titles(string query = "") => [.. (await Get(url + query)).EnumerateArray().Select(d => d.GetProperty("title").GetString()).Order(StringComparer.Ordinal)];
+        Assert.Equal(["F.931 11/2026", "F.931 11/2026 – pago", "Sindicato Otro gremio 10/2026", "Sindicato uecara 11/2026"], await Titles());
+        Assert.Equal(7, (await Titles("?history=true")).Count);
+
+        await Upload($"{url}/{union}/file", "UECARA");
+        Assert.Equal(HttpStatusCode.OK, (await _client.GetAsync($"{url}/{union}/file")).StatusCode);
+        using var restricted = _app.WithWebHostBuilder(b => b.ConfigureServices(s => { s.RemoveAll<ISensitiveDataAccess>(); s.AddSingleton<ISensitiveDataAccess>(new NoSalaries()); })).CreateClient();
+        restricted.DefaultRequestHeaders.Authorization = _client.DefaultRequestHeaders.Authorization;
+        Assert.Equal(HttpStatusCode.Forbidden, (await restricted.GetAsync($"{url}/{union}/file")).StatusCode);
+        Assert.Contains("UnionDues", await _client.GetStringAsync("/api/v1/hr/plant-packet/preview?company=true"));
+        Assert.DoesNotContain("UnionDues", await restricted.GetStringAsync("/api/v1/hr/plant-packet/preview?company=true"));
+        using var zip = new ZipArchive(await (await restricted.PostAsJsonAsync("/api/v1/hr/plant-packet", new { items = new[] { new { source = "CompanyDocument", id = union } } })).Content.ReadAsStreamAsync());
+        Assert.Equal("Indice.txt", Assert.Single(zip.Entries).FullName);
+    }
+
+    private sealed class NoSalaries : ISensitiveDataAccess
+    {
+        public bool CanSeeAmounts => true;
+        public bool CanSeeCosts => true;
+        public bool CanSeeSalaries => false;
     }
 
     [Fact]

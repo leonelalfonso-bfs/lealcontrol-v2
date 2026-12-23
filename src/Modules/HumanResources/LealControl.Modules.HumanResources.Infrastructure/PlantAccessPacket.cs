@@ -110,22 +110,26 @@ public static class PlantAccessPacket
 
     public static void MapPlantAccessPacket(this RouteGroupBuilder group)
     {
-        group.MapGet("/plant-packet/preview", async (string? employeeIds, string? vehicleIds, bool? company, HumanResourcesDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct) =>
+        group.MapGet("/plant-packet/preview", async (string? employeeIds, string? vehicleIds, bool? company, HttpContext http, HumanResourcesDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct) =>
         {
             var (entries, _) = await EntriesAsync(db, tenant.TenantId.Value, Ids(employeeIds), Ids(vehicleIds), company == true, ArgentinaTime.Today(clock.GetUtcNow()), ct);
-            return Results.Ok(entries.Select(e => e.Item));
+            return Results.Ok(entries.Where(e => MayOpen(e, http)).Select(e => e.Item));
         });
 
         // ZIP con una carpeta por la empresa, por persona y por unidad, y un índice con lo que va y lo que falta.
-        group.MapPost("/plant-packet", async (string? employeeIds, string? vehicleIds, PacketRequest req, HumanResourcesDbContext db, ITenantContext tenant, IFileStorage storage, TimeProvider clock, CancellationToken ct) =>
+        group.MapPost("/plant-packet", async (string? employeeIds, string? vehicleIds, PacketRequest req, HttpContext http, HumanResourcesDbContext db, ITenantContext tenant, IFileStorage storage, TimeProvider clock, CancellationToken ct) =>
         {
             if (req.Items.Count == 0) return Results.BadRequest(new { detail = "Elegí al menos un documento." });
             var today = ArgentinaTime.Today(clock.GetUtcNow());
             var (entries, employees) = await EntriesAsync(db, tenant.TenantId.Value, Ids(employeeIds), Ids(vehicleIds), req.Items.Any(i => i.Source == "CompanyDocument"), today, ct);
-            var chosen = entries.Where(e => req.Items.Any(i => i.Source == e.Item.Source && i.Id == e.Item.Id)).ToList();
+            var chosen = entries.Where(e => MayOpen(e, http) && req.Items.Any(i => i.Source == e.Item.Source && i.Id == e.Item.Id)).ToList();
             return Results.File(await ZipAsync(chosen, employees, storage, today, ct), "application/zip", ZipName(today));
         });
     }
+
+    /// <summary>El F.931 y la planilla del sindicato pueden traer sueldos: no los descarga quien no los ve.</summary>
+    private static bool MayOpen(Entry e, HttpContext http) =>
+        !(e.Item.OwnerType == "Company" && CompanyDocuments.IsMonthly(e.Item.Key["company:".Length..])) || CompanyDocuments.SeesSalaries(http);
 
     internal static string ZipName(DateOnly today) => $"Legajo ingreso a planta {today:yyyy-MM-dd}.zip";
 

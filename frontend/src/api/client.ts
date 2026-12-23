@@ -180,15 +180,15 @@ export type MetrologySignatory = { userId: string; fullName: string; title?: str
 /** Documento que puede ir en el legajo para ingreso a planta. */
 export type PlantPacketItem = {
   source: "HrDocument" | "VehicleDocument" | "CompanyDocument"; id: string; ownerType: "Person" | "Vehicle" | "Company"; ownerId: string; ownerName: string;
-  label: string; number?: string | null; expirationDate?: string | null; state: "Vigente" | "Por vencer" | "Vencido"; hasFile: boolean;
+  label: string; number?: string | null; expirationDate?: string | null; state: "Vigente" | "Por vencer" | "Vencido"; hasFile: boolean; key?: string;
 };
 
 /** Documentación de la empresa para ingreso a planta (ART, seguros, procedimientos, capacitaciones). */
 export type CompanyDocument = {
   id: string; category: string; categoryLabel: string; title: string; number: string; issuer?: string | null; issueDate?: string | null; expirationDate?: string | null;
-  alertDaysBefore: number; isActive: boolean; daysRemaining?: number | null; state: "Ok" | "DueSoon" | "Expired"; fileName?: string | null;
+  alertDaysBefore: number; isActive: boolean; daysRemaining?: number | null; state: "Ok" | "DueSoon" | "Expired"; fileName?: string | null; period?: string | null;
 };
-export type CompanyDocumentWrite = { category: string; title?: string; number?: string; issuer?: string; issueDate?: string | null; expirationDate?: string | null; alertDaysBefore: number };
+export type CompanyDocumentWrite = { category: string; title?: string; number?: string; issuer?: string; issueDate?: string | null; expirationDate?: string | null; alertDaysBefore: number; period?: string | null };
 
 /** Área de la empresa en RRHH, con cuántos puestos y manuales la usan. */
 export type HrArea = { id: string; name: string; sortOrder: number; positions: number; manuals: number };

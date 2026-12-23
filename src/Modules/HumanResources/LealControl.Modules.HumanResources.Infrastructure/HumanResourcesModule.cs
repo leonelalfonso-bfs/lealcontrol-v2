@@ -668,6 +668,7 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
                 ""FileName"" character varying(200), ""FileContentType"" character varying(100), ""IsActive"" boolean NOT NULL DEFAULT true,
                 ""CreatedAtUtc"" timestamp with time zone NOT NULL
             );
+            ALTER TABLE hr.""CompanyDocuments"" ADD COLUMN IF NOT EXISTS ""Period"" timestamp with time zone;
             CREATE INDEX IF NOT EXISTS ""IX_CompanyDocuments_Tenant"" ON hr.""CompanyDocuments"" (""TenantId"");
             -- Plan 71, L2.3: qué documentación pide cada planta y qué se le mandó.
             CREATE TABLE IF NOT EXISTS hr.""PlantAccessSettings"" (

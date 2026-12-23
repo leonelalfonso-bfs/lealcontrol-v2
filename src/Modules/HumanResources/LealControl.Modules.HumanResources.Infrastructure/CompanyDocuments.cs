@@ -1,5 +1,6 @@
 using System.Globalization;
 using LealControl.BuildingBlocks.Notices;
+using LealControl.BuildingBlocks.Security;
 using LealControl.BuildingBlocks.Storage;
 using LealControl.BuildingBlocks.Tenancy;
 using LealControl.BuildingBlocks.Time;
@@ -7,6 +8,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace LealControl.Modules.HumanResources.Infrastructure;
 
@@ -20,6 +22,8 @@ public sealed class CompanyDocument
     public string Number { get; set; } = "";
     public string? Issuer { get; set; }
     public DateTime? IssueDate { get; set; }
+    /// <summary>Mes al que corresponde (primer día), en los que se presentan todos los meses.</summary>
+    public DateTime? Period { get; set; }
     /// <summary>Sin vencimiento: procedimientos o constancias que no vencen.</summary>
     public DateTime? ExpirationDate { get; set; }
     public int AlertDaysBefore { get; set; } = 30;
@@ -31,10 +35,10 @@ public sealed class CompanyDocument
     public DateTime CreatedAtUtc { get; set; }
 }
 
-public sealed record SaveCompanyDocumentRequest(string Category, string? Title, string? Number, string? Issuer, string? IssueDate, string? ExpirationDate, int AlertDaysBefore);
+public sealed record SaveCompanyDocumentRequest(string Category, string? Title, string? Number, string? Issuer, string? IssueDate, string? ExpirationDate, int AlertDaysBefore, string? Period = null);
 /// <summary>Estado: Ok, DueSoon (por vencer) o Expired.</summary>
 public sealed record CompanyDocumentView(Guid Id, string Category, string CategoryLabel, string Title, string Number, string? Issuer, string? IssueDate,
-    string? ExpirationDate, int AlertDaysBefore, bool IsActive, int? DaysRemaining, string State, string? FileName);
+    string? ExpirationDate, int AlertDaysBefore, bool IsActive, int? DaysRemaining, string State, string? FileName, string? Period);
 
 public static class CompanyDocuments
 {
@@ -44,8 +48,14 @@ public static class CompanyDocuments
     public static readonly IReadOnlyDictionary<string, string> Categories = new Dictionary<string, string>
     {
         ["Art"] = "ART – certificado de cobertura", ["LifeInsurance"] = "Seguro de vida obligatorio", ["Liability"] = "Seguro de responsabilidad civil",
-        ["WorkProcedure"] = "Procedimiento de trabajo", ["Training"] = "Capacitación", ["SafetyProgram"] = "Programa de seguridad / higiene", ["Other"] = "Otro"
+        ["WorkProcedure"] = "Procedimiento de trabajo", ["Training"] = "Capacitación", ["SafetyProgram"] = "Programa de seguridad / higiene",
+        ["F931"] = "F.931 – aportes y contribuciones", ["UnionDues"] = "Sindicato – boleta y pago", ["Other"] = "Otro"
     };
+
+    /// <summary>Se renuevan todos los meses y suelen traer el sueldo de cada persona: los abre quien ve sueldos.</summary>
+    public static bool IsMonthly(string category) => category is "F931" or "UnionDues";
+
+    internal static bool SeesSalaries(HttpContext http) => http.RequestServices.GetService<ISensitiveDataAccess>()?.CanSeeSalaries != false;
 
     public static string Label(CompanyDocument d) => d.Title;
 
@@ -59,7 +69,8 @@ public static class CompanyDocuments
         int? days = expiration is { } x ? x.DayNumber - today.DayNumber : null;
         var state = days is null || !d.IsActive ? "Ok" : days < 0 ? "Expired" : days <= d.AlertDaysBefore ? "DueSoon" : "Ok";
         return new CompanyDocumentView(d.Id, d.Category, Categories.GetValueOrDefault(d.Category, d.Category), d.Title, d.Number, d.Issuer,
-            d.IssueDate is { } i ? Civil(i).ToString("yyyy-MM-dd") : null, expiration?.ToString("yyyy-MM-dd"), d.AlertDaysBefore, d.IsActive, days, state, d.FileName);
+            d.IssueDate is { } i ? Civil(i).ToString("yyyy-MM-dd") : null, expiration?.ToString("yyyy-MM-dd"), d.AlertDaysBefore, d.IsActive, days, state, d.FileName,
+            d.Period?.ToString("yyyy-MM", CultureInfo.InvariantCulture));
     }
 
     private static bool TryDate(string? value, out DateOnly date) =>
@@ -75,9 +86,20 @@ public static class CompanyDocuments
         if (issue > expiration) return "La emisión no puede ser posterior al vencimiento.";
         if (req.AlertDaysBefore is < 0 or > 365) return "Los días de aviso van de 0 a 365.";
         if ((req.Title ?? "").Trim().Length > 160 || (req.Number ?? "").Trim().Length > 80 || (req.Issuer ?? "").Trim().Length > 160) return "Título, número o emisor demasiado largos.";
+        DateOnly? period = null;
+        var title = (req.Title ?? "").Trim();
+        if (IsMonthly(req.Category))
+        {
+            if (!TryDate($"{req.Period?.Trim()}-01", out var month)) return "Elegí el mes al que corresponde.";
+            if (req.Category == "UnionDues" && string.IsNullOrWhiteSpace(req.Issuer)) return "Poné el nombre del sindicato.";
+            period = month;
+            title = $"{(req.Category == "F931" ? "F.931" : $"Sindicato {req.Issuer!.Trim()}")} {month:MM/yyyy}{(title.Length == 0 ? "" : $" – {title}")}";
+            if (title.Length > 160) return "El detalle o el nombre del sindicato es demasiado largo.";
+        }
+        d.Period = period is { } p ? Stored(p) : null;
         d.Category = req.Category;
         // Sin título se guarda el nombre del tipo: así el legajo de planta lo muestra sin conocer las categorías.
-        d.Title = string.IsNullOrWhiteSpace(req.Title) ? Categories[req.Category] : req.Title.Trim();
+        d.Title = title.Length == 0 ? Categories[req.Category] : title;
         d.Number = (req.Number ?? "").Trim();
         d.Issuer = string.IsNullOrWhiteSpace(req.Issuer) ? null : req.Issuer.Trim();
         d.IssueDate = issue is { } a ? Stored(a) : null;
@@ -99,6 +121,15 @@ public static class CompanyDocuments
         {
             var doc = new CompanyDocument { Id = Guid.NewGuid(), TenantId = tenant.TenantId.Value, IsActive = true, CreatedAtUtc = clock.GetUtcNow().UtcDateTime };
             if (Apply(doc, req) is { } error) return Results.BadRequest(new { detail = error });
+            if (doc.Period is { } period)
+            {
+                // Rige el último mes: los anteriores quedan archivados, y no avisan ni se ofrecen para el cliente.
+                var issuer = (doc.Issuer ?? "").ToLowerInvariant();
+                var same = (await db.CompanyDocuments.Where(d => d.TenantId == doc.TenantId && d.IsActive && d.Category == doc.Category && d.Period != null).ToListAsync(ct))
+                    .Where(d => doc.Category == "F931" || (d.Issuer ?? "").ToLowerInvariant() == issuer).ToList();
+                foreach (var old in same.Where(d => d.Period < period)) old.IsActive = false;
+                doc.IsActive = same.All(d => d.Period <= period);
+            }
             db.CompanyDocuments.Add(doc);
             await db.SaveChangesAsync(ct);
             return Results.Created($"/api/v1/hr/company-documents/{doc.Id}", ToView(doc, ArgentinaTime.Today(clock.GetUtcNow())));
@@ -134,9 +165,10 @@ public static class CompanyDocuments
             await db.SaveChangesAsync(ct);
             return Results.Ok(new { fileName = doc.FileName });
         }).DisableAntiforgery();
-        group.MapGet("/company-documents/{id:guid}/file", async (Guid id, HumanResourcesDbContext db, ITenantContext tenant, IFileStorage storage, CancellationToken ct) =>
+        group.MapGet("/company-documents/{id:guid}/file", async (Guid id, HttpContext http, HumanResourcesDbContext db, ITenantContext tenant, IFileStorage storage, CancellationToken ct) =>
         {
             var doc = await db.CompanyDocuments.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id && d.TenantId == tenant.TenantId.Value, ct);
+            if (doc is not null && IsMonthly(doc.Category) && !SeesSalaries(http)) return Results.Json(new { detail = "Este archivo puede traer sueldos: lo abre quien tiene permiso para verlos." }, statusCode: 403);
             if (doc?.FileStorageKey is null) return Results.NotFound(new { detail = "No tiene archivo cargado." });
             var content = await storage.OpenReadAsync(doc.FileStorageKey, ct);
             return content is null ? Results.NotFound(new { detail = "No se encontró el archivo." }) : Results.File(content.Stream, doc.FileContentType ?? content.ContentType, doc.FileName ?? content.FileName);

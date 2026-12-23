@@ -7,6 +7,9 @@ const day = (iso?: string | null) => (iso ? iso.slice(0, 10).split("-").reverse(
 const STATE_COLOR: Record<PlantPacketItem["state"], string> = { Vigente: "#2E6B1F", "Por vencer": "#9A5B00", Vencido: "var(--lc-danger)" };
 const key = (i: { source: string; id: string }) => `${i.source}:${i.id}`;
 
+/** El F.931 y la planilla del sindicato pueden traer sueldos: no se tildan solos. */
+const mayShowSalaries = (key?: string) => key === "company:F931" || key === "company:UnionDues";
+
 /** Legajo para ingreso a planta: documentos de las personas (RRHH y Flota) y de las unidades elegidas, en un ZIP para enviar al cliente. */
 export function PlantAccessPacketPage() {
   const [params] = useSearchParams();
@@ -30,7 +33,7 @@ export function PlantAccessPacketPage() {
     api.plantPacketPreview(people, units, company).then((list) => {
       setItems(list);
       // Por defecto va todo lo que tiene archivo y no está vencido.
-      setSelected(new Set(list.filter((i) => i.hasFile && i.state !== "Vencido").map(key)));
+      setSelected(new Set(list.filter((i) => i.hasFile && i.state !== "Vencido" && !mayShowSalaries(i.key)).map(key)));
     }).catch((err) => setError(err.message));
   }, [people, units, company]);
 
