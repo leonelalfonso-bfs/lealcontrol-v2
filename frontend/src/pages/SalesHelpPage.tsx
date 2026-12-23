@@ -158,7 +158,7 @@ export function SalesHelpPage() {
           <Step title="“🚚 Generar Remito” desde el pedido (o “+ Nuevo Remito” para uno suelto).">
             Para cada renglón se ve lo pedido, lo ya remitido y lo pendiente. Poné cuánto entregás ahora; podés agregar números de serie.
           </Step>
-          <Step title="Al emitirlo se descuenta el stock y se abre el remito para imprimir y firmar." />
+          <Step title="Al emitirlo se descuenta el stock y se abre el remito para imprimir y firmar.">Si falta mercadería, antes te avisa cuánto sale y cuánto hay.</Step>
           <Step title="Si el cliente devuelve algo, antes de facturar: “↩ Devoluciones” → elegí ítems, cantidad y motivo, y confirmá la recepción.">
             Lo devuelto vuelve al stock. Después “Facturar saldo neto →” factura lo entregado menos lo devuelto. Si volvió todo, el remito queda Devuelto y el pedido, otra vez por entregar.
           </Step>

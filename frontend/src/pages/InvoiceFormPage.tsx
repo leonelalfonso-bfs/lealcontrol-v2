@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { confirmStockShortage } from "../lib/stockShortage";
 import { api } from "../api/client";
 import {
   type CustomerDetail,
@@ -733,6 +734,9 @@ export function InvoiceFormPage() {
     try {
       setSaving(true);
       setError(null);
+      // Solo la venta directa saca stock: con remito ya salió, y una nota o un borrador corregido no lo mueven.
+      const movesStock = !payload.remitoIds?.length && !replacing && !/^N[CD]/.test(invoiceType);
+      if (movesStock && !(await confirmStockShortage(payload.items, "la factura"))) return;
       const res = await api.createInvoice(payload);
 
 

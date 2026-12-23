@@ -3172,3 +3172,8 @@ export interface DocumentNumber {
   kind: string; label: string; usesPointOfSale: boolean; pointOfSale?: string | null; nextNumber: number; example: string;
   lastUsed?: string | null; changedBy?: string | null; changedAtUtc?: string | null;
 }
+
+/** Sale más de lo que hay en el depósito principal. */
+export interface StockShortage {
+  productId: string; code: string; name: string; unit: string; requested: number; available: number; elsewhere: number;
+}

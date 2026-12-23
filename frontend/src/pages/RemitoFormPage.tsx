@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { confirmStockShortage } from "../lib/stockShortage";
 import { api } from "../api/client";
 import { type CustomerDetail, type CustomerSummary, type ProductSummary, type RemitoWrite } from "../api/types";
 import { ProductPicker } from "../components/pickers";
@@ -226,6 +227,7 @@ export function RemitoFormPage() {
     try {
       setSaving(true);
       setError(null);
+      if (!(await confirmStockShortage(payload.items, "el remito"))) return;
       const res = await api.createRemito(payload);
       navigate(`/remitos/${res.id}/imprimir`);
     } catch (err) {

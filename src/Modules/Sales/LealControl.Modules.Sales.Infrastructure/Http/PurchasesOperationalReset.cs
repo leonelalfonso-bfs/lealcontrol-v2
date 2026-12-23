@@ -103,16 +103,8 @@ public static class PurchasesOperationalReset
             .ToListAsync(ct);
         foreach (var m in movements)
         {
-            var stock = await db.StockItems.FirstOrDefaultAsync(s => s.TenantId == t && s.ProductId == m.ProductId
-                && (m.WarehouseId == null || s.WarehouseId == m.WarehouseId), ct);
-            var before = stock?.PhysicalStock ?? 0;
-            var after = before - m.Quantity;
-            stock?.AdjustStock(after, stock.MinimumStock, stock.WarehouseLocation, stock.WarehouseId, stock.WarehouseName);
-            var product = await db.Products.FirstOrDefaultAsync(p => p.Id == new ProductId(m.ProductId) && p.TenantId == t, ct);
-            if (product is { TrackStock: true }) product.AdjustStock(-m.Quantity);
-            db.StockMovements.Add(StockMovement.Create(t, m.ProductId, "SaleDraftDeleted", -m.Quantity, before, after,
-                m.WarehouseId, m.WarehouseName, referenceId: m.ReferenceId, referenceType: m.ReferenceType,
-                referenceNumber: m.ReferenceNumber, operatorName: "Sistema", notes: $"Borrador sin CAE {m.ReferenceNumber} borrado"));
+            await StockLedger.MoveAsync(db, t, new StockChange(m.ProductId, "SaleDraftDeleted", -m.Quantity, m.WarehouseId, m.WarehouseName,
+                m.ReferenceId, m.ReferenceType, m.ReferenceNumber, "Sistema", $"Borrador sin CAE {m.ReferenceNumber} borrado"), ct);
         }
 
         foreach (var remito in await db.Remitos.Where(r => r.TenantId == t && r.InvoiceId != null && ids.Contains(r.InvoiceId.Value)).ToListAsync(ct))

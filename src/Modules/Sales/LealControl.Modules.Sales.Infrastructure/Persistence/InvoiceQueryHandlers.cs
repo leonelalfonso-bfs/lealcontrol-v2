@@ -434,10 +434,6 @@ internal sealed class InvoiceQueryHandlers
         {
             // 2. Si es una Factura Directa / Venta de Mostrador (sin remito previo):
             // Descuenta stock físico de los productos inventariables para que no quede la mercadería sin descontar.
-            var warehouse = await _dbContext.Warehouses
-                .FirstOrDefaultAsync(w => w.TenantId == tenantId && w.Type == WarehouseType.MainWarehouse, cancellationToken)
-                ?? await _dbContext.Warehouses.FirstOrDefaultAsync(w => w.TenantId == tenantId, cancellationToken);
-
             foreach (var item in request.Items)
             {
                 Guid? prodId = item.ProductId;
@@ -455,45 +451,13 @@ internal sealed class InvoiceQueryHandlers
 
                 if (prodId.HasValue && prodId.Value != Guid.Empty)
                 {
-                    var stock = await _dbContext.StockItems
-                        .FirstOrDefaultAsync(s => s.ProductId == prodId.Value && s.TenantId == tenantId && (warehouse == null || s.WarehouseId == warehouse.Id || s.WarehouseId == null), cancellationToken);
-                    if (stock == null)
-                    {
-                        stock = StockItem.Create(tenantId, prodId.Value, 0, 0, "Depósito Central", warehouse?.Id, warehouse?.Name);
-                        _dbContext.StockItems.Add(stock);
-                    }
-
                     var isCreditNote = request.InvoiceType.StartsWith("NC", StringComparison.OrdinalIgnoreCase);
-                    var stockDelta = isCreditNote ? item.Quantity : -item.Quantity;
-
-                    var previous = stock.PhysicalStock;
-                    stock.AdjustStock(previous + stockDelta, stock.MinimumStock, warehouse?.Name ?? "Depósito Central");
-
-                    if (product != null && product.TrackStock)
-                    {
-                        product.AdjustStock(stockDelta);
-                    }
-
-                    _dbContext.StockMovements.Add(StockMovement.Create(
-                        tenantId,
-                        prodId.Value,
-                        isCreditNote ? "CreditNoteReturn" : "SaleInvoiceDirect",
-                        stockDelta,
-                        previous,
-                        stock.PhysicalStock,
-                        warehouse?.Id,
-                        warehouse?.Name,
-                        null,
-                        null,
-                        null,
-                        null,
-                        invoice.Id,
-                        isCreditNote ? "CreditNote" : "Invoice",
-                        invoice.FormattedNumber,
+                    await StockLedger.MoveAsync(_dbContext, tenantId, new StockChange(prodId.Value, isCreditNote ? "CreditNoteReturn" : "SaleInvoiceDirect",
+                        isCreditNote ? item.Quantity : -item.Quantity, null, null, invoice.Id, isCreditNote ? "CreditNote" : "Invoice", invoice.FormattedNumber,
                         isCreditNote ? "Devolución Nota de Crédito" : "Venta Directa",
                         isCreditNote
                             ? $"Ingreso por nota de crédito {invoice.FormattedNumber} de {invoice.CustomerName}"
-                            : $"Salida por factura directa {invoice.FormattedNumber} a {invoice.CustomerName}"));
+                            : $"Salida por factura directa {invoice.FormattedNumber} a {invoice.CustomerName}"), cancellationToken);
                 }
             }
         }

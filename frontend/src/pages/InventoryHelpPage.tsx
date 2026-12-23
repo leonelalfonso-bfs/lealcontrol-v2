@@ -68,6 +68,14 @@ export function InventoryHelpPage() {
           <li><strong>📤 / 📥 Transferencias</strong>: entre depósitos (ver punto 6).</li>
           <li><strong>⚖️ Ajuste Conteo Físico</strong>: recuentos (ver punto 5).</li>
         </ul>
+        <p style={{ margin: 0 }}>
+          El stock de un producto es siempre la <strong>suma de sus depósitos</strong>: lo que ves en el catálogo, en el depósito y en el Kardex coincide.
+          Las ventas salen del almacén principal. Los servicios no llevan stock ni aparecen acá.
+        </p>
+        <p style={{ margin: 0 }}>
+          <strong>Si falta mercadería</strong>, el remito y la factura directa avisan cuánto sale y cuánto hay, y vos decidís si seguís. Si seguís, el stock queda en negativo:
+          es lo que falta cargar. Se corrige con la recepción de compra, una transferencia o un recuento.
+        </p>
         <Tip>Cada movimiento queda en el Kardex con su comprobante de origen: así siempre se puede explicar por qué cambió el stock.</Tip>
       </ManualPart>
 
@@ -75,7 +83,7 @@ export function InventoryHelpPage() {
         <Steps>
           <Step title="En el artículo, tocá “⚖️ Recuento”." />
           <Step title="Cargá la cantidad física contada y el motivo. Si el producto lo pide, número de serie o lote." />
-          <Step title="Guardá: el stock pasa a ser el contado y la diferencia queda en el Kardex como ajuste." />
+          <Step title="Guardá: el stock pasa a ser el contado y la diferencia queda en el Kardex como ajuste.">El recuento es del depósito elegido: los demás no cambian.</Step>
         </Steps>
       </ManualPart>
 
@@ -105,6 +113,8 @@ export function InventoryHelpPage() {
           [<>“Se requieren al menos 2 depósitos para realizar una transferencia interna”</>, <>Creá el segundo depósito con “➕ Nuevo Depósito / Móvil”.</>],
           [<>“El depósito de origen y el depósito de destino no pueden ser el mismo”</>, <>Elegí otro destino.</>],
           [<>“El código SKU y el nombre del producto son obligatorios”</>, <>Completá ambos campos en la pestaña General.</>],
+          [<>“En … hay …: no se pueden transferir …”</>, <>Una transferencia no puede sacar más de lo que hay en el origen. Hacé primero el recuento de ese depósito.</>],
+          [<>El stock está en negativo</>, <>Salió más de lo que había cargado. Cargá la recepción que falta o hacé un recuento.</>],
           [<>El stock no coincide con el estante</>, <>Mirá el Kardex del artículo para ver qué movimiento lo cambió; si hace falta, hacé un recuento.</>]
         ]} />
       </ManualPart>

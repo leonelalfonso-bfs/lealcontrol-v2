@@ -207,8 +207,7 @@ internal sealed class RemitoQueryHandlers
         }
 
         _dbContext.Remitos.Add(remito);
-        var warehouse = await _dbContext.Warehouses.FirstOrDefaultAsync(w => w.TenantId == tenantId && w.Type == WarehouseType.MainWarehouse, cancellationToken)
-            ?? await _dbContext.Warehouses.FirstOrDefaultAsync(w => w.TenantId == tenantId, cancellationToken);
+        var warehouse = await StockLedger.MainWarehouseAsync(_dbContext, tenantId, cancellationToken);
 
         // A dispatch changes the balance and writes the same immutable ledger used by every stock circuit.
         foreach (var item in toDispatch)
@@ -228,7 +227,7 @@ internal sealed class RemitoQueryHandlers
 
             if (prodId.HasValue && prodId.Value != Guid.Empty)
             {
-                await RemitoStock.MoveAsync(_dbContext, remito, prodId.Value, product, warehouse, "SaleDelivery", -item.Quantity, null, "Despacho",
+                await RemitoStock.MoveAsync(_dbContext, remito, prodId.Value, warehouse, "SaleDelivery", -item.Quantity, null, "Despacho",
                     $"Salida por remito {remito.RemitoNumber} para {remito.CustomerName}", cancellationToken);
             }
         }
