@@ -526,6 +526,7 @@ public static class FinanceImport
         FinanceEcheqs.MapFinanceEcheqEndpoints(endpoints);
         FinancePayments.MapFinancePaymentEndpoints(endpoints);
         endpoints.MapExchangeDifferenceEndpoints();
+        endpoints.MapAdvanceEndpoints();
         FinanceExtras.MapFinanceExtrasEndpoints(endpoints);
         FinanceReconciliationTray.MapReconciliationTray(endpoints);
         FinanceAutoMatch.MapFinanceAutoMatch(endpoints);

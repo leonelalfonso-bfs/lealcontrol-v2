@@ -47,6 +47,7 @@ internal static class FinanceTreasuryReset
             await using var tx = await db.Database.BeginTransactionAsync(ct);
             await db.CollectionReceiptImputations.Where(x => x.TenantId == t).ExecuteDeleteAsync(ct);
             await db.CollectionReceiptLines.Where(x => x.TenantId == t).ExecuteDeleteAsync(ct);
+            await db.AdvanceApplications.Where(x => x.TenantId == t).ExecuteDeleteAsync(ct);
             await db.CustomerAdvances.Where(x => x.TenantId == t).ExecuteDeleteAsync(ct);
             await db.CollectionReceipts.Where(x => x.TenantId == t).ExecuteDeleteAsync(ct);
             await db.Withholdings.Where(x => x.TenantId == t).ExecuteDeleteAsync(ct);

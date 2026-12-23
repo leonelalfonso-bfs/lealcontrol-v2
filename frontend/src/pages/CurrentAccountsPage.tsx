@@ -15,6 +15,7 @@ import "./collections.css";
 
 import { todayAr } from "../lib/dates";
 import { Modal } from "../components/ui/Modal";
+import { AdvancesCard } from "../components/finance/AdvancesCard";
 type TabMode = "customers" | "suppliers" | "dual";
 
 /** NC = reduce deuda; ND = aumenta; factura normal = aumenta. */
@@ -456,6 +457,8 @@ export function CurrentAccountsPage() {
               )}
             </div>
           )}
+
+          <AdvancesCard key={ledgerEntity.id} partyId={ledgerEntity.id} version={ledger} onChanged={() => void reloadLedger()} />
 
           <div className="table-wrap" style={{ marginTop: 16 }}>
             <table>

@@ -726,6 +726,21 @@ export type TenantUser = {
   effectiveSensitive?: SensitivePermissions | null;
 };
 
+/** Lo que un recibo u orden de pago dejó a cuenta, y lo que ya se aplicó de eso. */
+export type AdvanceDocument = {
+  id: string;
+  side: "payments" | "collections";
+  number: string;
+  date: string;
+  currency: string;
+  amount: number;
+  available: number;
+  exchangeRate: number | null;
+  applied: { imputationId: string; invoiceNumber: string; amount: number; appliedBy: string; atUtc: string }[];
+};
+export type OpenInvoice = { id: string; invoiceType: string; number: string; currency: string; exchangeRate: number; total: number; pending: number };
+export type PartyAdvances = { documents: AdvanceDocument[]; receivables: OpenInvoice[]; payables: OpenInvoice[] };
+
 export type PermissionModule = { key: string; label: string; description: string };
 
 export type PermissionProfile = {
