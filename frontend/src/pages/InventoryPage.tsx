@@ -1,4 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
 import { api } from "../api/client";
 import { ExcelToolbar } from "../components/ExcelTools";
 import { type StockItem, type Warehouse, type StockTransfer, type StockMovement } from "../api/types";
@@ -20,6 +22,9 @@ export function InventoryPage() {
   const [statusFilter, setStatusFilter] = useState("All");
   const [selectedWarehouseId, setSelectedWarehouseId] = useState<string>("");
   const [stockViewMode, setStockViewMode] = useState<"matrix" | "list">("matrix");
+
+  const { user } = useAuth();
+  const [params, setParams] = useSearchParams();
 
   // Warehouses State
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
@@ -43,10 +48,11 @@ export function InventoryPage() {
   const [newPhysicalStock, setNewPhysicalStock] = useState(0);
   const [minimumStock, setMinimumStock] = useState(0);
   const [location, setLocation] = useState("");
-  const [operatorName, setOperatorName] = useState("Operador Almacén");
+  const [operatorName, setOperatorName] = useState("");
   const [serialNumbers, setSerialNumbers] = useState("");
   const [lotNumber, setLotNumber] = useState("");
   const [reasonNotes, setReasonNotes] = useState("");
+  const [stockOf, setStockOf] = useState<StockItem[]>([]);
   const [adjusting, setAdjusting] = useState(false);
 
   // Modal: Create Transfer
@@ -139,19 +145,52 @@ export function InventoryPage() {
     }
   }, [activeTab, debouncedSearch, statusFilter, selectedWarehouseId, transferFilter, kardexProductFilter, kardexTypeFilter]);
 
+  const mainWarehouseId = (warehouses.find((w) => w.type === "MainWarehouse" && w.isActive) ?? warehouses[0])?.id ?? "";
+
   // Adjust Handlers
   const handleOpenAdjust = (item: StockItem) => {
     setSelectedStock(item);
+    // Los demás depósitos del producto, aunque la lista esté filtrada.
+    setStockOf(items.filter((i) => i.productId === item.productId));
+    api.listInventory(item.productCode).then((all) => setStockOf(all.filter((i) => i.productId === item.productId))).catch(() => undefined);
     setAdjustWarehouseId(item.warehouseId || (warehouses[0]?.id ?? ""));
     setNewPhysicalStock(Math.max(0, item.physicalStock));
     setMinimumStock(item.minimumStock);
     setLocation(item.warehouseLocation || "Estantería Principal");
-    setOperatorName("Operador Almacén");
+    setOperatorName(user?.fullName ?? "");
     setSerialNumbers("");
     setLotNumber("");
     setReasonNotes("");
     setShowAdjustModal(true);
   };
+
+  // El recuento es de un depósito: al cambiarlo, lo "anterior" es lo que hay en ese.
+  const changeAdjustWarehouse = (id: string) => {
+    if (!selectedStock) return;
+    const there = stockOf.find((i) => i.warehouseId === id);
+    const wh = warehouses.find((w) => w.id === id);
+    setAdjustWarehouseId(id);
+    setSelectedStock({ ...selectedStock, warehouseId: id, warehouseName: wh?.name ?? "", physicalStock: there?.physicalStock ?? 0 });
+    setNewPhysicalStock(Math.max(0, there?.physicalStock ?? 0));
+    setMinimumStock(there?.minimumStock ?? 0);
+    setLocation(there?.warehouseLocation ?? "");
+  };
+
+  // Desde el catálogo: "Recuento" abre directamente el de ese producto.
+  const countProductId = params.get("recuento");
+  useEffect(() => {
+    if (!countProductId || warehouses.length === 0) return;
+    setParams({}, { replace: true });
+    api.listInventory()
+      .then((all) => {
+        const rows = all.filter((i) => i.productId === countProductId);
+        const row = rows.find((i) => i.warehouseId === mainWarehouseId) ?? rows[0];
+        if (!row) { setError("Ese producto no lleva control de stock."); return; }
+        setSearch(row.productCode);
+        handleOpenAdjust(row);
+      })
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : "No se pudo abrir el recuento."));
+  }, [countProductId, warehouses]);
 
   const handleAdjustSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -215,7 +254,7 @@ export function InventoryPage() {
     }
     setOriginWarehouseId(warehouses[0]?.id ?? "");
     setDestWarehouseId(warehouses[1]?.id ?? "");
-    setTransferOperator("Logística / Chofer");
+    setTransferOperator(user?.fullName ?? "");
     setTransferNotes("");
     setTransferLines([
       {
@@ -238,7 +277,7 @@ export function InventoryPage() {
     const prod = items.find((i) => i.productId === productId);
     setOriginWarehouseId(warehouses[0]?.id ?? "");
     setDestWarehouseId(warehouses[1]?.id ?? "");
-    setTransferOperator("Logística / Chofer");
+    setTransferOperator(user?.fullName ?? "");
     setTransferNotes("");
     setTransferLines([
       {
@@ -254,8 +293,8 @@ export function InventoryPage() {
   };
 
   const handleOpenAdjustForGrouped = (grouped: any, preferredWarehouseId?: string) => {
-    const targetWhId = preferredWarehouseId || selectedWarehouseId || warehouses[0]?.id || "";
-    const existingStock = (grouped.byWarehouse && grouped.byWarehouse.get(targetWhId)) || items.find((i) => i.productId === grouped.productId);
+    const targetWhId = preferredWarehouseId || selectedWarehouseId || mainWarehouseId;
+    const existingStock = grouped.byWarehouse?.get(targetWhId);
     if (existingStock) {
       handleOpenAdjust(existingStock);
     } else {
@@ -715,7 +754,7 @@ export function InventoryPage() {
               ) : groupedProducts.length === 0 ? (
                 <p className="pad muted t-center">No hay artículos registrados para este filtro.</p>
               ) : (
-                <div className="table-wrap">
+                <div className="table-wrap table-pinned">
                   <table>
                     <thead>
                       <tr>
@@ -726,7 +765,7 @@ export function InventoryPage() {
                           .map((w) => {
                             const whTotal = items.filter((i) => i.warehouseId === w.id).reduce((s, i) => s + i.physicalStock, 0);
                             return (
-                              <th className="t-right" key={w.id} style={{ minWidth: 120, background: "rgba(13, 148, 136, 0.03)" }}>
+                              <th className="t-right" key={w.id} style={{ minWidth: 110, maxWidth: 160, whiteSpace: "normal", background: "rgba(13, 148, 136, 0.03)" }}>
                                 <div>{w.type === "MainWarehouse" ? "🏭" : w.type === "Workshop" ? "🔬" : "🚚"} {w.name}</div>
                                 <span className="muted t-small" style={{ fontWeight: "normal" }}>
                                   ({whTotal.toLocaleString("es-AR")} u.)
@@ -740,7 +779,7 @@ export function InventoryPage() {
                         <th className="t-right" style={{ minWidth: 100 }}>Disponible</th>
                         <th className="t-right" style={{ minWidth: 80 }}>Mínimo</th>
                         <th>Estado</th>
-                        <th className="t-right" style={{ minWidth: 160 }}>Acciones</th>
+                        <th className="t-right">Acciones</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -822,15 +861,7 @@ export function InventoryPage() {
                           </td>
 
                           <td className="t-right">
-                            <div className="row" style={{ justifyContent: "flex-end", gap: 6 }}>
-                              <button
-                                type="button"
-                                className="btn ghost compact"
-                                title="Transferir entre depósitos"
-                                onClick={() => handleOpenTransferForProduct(p.productId)}
-                              >
-                                🚚 Transferir
-                              </button>
+                            <div className="row" style={{ justifyContent: "flex-end", gap: 6, flexWrap: "nowrap" }}>
                               <button
                                 type="button"
                                 className="btn ghost compact"
@@ -842,7 +873,17 @@ export function InventoryPage() {
                               <button
                                 type="button"
                                 className="btn ghost compact"
+                                title="Transferir entre depósitos"
+                                aria-label="Transferir entre depósitos"
+                                onClick={() => handleOpenTransferForProduct(p.productId)}
+                              >
+                                🚚
+                              </button>
+                              <button
+                                type="button"
+                                className="btn ghost compact"
                                 title="Ver Kardex"
+                                aria-label="Ver Kardex"
                                 onClick={() => {
                                   setKardexProductFilter(p.productId);
                                   setActiveTab("kardex");
@@ -867,7 +908,7 @@ export function InventoryPage() {
               ) : items.length === 0 ? (
                 <p className="pad muted t-center">No hay artículos registrados en este depósito o filtro.</p>
               ) : (
-                <div className="table-wrap">
+                <div className="table-wrap table-pinned">
                   <table>
                     <thead>
                       <tr>
@@ -947,12 +988,13 @@ export function InventoryPage() {
                                 type="button"
                                 className="btn ghost compact"
                                 title="Ver Kardex"
+                                aria-label="Ver Kardex"
                                 onClick={() => {
                                   setKardexProductFilter(item.productId);
                                   setActiveTab("kardex");
                                 }}
                               >
-                                📜 Kardex
+                                📜
                               </button>
                             </div>
                           </td>
@@ -1256,7 +1298,7 @@ export function InventoryPage() {
                 Depósito / Almacén *
                 <select
                   value={adjustWarehouseId}
-                  onChange={(e) => setAdjustWarehouseId(e.target.value)}
+                  onChange={(e) => changeAdjustWarehouse(e.target.value)}
                   required
                 >
                   {warehouses.map((w) => (

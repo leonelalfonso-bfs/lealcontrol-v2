@@ -81,7 +81,7 @@ export function InventoryHelpPage() {
 
       <ManualPart id="recuento" title="5. Recuento y ajuste">
         <Steps>
-          <Step title="En el artículo, tocá “⚖️ Recuento”." />
+          <Step title="Tocá “⚖️ Recuento” en el artículo, desde Stock y depósitos o desde el Catálogo.">Así se carga también el stock inicial: poné lo que contaste, no lo que se suma.</Step>
           <Step title="Cargá la cantidad física contada y el motivo. Si el producto lo pide, número de serie o lote." />
           <Step title="Guardá: el stock pasa a ser el contado y la diferencia queda en el Kardex como ajuste.">El recuento es del depósito elegido: los demás no cambian.</Step>
         </Steps>

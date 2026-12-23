@@ -179,6 +179,14 @@ p.muted { margin: 0; }
 .check-label { flex-direction: row; align-items: center; gap: 8px; font-weight: 600; }
 .check-label input { width: auto; }
 .table-wrap { width: 100%; overflow-x: auto; border-radius: var(--lc-radius-card); }
+/* Tabla ancha: las acciones (última columna) quedan siempre a la vista; con lugar, también el nombre. */
+.table-pinned :is(th, td):last-child { position: sticky; right: 0; z-index: 1; border-left: 1px solid var(--lc-line); }
+.table-pinned td:is(:first-child, :last-child) { background: var(--lc-surface); }
+.table-pinned th:is(:first-child, :last-child) { background: var(--lc-surface-2); }
+.table-pinned tbody tr:hover td:is(:first-child, :last-child) { background: var(--lc-surface-2); }
+@media (min-width: 900px) {
+  .table-pinned :is(th, td):first-child { position: sticky; left: 0; z-index: 1; border-right: 1px solid var(--lc-line); }
+}
 
 @media (max-width: 900px) {
   .grid-2,
