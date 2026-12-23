@@ -177,8 +177,15 @@ export function HumanResourcesHelpPage() {
 
       <ManualPart id="documentacion-empresa" title="6 bis. Documentación de la empresa (ingreso a planta)">
         <Steps>
-          <Step title="RRHH → Documentación de la empresa → “＋ Documento”: ART (certificado de cobertura), seguro de vida obligatorio, responsabilidad civil, procedimientos de trabajo, capacitaciones o programa de seguridad.">
+          <Step title="RRHH → Documentación de la empresa → “＋ Documento”: ART (certificado de cobertura), seguro de vida obligatorio, responsabilidad civil, F.931, sindicato, procedimientos de trabajo, capacitaciones o programa de seguridad.">
             Cargá número o póliza, emisor, emisión y vencimiento (vacío si no vence, como un procedimiento). Después “📎 Subir” el archivo.
+          </Step>
+          <Step title="F.931 y sindicato: uno por mes, con la boleta y el pago en un mismo PDF.">
+            Elegí el mes que corresponde y, en el sindicato, su nombre (por ejemplo UECARA). Si tenés la boleta y el pago en archivos separados, cargá dos documentos del mismo mes
+            y diferencialos en “Detalle”. Al cargar un mes nuevo, el anterior queda archivado solo. En “Renovar antes del” podés poner cuándo necesitás el próximo, para que avise.
+          </Step>
+          <Step title="La planilla del sindicato y la del F.931 pueden mostrar el sueldo de cada persona.">
+            Por eso el archivo solo lo abre quien tiene permiso para ver sueldos, y en el legajo de ingreso a planta no se tilda solo. Si la planta pide únicamente el pago, subí el PDF sin esa hoja.
           </Step>
           <Step title="Lo que vence avisa con la anticipación elegida (aviso “Documentación de la empresa”). Lo que ya no se usa se archiva; “Ver también los archivados” lo muestra." />
         </Steps>
