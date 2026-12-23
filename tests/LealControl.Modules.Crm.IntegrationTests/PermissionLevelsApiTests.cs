@@ -126,6 +126,7 @@ public sealed class PermissionLevelsApiTests : IAsyncLifetime
     [InlineData("POST", "/api/v1/accounting/fx-revaluation", "accounting", PermissionLevel.Approve)]
     [InlineData("POST", "/api/v1/sales/invoices/1/discard", "sales", PermissionLevel.Approve)]
     [InlineData("POST", "/api/v1/communications/conversations/1/discard", "communications", PermissionLevel.Edit)]
+    [InlineData("DELETE", "/api/v1/finance/movements/1/bank-duplicate", "finance", PermissionLevel.Approve)]
     [InlineData("POST", "/api/v1/finance/echeqs/1/undo-deposit", "finance", PermissionLevel.Approve)]
     [InlineData("PUT", "/api/v1/sales/products/1", "inventory", PermissionLevel.Edit)]
     [InlineData("PATCH", "/api/v1/sales/production/orders/1/status", "inventory", PermissionLevel.Edit)]

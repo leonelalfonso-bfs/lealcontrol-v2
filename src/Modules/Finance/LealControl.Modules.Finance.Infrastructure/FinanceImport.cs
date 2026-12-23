@@ -263,6 +263,7 @@ public static class FinanceImport
             var stamp = DateTime.UtcNow;
             var sequence = 0;
             var replacedPending = new HashSet<Guid>();
+            var file = valid.Select(r => RowFingerprint(request.AccountId, r)).ToHashSet();
             foreach (var row in valid)
             {
                 var fingerprint = RowFingerprint(request.AccountId, row);
@@ -295,6 +296,22 @@ public static class FinanceImport
                     twin.OperationDateUtc = row.OperationDateUtc;
                     if (row.ReportedBalance.HasValue) twin.ReportedBalance = row.ReportedBalance;
                     twin.CreatedAtUtc = stamp.AddMilliseconds(sequence++);
+                    updatedCount++;
+                    continue;
+                }
+
+                // El banco cambió el texto de una operación que ya estaba: queda el renglón, con lo que dice ahora.
+                if (SameOperation(existingImported, row, importId, replacedPending, file) is { } same)
+                {
+                    replacedPending.Add(same.Id);
+                    same.OperationDateUtc = row.OperationDateUtc;
+                    same.Description = row.Description;
+                    same.ExternalReference = row.ExternalReference ?? same.ExternalReference;
+                    same.ReportedBalance = row.ReportedBalance ?? same.ReportedBalance;
+                    same.CounterpartyTaxId ??= row.CounterpartyTaxId;
+                    same.CounterpartyName ??= row.CounterpartyName;
+                    same.BankCode ??= row.BankCode;
+                    same.CreatedAtUtc = stamp.AddMilliseconds(sequence++);
                     updatedCount++;
                     continue;
                 }
@@ -657,6 +674,7 @@ public static class FinanceImport
                         && x.Origin == FinancialMovementOrigin.Imported)
             .ToListAsync(ct);
         var twins = new HashSet<Guid>();
+        var file = parsed.Where(r => r.Error is null).Select(r => RowFingerprint(accountId, r)).ToHashSet();
 
         var fingerprintCounts = existingImported
             .GroupBy(x => BuildFingerprint(x.AccountId, x.OperationDateUtc.Date, x.Amount, x.Kind, x.ExternalReference, x.Description))
@@ -692,7 +710,7 @@ public static class FinanceImport
                 continue;
             }
             // El que se había importado "Pendiente": se actualiza su fecha, no se duplica.
-            if (PendingTwin(existingImported, row, Guid.Empty, twins) is { } twin)
+            if ((PendingTwin(existingImported, row, Guid.Empty, twins) ?? SameOperation(existingImported, row, Guid.Empty, twins, file)) is { } twin)
             {
                 twins.Add(twin.Id);
                 duplicates++;
@@ -812,6 +830,24 @@ public static class FinanceImport
                 && m.OperationDateUtc.Date >= row.OperationDateUtc.Date.AddDays(-15) && m.OperationDateUtc.Date < row.OperationDateUtc.Date
                 && NormalizeReference(m.ExternalReference) == reference
                 && m.Description.Trim().ToLowerInvariant() == description)
+            .ToList();
+        return candidates.Count == 1 ? candidates[0] : null;
+    }
+
+    /// <summary>Número de operación del BBVA dentro del texto: "CUENTA PROPIA OP.3497176" y "DNET CREDITO NE3497176" son la misma.</summary>
+    internal static string? OperationNumber(string description) =>
+        System.Text.RegularExpressions.Regex.Match(description, @"\b(?:OP\.\s*|NE)(\d{6,})\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase) is { Success: true } m ? m.Groups[1].Value : null;
+
+    /// <summary>
+    /// El movimiento ya importado que es esta misma operación con otro texto: mismo tipo, importe y número de operación, con
+    /// hasta 5 días de diferencia. No cuenta el que tiene su propio renglón en el archivo, ni si hay más de uno posible.
+    /// </summary>
+    internal static FinancialMovement? SameOperation(IEnumerable<FinancialMovement> existing, BankImportRow row, Guid importId, ISet<Guid> used, ISet<string> file)
+    {
+        if (OperationNumber(row.Description) is not { } number) return null;
+        var candidates = existing.Where(m => m.ImportId != importId && !used.Contains(m.Id) && m.Kind == row.Kind && m.Amount == row.Amount
+                && Math.Abs((m.OperationDateUtc.Date - row.OperationDateUtc.Date).TotalDays) <= 5
+                && OperationNumber(m.Description) == number && !file.Contains(MovementFingerprint(m)))
             .ToList();
         return candidates.Count == 1 ? candidates[0] : null;
     }

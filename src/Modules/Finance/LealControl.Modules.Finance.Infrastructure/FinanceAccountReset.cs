@@ -62,6 +62,35 @@ internal static class FinanceAccountReset
             return Results.NoContent();
         });
 
+        // Sacar un renglón que entró dos veces. Solo si está libre y queda otro igual; el motivo lo guarda el historial de cambios.
+        endpoints.MapGroup("/api/v1/finance/movements").WithTags("Finance").RequirePolicyOnWrites("RequireFinance")
+            .MapDelete("/{movementId:guid}/bank-duplicate", async (Guid movementId, FinanceDbContext db, ITenantContext tenant, CancellationToken ct) =>
+        {
+            var t = tenant.TenantId.Value;
+            var accountId = await db.Movements.Where(x => x.Id == movementId && x.TenantId == t).Select(x => (Guid?)x.AccountId).FirstOrDefaultAsync(ct);
+            if (accountId is null) return Results.NotFound("Movimiento inexistente.");
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            // Si dos personas sacan cada una una mitad del par, la segunda ya no encuentra el otro.
+            await db.Database.ExecuteSqlInterpolatedAsync($@"SELECT 1 FROM finance.""FinancialAccounts"" WHERE ""Id"" = {accountId} FOR UPDATE", ct);
+            var movement = await db.Movements.SingleOrDefaultAsync(x => x.Id == movementId && x.TenantId == t, ct);
+            if (movement is null) return Results.NotFound("Movimiento inexistente.");
+            if (movement.Origin != FinancialMovementOrigin.Imported) return Results.BadRequest("Solo se sacan así los renglones que vinieron de un extracto.");
+            var used = movement.ReconciliationStatus is not (FinancialReconciliationStatus.Available or FinancialReconciliationStatus.Suggested)
+                || movement.ClassificationStatus is FinancialClassificationStatus.Confirmed or FinancialClassificationStatus.Excluded
+                || movement.TransferId is not null || movement.LinkedEntityId is not null
+                || (await ReferencedAsync(db, t, [movementId], ct)).Count > 0
+                || await db.Movements.AnyAsync(x => x.TenantId == t && x.MatchedMovementId == movementId, ct);
+            if (used) return Results.BadRequest("Este renglón ya está confirmado o vinculado. Sacá el otro, que está libre.");
+            var (from, to) = (movement.OperationDateUtc.Date.AddDays(-5), movement.OperationDateUtc.Date.AddDays(6));
+            if (!await db.Movements.AnyAsync(x => x.TenantId == t && x.AccountId == accountId && x.Id != movementId && x.Origin == FinancialMovementOrigin.Imported
+                    && x.Kind == movement.Kind && x.Amount == movement.Amount && x.OperationDateUtc >= from && x.OperationDateUtc < to, ct))
+                return Results.BadRequest("No hay otro renglón del extracto con el mismo importe en esos días: no es un duplicado.");
+            db.Movements.Remove(movement);
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            return Results.NoContent();
+        });
+
         group.MapGet("/{accountId:guid}/reset-statement", async (Guid accountId, FinanceDbContext db, ITenantContext tenant, CancellationToken ct) =>
         {
             var plan = await PlanAsync(db, tenant.TenantId.Value, accountId, ct);
@@ -117,12 +146,7 @@ internal static class FinanceAccountReset
             .ToListAsync(ct);
         var representedBySystem = matchedSystem.Select(x => x.MatchedMovementId!.Value).ToHashSet();
 
-        var referenced = (await db.ReceivedCheques.Where(x => x.TenantId == tenantId && x.BankMovementId != null && ids.Contains(x.BankMovementId.Value)).Select(x => x.BankMovementId!.Value).ToListAsync(ct))
-            .Concat(await db.PaymentOrderLines.Where(x => x.TenantId == tenantId && x.BankMovementId != null && ids.Contains(x.BankMovementId.Value)).Select(x => x.BankMovementId!.Value).ToListAsync(ct))
-            .Concat(await db.CollectionReceiptLines.Where(x => x.TenantId == tenantId && x.BankMovementId != null && ids.Contains(x.BankMovementId.Value)).Select(x => x.BankMovementId!.Value).ToListAsync(ct))
-            .Concat(await db.ExpenseReportLines.Where(x => x.TenantId == tenantId && x.MovementId != null && ids.Contains(x.MovementId.Value)).Select(x => x.MovementId!.Value).ToListAsync(ct))
-            .Concat(await db.PaymentBatchItems.Where(x => x.TenantId == tenantId && ids.Contains(x.MovementId)).Select(x => x.MovementId).ToListAsync(ct))
-            .ToHashSet();
+        var referenced = await ReferencedAsync(db, tenantId, ids, ct);
 
         var kept = imported.Where(x => !representedBySystem.Contains(x.Id)
             && (referenced.Contains(x.Id) || x.TransferId != null || x.LinkedEntityType != null)).ToList();
@@ -134,6 +158,15 @@ internal static class FinanceAccountReset
             imported.Count == 0 ? null : imported.Min(x => x.OperationDateUtc), imported.Count == 0 ? null : imported.Max(x => x.OperationDateUtc));
         return new Plan(summary, deleted, kept, matchedSystem.Select(x => (x, x.MatchedMovementId!.Value)).ToList());
     }
+
+    /// <summary>Movimientos a los que apunta un cheque, un renglón de recibo u orden de pago, una rendición o un lote.</summary>
+    private static async Task<HashSet<Guid>> ReferencedAsync(FinanceDbContext db, Guid tenantId, List<Guid> ids, CancellationToken ct) =>
+        (await db.ReceivedCheques.Where(x => x.TenantId == tenantId && x.BankMovementId != null && ids.Contains(x.BankMovementId.Value)).Select(x => x.BankMovementId!.Value).ToListAsync(ct))
+            .Concat(await db.PaymentOrderLines.Where(x => x.TenantId == tenantId && x.BankMovementId != null && ids.Contains(x.BankMovementId.Value)).Select(x => x.BankMovementId!.Value).ToListAsync(ct))
+            .Concat(await db.CollectionReceiptLines.Where(x => x.TenantId == tenantId && x.BankMovementId != null && ids.Contains(x.BankMovementId.Value)).Select(x => x.BankMovementId!.Value).ToListAsync(ct))
+            .Concat(await db.ExpenseReportLines.Where(x => x.TenantId == tenantId && x.MovementId != null && ids.Contains(x.MovementId.Value)).Select(x => x.MovementId!.Value).ToListAsync(ct))
+            .Concat(await db.PaymentBatchItems.Where(x => x.TenantId == tenantId && ids.Contains(x.MovementId)).Select(x => x.MovementId).ToListAsync(ct))
+            .ToHashSet();
 
     /// <summary>Los documentos que apuntaban al importado pasan a apuntar al movimiento del sistema que lo representa.</summary>
     private static async Task RepointAsync(FinanceDbContext db, Guid tenantId, Guid importedId, Guid systemId, CancellationToken ct)
