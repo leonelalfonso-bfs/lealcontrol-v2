@@ -62,6 +62,14 @@ export function FinanceHelpPage() {
           Si el cliente pagó en dólares, elegí “Pagó en: Dólares” y completá la “Cotización del día” (sugiere la del BNA). Con esa cotización
           Contabilidad lo pasa a pesos y registra la diferencia contra la cotización de la factura.
         </Tip>
+        <h3>Anticipos y señas</h3>
+        <ul style={{ margin: 0, display: "grid", gap: 6 }}>
+          <li>Lo que quedó a cuenta aparece en <strong>Finanzas → Cuentas corrientes</strong>, dentro de la cuenta del cliente o proveedor, en “Anticipos”.</li>
+          <li>Cuando exista la factura, tocá <strong>“Aplicar a facturas”</strong>, elegí cuánto va a cada una y guardá. No hace falta otro recibo ni otra orden de pago: la plata ya entró o salió.</li>
+          <li>Si te equivocaste, <strong>“Quitar”</strong> pide el motivo y deja el importe a cuenta otra vez.</li>
+          <li>Un anticipo en pesos contra una factura en dólares toma la cotización del día en que se cobró o pagó; la diferencia con la factura queda a documentar.</li>
+          <li>Una seña no se puede aplicar a una Proforma (X): esas se cobran en un recibo aparte.</li>
+        </ul>
         <Tip>Un recibo mal cargado se anula con “Anular recibo” (nivel Aprobar) y la factura vuelve a quedar pendiente.</Tip>
       </ManualPart>
 
