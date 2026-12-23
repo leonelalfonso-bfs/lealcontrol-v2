@@ -48,6 +48,15 @@ import type {
 
 const API_BASE = "";
 
+/** Cuerpo de una respuesta con error. Si contestó el servidor web y no el sistema (por ejemplo, durante una actualización), un aviso claro en lugar de HTML. */
+async function errorBody(response: Response): Promise<string> {
+  const text = await response.text();
+  if ([502, 503, 504].includes(response.status) && !text.trimStart().startsWith("{"))
+    return "El sistema se está actualizando o no responde. Esperá un minuto y volvé a intentar: lo que cargaste sigue en la pantalla.";
+  if (response.status === 413) return "El archivo es demasiado grande.";
+  return /^\s*<(!doctype|html)/i.test(text) ? `El servidor contestó con un error (${response.status}).` : text;
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const normalToken = typeof window !== "undefined" ? localStorage.getItem("leal_token") : null;
   const superToken = typeof window !== "undefined" ? localStorage.getItem("leal_superadmin_token") : null;
@@ -83,7 +92,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   });
 
   if (!response.ok) {
-    const errorText = await response.text();
+    const errorText = await errorBody(response);
     let message = `Error (${response.status})`;
     try {
       const parsed = JSON.parse(errorText);
@@ -1340,7 +1349,7 @@ export const api = {
     if (tenantId) headers["X-Tenant-Id"] = tenantId;
     const response = await fetch(path, { method: "POST", headers, body: form });
     if (!response.ok) {
-      const text = await response.text();
+      const text = await errorBody(response);
       let message = text;
       try { const parsed = JSON.parse(text); message = parsed.detail ?? parsed.message ?? text; } catch { /* texto plano */ }
       throw new Error(message || `Error (${response.status})`);
@@ -1983,7 +1992,7 @@ export const api = {
     const response = await fetch(`/api/v1/quality/documents/${encodeURIComponent(code)}/external-original`, {
       method: "POST", headers, body: form
     });
-    if (!response.ok) throw new Error(await response.text() || `Error (${response.status})`);
+    if (!response.ok) throw new Error(await errorBody(response) || `Error (${response.status})`);
     return response.json() as Promise<{ id: string; fileName: string }>;
   },
 
@@ -3087,7 +3096,7 @@ export const api = {
     if (tenantId) headers["X-Tenant-Id"] = tenantId;
     const response = await fetch("/api/v1/quality/files", { method: "POST", headers, body: form });
     if (!response.ok) {
-      const text = await response.text();
+      const text = await errorBody(response);
       throw new Error(text || `Error (${response.status})`);
     }
     return response.json() as Promise<{ id: string; fileName: string; role: string; sha256: string }>;
@@ -3154,7 +3163,7 @@ export const api = {
     if (tenantId) headers["X-Tenant-Id"] = tenantId;
     const response = await fetch(`/api/v1/quality/files/${id}`, { headers });
     if (!response.ok) {
-      const text = await response.text();
+      const text = await errorBody(response);
       throw new Error(text || `Error al descargar (${response.status})`);
     }
     const blob = await response.blob();
