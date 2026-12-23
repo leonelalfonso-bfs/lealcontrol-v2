@@ -77,6 +77,8 @@ public static class FinanceReceipts
                 r.Status,
                 r.VoidReason,
                 r.VoidedAtUtc,
+                r.VoidedBy,
+                r.AdvanceAmount,
                 r.CreatedAtUtc,
                 LinesCount = linesSummary.TryGetValue(r.Id, out var lc) ? lc : 0,
                 InvoicesCount = imputationsSummary.TryGetValue(r.Id, out var imp) ? imp.Count : (r.InvoiceId.HasValue ? 1 : 0),
@@ -98,6 +100,7 @@ public static class FinanceReceipts
             var receipt = await db.CollectionReceipts.AsNoTracking()
                 .SingleOrDefaultAsync(x => x.Id == imputation.ReceiptId && x.TenantId == tenantId, ct);
             if (receipt is null || receipt.Status == "Voided") return Results.NotFound("El recibo fue anulado.");
+            if (imputation.DifferenceClosedReason is not null) return Results.Conflict("La diferencia se cerró sin nota: reabrila desde la cuenta corriente.");
             return Results.Ok(new
             {
                 imputation.Id, imputation.InvoiceId, imputation.InvoiceNumber, imputation.AmountImputed,
@@ -134,6 +137,10 @@ public static class FinanceReceipts
                 receipt.ReceiptDateUtc,
                 receipt.Description,
                 receipt.Status,
+                receipt.VoidReason,
+                receipt.VoidedAtUtc,
+                receipt.VoidedBy,
+                receipt.AdvanceAmount,
                 receipt.CreatedAtUtc,
                 Lines = lines,
                 Imputations = imputations
@@ -149,13 +156,14 @@ public static class FinanceReceipts
         group.MapPost("/{id:guid}/void", async (
             Guid id,
             VoidFinanceDocumentRequest body,
+            HttpContext http,
             FinanceDbContext db,
             LealControl.BuildingBlocks.Tenancy.ITenantContext tenant,
             LealControl.Modules.Accounting.Contracts.Posting.IAccountingPostingGateway accounting,
             Microsoft.Extensions.Logging.ILoggerFactory loggerFactory,
             CancellationToken ct) =>
         {
-            var result = await FinanceVoid.VoidCollectionReceiptAsync(id, body, db, tenant.TenantId.Value, ct);
+            var result = await FinanceVoid.VoidCollectionReceiptAsync(id, body, db, tenant.TenantId.Value, ct, voidedBy: FinanceUser.Name(http));
             var voided = await db.CollectionReceipts.AsNoTracking()
                 .AnyAsync(x => x.Id == id && x.TenantId == tenant.TenantId.Value && x.Status == "Voided", ct);
             if (voided)

@@ -2676,6 +2676,9 @@ export type PaymentOrderImputation = {
   invoiceNumber: string;
   invoiceTotal: number;
   amountImputed: number;
+  amountUsd?: number | null;
+  invoiceExchangeRate?: number | null;
+  exchangeDifferenceArs?: number | null;
   createdAtUtc: string;
 };
 
@@ -2692,6 +2695,9 @@ export type PaymentOrder = {
   status: string;
   voidReason?: string | null;
   voidedAtUtc?: string | null;
+  voidedBy?: string | null;
+  advanceAmount?: number;
+  paymentExchangeRate?: number | null;
   createdAtUtc: string;
   linesCount?: number;
   invoicesCount?: number;
@@ -2701,6 +2707,7 @@ export type PaymentOrder = {
 };
 
 export type PaymentOrderWriteRequest = {
+  paymentExchangeRate?: number | null;
   supplierId?: string | null;
   supplierName: string;
   supplierTaxId?: string | null;
@@ -2724,6 +2731,7 @@ export type PaymentOrderWriteRequest = {
     invoiceNumber: string;
     invoiceTotal: number;
     amountImputed: number;
+    amountUsd?: number | null;
   }>;
 };
 

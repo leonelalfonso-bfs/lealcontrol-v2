@@ -3,6 +3,7 @@ using LealControl.BuildingBlocks.Tenancy;
 using LealControl.Modules.Accounting.Contracts.Posting;
 using LealControl.Modules.Finance.Application;
 using LealControl.Modules.Finance.Application.Collections;
+using LealControl.Modules.Sales.Contracts.Balances;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -16,17 +17,20 @@ internal sealed class CreateCollectionReceiptCommandHandler
     private readonly ITenantContext _tenant;
     private readonly IAccountingPostingGateway _accounting;
     private readonly ILoggerFactory _loggerFactory;
+    private readonly IInvoiceBalances _balances;
 
     public CreateCollectionReceiptCommandHandler(
         FinanceDbContext db,
         ITenantContext tenant,
         IAccountingPostingGateway accounting,
-        ILoggerFactory loggerFactory)
+        ILoggerFactory loggerFactory,
+        IInvoiceBalances balances)
     {
         _db = db;
         _tenant = tenant;
         _accounting = accounting;
         _loggerFactory = loggerFactory;
+        _balances = balances;
     }
 
     public async Task<Result<CreatedCollectionReceiptDto>> Handle(
@@ -41,6 +45,7 @@ internal sealed class CreateCollectionReceiptCommandHandler
 
         var snapshot = validated.Value;
         var tenantId = _tenant.TenantId.Value;
+        await using var turn = await FinanceLock.AcquireAsync(_db, tenantId, ct);
         await FinanceConcepts.EnsureBaseConceptsAsync(_db, tenantId, ct);
 
         var lines = snapshot.Lines;
@@ -66,6 +71,21 @@ internal sealed class CreateCollectionReceiptCommandHandler
                 return Result.Failure<CreatedCollectionReceiptDto>(
                     FinanceErrors.Validation("Finance.Receipt.CompensationInvoiceRequired", "Elegí la factura de compra a compensar y un importe mayor a cero."));
             }
+        }
+
+        if (await BalanceProblemAsync(body, snapshot, compensationLines, tenantId, ct) is { } balanceProblem)
+            return Result.Failure<CreatedCollectionReceiptDto>(FinanceErrors.Validation("Finance.Receipt.InvoiceBalance", balanceProblem));
+
+        // Un cheque entra en un solo recibo, por su importe.
+        var chequeUses = lines.Where(l => l.ChequeId.HasValue).Select(l => (Id: l.ChequeId!.Value, l.Amount, Currency: string.IsNullOrWhiteSpace(l.Currency) ? currency : l.Currency.Trim().ToUpperInvariant())).ToList();
+        if (lines.Count == 0 && body.ChequeId is { } singleCheque) chequeUses.Add((singleCheque, totalLinesAmount, currency));
+        if (chequeUses.GroupBy(c => c.Id).Any(g => g.Count() > 1))
+            return Result.Failure<CreatedCollectionReceiptDto>(FinanceErrors.Validation("Finance.Receipt.Cheque", "El mismo cheque está cargado dos veces en el recibo."));
+        foreach (var use in chequeUses)
+        {
+            var cheque = await _db.ReceivedCheques.AsNoTracking().SingleOrDefaultAsync(x => x.Id == use.Id && x.TenantId == tenantId, ct);
+            if (ChequeWorkflow.CannotCollect(cheque, use.Amount, use.Currency) is { } chequeProblem)
+                return Result.Failure<CreatedCollectionReceiptDto>(FinanceErrors.Validation("Finance.Receipt.Cheque", chequeProblem));
         }
 
         // Facturas Proforma (X): se cobran y entran en cuenta corriente, pero se mantienen excluidas de Contabilidad.
@@ -194,6 +214,9 @@ internal sealed class CreateCollectionReceiptCommandHandler
                         return Result.Failure<CreatedCollectionReceiptDto>(
                             FinanceErrors.Validation("Finance.Receipt.InvalidMovement", linkError!));
                     }
+                    if (line.Amount > movement!.Amount + 0.01m)
+                        return Result.Failure<CreatedCollectionReceiptDto>(FinanceErrors.Validation("Finance.Receipt.InvalidMovement",
+                            $"El movimiento del banco es de {WithholdingCalculator.M(movement.Amount)}: no alcanza para cobrar {WithholdingCalculator.M(line.Amount)}."));
 
                     movement!.ReconciliationStatus = FinancialReconciliationStatus.Reconciled;
                     movement.LinkedEntityType = "CollectionReceipt";
@@ -402,5 +425,25 @@ internal sealed class CreateCollectionReceiptCommandHandler
         }
 
         return Result.Success(new CreatedCollectionReceiptDto(receiptId, number, "Confirmed", advanceAmount));
+    }
+
+    /// <summary>Saldo, cliente y estado de cada factura que se cobra (y de las de compra que se compensan), al momento de guardar.</summary>
+    private async Task<string?> BalanceProblemAsync(CreateCollectionReceiptCommand body, ValidatedCollectionReceipt snapshot,
+        IReadOnlyList<CollectionReceiptLineInput> compensationLines, Guid tenantId, CancellationToken ct)
+    {
+        var items = snapshot.Imputations
+            .Select(i => new InvoiceApplicationItem(i.InvoiceId, i.AmountImputed, i.AmountUsd, i.PaymentExchangeRate ?? body.PaymentExchangeRate)).ToList();
+        if (items.Count == 0 && body.InvoiceId is { } single)
+            items.Add(new InvoiceApplicationItem(single, snapshot.TotalLinesAmount,
+                string.Equals(body.InvoiceCurrency?.Trim(), "USD", StringComparison.OrdinalIgnoreCase) ? body.InvoiceAmount : null, body.PaymentExchangeRate));
+        if (items.Count > 0 && await _balances.ReceivablesAsync(tenantId, items.Select(i => i.InvoiceId).Distinct().ToList(), ct) is { } receivables
+            && InvoiceApplication.Problem(receivables, items, body.CustomerId, snapshot.Currency, purchases: false) is { } problem)
+            return problem;
+
+        if (compensationLines.Count == 0) return null;
+        var compensated = compensationLines.Select(l => new InvoiceApplicationItem(l.PurchaseInvoiceId!.Value, l.Amount)).ToList();
+        return await _balances.PayablesAsync(tenantId, compensated.Select(i => i.InvoiceId).Distinct().ToList(), ct) is { } payables
+            ? InvoiceApplication.Problem(payables, compensated, body.CustomerId, snapshot.Currency, purchases: true)
+            : null;
     }
 }

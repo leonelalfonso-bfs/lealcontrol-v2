@@ -3,6 +3,7 @@ using LealControl.BuildingBlocks.Tenancy;
 using LealControl.Modules.Accounting.Contracts.Posting;
 using LealControl.Modules.Finance.Application;
 using LealControl.Modules.Finance.Application.Payments;
+using LealControl.Modules.Sales.Contracts.Balances;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -16,17 +17,20 @@ internal sealed class CreatePaymentOrderCommandHandler
     private readonly ITenantContext _tenant;
     private readonly IAccountingPostingGateway _accounting;
     private readonly ILoggerFactory _loggerFactory;
+    private readonly IInvoiceBalances _balances;
 
     public CreatePaymentOrderCommandHandler(
         FinanceDbContext db,
         ITenantContext tenant,
         IAccountingPostingGateway accounting,
-        ILoggerFactory loggerFactory)
+        ILoggerFactory loggerFactory,
+        IInvoiceBalances balances)
     {
         _db = db;
         _tenant = tenant;
         _accounting = accounting;
         _loggerFactory = loggerFactory;
+        _balances = balances;
     }
 
     public async Task<Result<CreatedPaymentOrderDto>> Handle(
@@ -41,6 +45,7 @@ internal sealed class CreatePaymentOrderCommandHandler
 
         var snapshot = validated.Value;
         var tenantId = _tenant.TenantId.Value;
+        await using var turn = await FinanceLock.AcquireAsync(_db, tenantId, ct);
         var currency = snapshot.Currency;
         var lines = snapshot.Lines;
         var imputations = snapshot.Imputations;
@@ -48,30 +53,26 @@ internal sealed class CreatePaymentOrderCommandHandler
         var advanceAmount = snapshot.AdvanceAmount;
         var supplierName = snapshot.SupplierName;
 
-        // Una factura anulada no se paga (por ejemplo, desde una pantalla que quedó abierta antes de anularla).
-        var invoiceIds = imputations.Select(i => i.PurchaseInvoiceId).Distinct().ToArray();
-        if (invoiceIds.Length > 0 && _db.Database.IsRelational()
-            && await _db.Database.SqlQuery<bool>($"""SELECT to_regclass('purchases.purchase_invoices') IS NOT NULL AS "Value" """).SingleAsync(ct))
-        {
-            var cancelled = await _db.Database.SqlQuery<string>($"""
-                SELECT "FormattedNumber" AS "Value" FROM purchases.purchase_invoices
-                WHERE "TenantId" = {tenantId} AND "Id" = ANY({invoiceIds}) AND "Status" = 'Cancelled'
-                """).ToListAsync(ct);
-            if (cancelled.Count > 0)
-                return Result.Failure<CreatedPaymentOrderDto>(Error.Validation("PaymentOrder.CancelledInvoice",
-                    $"La factura {string.Join(", ", cancelled)} está anulada: no se puede pagar."));
-        }
+        // Saldo, proveedor y estado de cada factura al momento de guardar: no se paga una anulada, de otro proveedor ni dos veces.
+        var invoiceIds = imputations.Select(i => i.PurchaseInvoiceId).Distinct().ToList();
+        var payables = invoiceIds.Count > 0 ? await _balances.PayablesAsync(tenantId, invoiceIds, ct) : null;
+        if (payables is not null && InvoiceApplication.Problem(payables,
+                imputations.Select(i => new InvoiceApplicationItem(i.PurchaseInvoiceId, i.AmountImputed, i.AmountUsd, body.PaymentExchangeRate)),
+                body.SupplierId, currency, purchases: true) is { } problem)
+            return Result.Failure<CreatedPaymentOrderDto>(Error.Validation("PaymentOrder.InvoiceBalance", problem));
 
         var orderId = Guid.NewGuid();
 
+        // Las retenciones se calculan y se guardan en pesos, aunque el pago sea en dólares.
+        var fx = currency == "ARS" ? 1m : body.PaymentExchangeRate ?? 1m;
         // Retención de Ganancias (RG 830): el servidor la vuelve a calcular y el renglón de retención tiene que coincidir.
         var ganLines = lines.Where(l => string.Equals(l.RetentionType?.Trim(), FinanceWithholdings.RetentionType, StringComparison.OrdinalIgnoreCase)).ToList();
         var withholding = body.SupplierId is { } supplierForTax
-            ? await FinanceWithholdings.ComputeAsync(_db, tenantId, supplierForTax, body.PaymentDateUtc, totalLinesAmount,
-                imputations.Select(i => new WithholdingImputation(i.PurchaseInvoiceId, i.AmountImputed)).ToList(), null, ct)
+            ? await FinanceWithholdings.ComputeAsync(_db, tenantId, supplierForTax, body.PaymentDateUtc, totalLinesAmount * fx,
+                imputations.Select(i => new WithholdingImputation(i.PurchaseInvoiceId, i.AmountImputed * fx)).ToList(), null, ct)
             : null;
         var expected = withholding?.Result.Amount ?? 0m;
-        if (Math.Abs(ganLines.Sum(l => l.Amount) - expected) > 0.01m)
+        if (Math.Abs(ganLines.Sum(l => l.Amount) - expected / fx) > 0.01m)
             return Result.Failure<CreatedPaymentOrderDto>(Error.Validation("PaymentOrder.Withholding",
                 expected > 0
                     ? $"Corresponde retener Ganancias por $ {WithholdingCalculator.M(expected)} ({withholding!.Value.Result.Detail}). Recalculá la retención."
@@ -87,6 +88,15 @@ internal sealed class CreatePaymentOrderCommandHandler
         if (loose is not null)
             return Result.Failure<CreatedPaymentOrderDto>(Error.Validation("PaymentOrder.Cheque", ChequeWorkflow.MissingDocument(loose)!));
 
+        foreach (var use in lines.Where(l => l.ChequeId.HasValue))
+        {
+            var cheque = await _db.ReceivedCheques.AsNoTracking().SingleOrDefaultAsync(x => x.Id == use.ChequeId!.Value && x.TenantId == tenantId, ct);
+            if (ChequeWorkflow.CannotPayWith(cheque, use.Amount) is { } chequeProblem)
+                return Result.Failure<CreatedPaymentOrderDto>(Error.Validation("PaymentOrder.Cheque", chequeProblem));
+        }
+        if (chequeIds.Count != chequeIds.Distinct().Count())
+            return Result.Failure<CreatedPaymentOrderDto>(Error.Validation("PaymentOrder.Cheque", "El mismo cheque está cargado dos veces en la orden."));
+
         var number = await FinanceDocumentSequences.NextNumberAsync(_db, tenantId, "OP", "OP-0001", ct);
         string? certificate = null;
         if (withholding is { } w)
@@ -97,7 +107,7 @@ internal sealed class CreatePaymentOrderCommandHandler
             {
                 Id = Guid.NewGuid(), TenantId = tenantId, PaymentOrderId = orderId, PaymentOrderNumber = number, SupplierId = body.SupplierId!.Value,
                 SupplierName = supplierName, SupplierTaxId = body.SupplierTaxId?.Trim() ?? "", Condition = w.Profile.Condition,
-                RegimeCode = w.Regime.Code, RegimeName = w.Regime.Name, Date = body.PaymentDateUtc, PaymentAmount = totalLinesAmount,
+                RegimeCode = w.Regime.Code, RegimeName = w.Regime.Name, Date = body.PaymentDateUtc, PaymentAmount = decimal.Round(totalLinesAmount * fx, 2),
                 Base = w.Result.Base, PriorBase = w.Result.PriorBase, PriorWithheld = w.Result.PriorWithheld, NonTaxableAmount = w.Result.NonTaxable,
                 Rate = w.Result.Rate, Amount = w.Result.Amount, CertificateNumber = certificate, Status = "Active", CreatedAtUtc = DateTime.UtcNow
             });
@@ -114,6 +124,7 @@ internal sealed class CreatePaymentOrderCommandHandler
             Amount = totalLinesAmount,
             AdvanceAmount = advanceAmount,
             Currency = currency,
+            PaymentExchangeRate = body.PaymentExchangeRate is > 1m ? body.PaymentExchangeRate : null,
             PaymentDateUtc = body.PaymentDateUtc,
             Notes = body.Notes?.Trim(),
             Status = "Confirmed",
@@ -155,6 +166,9 @@ internal sealed class CreatePaymentOrderCommandHandler
                     return Result.Failure<CreatedPaymentOrderDto>(
                         FinanceErrors.Validation("Finance.Payment.InvalidMovement", linkError!));
                 }
+                if (line.Amount > movement!.Amount + 0.01m)
+                    return Result.Failure<CreatedPaymentOrderDto>(FinanceErrors.Validation("Finance.Payment.InvalidMovement",
+                        $"El movimiento del banco es de {WithholdingCalculator.M(movement.Amount)}: no alcanza para pagar {WithholdingCalculator.M(line.Amount)}."));
 
                 movement!.ReconciliationStatus = FinancialReconciliationStatus.Reconciled;
                 movement.LinkedEntityType = "PaymentOrder";
@@ -243,19 +257,9 @@ internal sealed class CreatePaymentOrderCommandHandler
         }
 
         foreach (var imp in imputations)
-        {
-            _db.PaymentOrderImputations.Add(new PaymentOrderImputation
-            {
-                Id = Guid.NewGuid(),
-                TenantId = tenantId,
-                PaymentOrderId = orderId,
-                PurchaseInvoiceId = imp.PurchaseInvoiceId,
-                InvoiceNumber = imp.InvoiceNumber.Trim(),
-                InvoiceTotal = imp.InvoiceTotal,
-                AmountImputed = imp.AmountImputed,
-                CreatedAtUtc = DateTime.UtcNow
-            });
-        }
+            _db.PaymentOrderImputations.Add(InvoiceApplication.ToImputation(orderId, tenantId, imp.PurchaseInvoiceId, imp.InvoiceNumber.Trim(), imp.InvoiceTotal,
+                new InvoiceApplicationItem(imp.PurchaseInvoiceId, imp.AmountImputed, imp.AmountUsd, body.PaymentExchangeRate),
+                payables?.GetValueOrDefault(imp.PurchaseInvoiceId), currency));
 
         var pendingAccounts = _db.ChangeTracker.Entries<FinancialMovement>()
             .Where(e => e.State == EntityState.Added && e.Entity.Origin == FinancialMovementOrigin.System

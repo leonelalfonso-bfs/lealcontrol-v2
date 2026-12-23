@@ -10,12 +10,17 @@ public sealed record CurrentAccountSummary(
     decimal CollectedSalesUsd, decimal ReceivableBalance, decimal ReceivableBalanceUsd,
     decimal PendingDifferencesArs,
     int PurchaseDocuments, decimal BilledPurchasesArs, decimal BilledPurchasesUsd, decimal PaidPurchasesArs,
-    decimal PaidPurchasesUsd, decimal PayableBalance, decimal PayableBalanceUsd, decimal NetBalance);
+    decimal PaidPurchasesUsd, decimal PayableBalance, decimal PayableBalanceUsd, decimal NetBalance,
+    decimal PendingSupplierDifferencesArs);
 
-/// <summary>Diferencia de cambio de una imputación todavía sin su ND/NC.</summary>
+/// <summary>
+/// Diferencia de cambio de una imputación todavía sin su ND/NC. En ventas la nota se emite; en compras la manda el proveedor.
+/// ClosedReason: se decidió no pedir ni emitir la nota.
+/// </summary>
 public sealed record PendingDifferenceDto(
     Guid ImputationId, Guid InvoiceId, string ReceiptNumber, DateTime Date,
-    decimal AmountUsd, decimal InvoiceRate, decimal PaymentRate, decimal DifferenceArs);
+    decimal AmountUsd, decimal InvoiceRate, decimal PaymentRate, decimal DifferenceArs,
+    bool IsPurchase = false, string? ClosedReason = null, string? ClosedBy = null);
 
 public sealed record CurrentAccountMovement(
     DateTime Date, string Type, string Number, string Description, string? OriginalAmount,
@@ -26,6 +31,8 @@ public sealed record CurrentAccountMovement(
 /// Cuenta corriente de clientes y proveedores en pesos, calculada en el servidor.
 /// Facturas en dólares se valúan a su cotización de emisión; los recibos, a su cotización
 /// de cobro; las diferencias de cambio sin documentar suman al saldo hasta emitir su nota.
+/// Con los proveedores es igual: el pago en pesos de una factura en dólares va a la cotización del día del pago y la
+/// diferencia queda a documentar hasta cargar la ND/NC del proveedor, o hasta cerrarla sin nota con un motivo.
 /// </summary>
 internal static class CurrentAccounts
 {
@@ -43,10 +50,15 @@ internal static class CurrentAccounts
         string? VoidReason, DateTime? VoidedAtUtc, DateTime CreatedAtUtc);
 
     internal sealed record ImputationRow(Guid Id, Guid ReceiptId, Guid InvoiceId, decimal? AmountUsd,
-        decimal? InvoiceExchangeRate, decimal? PaymentExchangeRate, decimal? ExchangeDifferenceArs);
+        decimal? InvoiceExchangeRate, decimal? PaymentExchangeRate, decimal? ExchangeDifferenceArs,
+        string? DifferenceClosedReason, string? DifferenceClosedBy);
+
+    internal sealed record PaymentImputationRow(Guid Id, Guid PaymentOrderId, Guid PurchaseInvoiceId, string InvoiceNumber,
+        decimal AmountImputed, decimal? AmountUsd, decimal? InvoiceExchangeRate, decimal? ExchangeDifferenceArs,
+        Guid? DifferenceNoteId, string? DifferenceClosedReason, string? DifferenceClosedBy);
 
     internal sealed record PaymentRow(Guid Id, Guid? SupplierId, string OrderNumber, decimal Amount, string Currency,
-        DateTime PaymentDateUtc, string? Notes, string Status, string? VoidReason, DateTime? VoidedAtUtc,
+        decimal? PaymentExchangeRate, DateTime PaymentDateUtc, string? Notes, string Status, string? VoidReason, DateTime? VoidedAtUtc,
         DateTime CreatedAtUtc);
 
     internal sealed class Snapshot
@@ -56,6 +68,7 @@ internal static class CurrentAccounts
         public List<ReceiptRow> Receipts { get; init; } = [];
         public List<ImputationRow> Imputations { get; init; } = [];
         public List<PaymentRow> Payments { get; init; } = [];
+        public List<PaymentImputationRow> PaymentImputations { get; init; } = [];
         public IReadOnlyDictionary<Guid, ReceivableBalance> Balances { get; init; } = new Dictionary<Guid, ReceivableBalance>();
     }
 
@@ -76,6 +89,7 @@ internal static class CurrentAccounts
         var receipts = new List<ReceiptRow>();
         var imputations = new List<ImputationRow>();
         var payments = new List<PaymentRow>();
+        var paymentImputations = new List<PaymentImputationRow>();
         var financeReady = await db.Database
             .SqlQuery<bool>($"""SELECT to_regclass('finance."CollectionReceiptImputations"') IS NOT NULL AS "Value" """)
             .SingleAsync(ct);
@@ -89,19 +103,25 @@ internal static class CurrentAccounts
                 """).ToListAsync(ct);
             imputations = await db.Database.SqlQuery<ImputationRow>($"""
                 SELECT "Id", "ReceiptId", "InvoiceId", "AmountUsd", "InvoiceExchangeRate", "PaymentExchangeRate",
-                       "ExchangeDifferenceArs"
+                       "ExchangeDifferenceArs", "DifferenceClosedReason", "DifferenceClosedBy"
                 FROM finance."CollectionReceiptImputations" WHERE "TenantId" = {tenantId.Value} AND "Status" = 'Active'
                 """).ToListAsync(ct);
             payments = await db.Database.SqlQuery<PaymentRow>($"""
-                SELECT "Id", "SupplierId", "OrderNumber", "Amount", "Currency", "PaymentDateUtc", "Notes", "Status",
+                SELECT "Id", "SupplierId", "OrderNumber", "Amount", "Currency", "PaymentExchangeRate", "PaymentDateUtc", "Notes", "Status",
                        "VoidReason", "VoidedAtUtc", "CreatedAtUtc"
                 FROM finance."PaymentOrders" WHERE "TenantId" = {tenantId.Value}
+                """).ToListAsync(ct);
+            paymentImputations = await db.Database.SqlQuery<PaymentImputationRow>($"""
+                SELECT "Id", "PaymentOrderId", "PurchaseInvoiceId", "InvoiceNumber", "AmountImputed", "AmountUsd",
+                       "InvoiceExchangeRate", "ExchangeDifferenceArs", "DifferenceNoteId", "DifferenceClosedReason", "DifferenceClosedBy"
+                FROM finance."PaymentOrderImputations" WHERE "TenantId" = {tenantId.Value}
                 """).ToListAsync(ct);
         }
 
         return new Snapshot
         {
             Sales = sales, Purchases = purchases, Receipts = receipts, Imputations = imputations, Payments = payments,
+            PaymentImputations = paymentImputations,
             Balances = await ReceivableBalances.ComputeAsync(db, tenantId, ct)
         };
     }
@@ -115,7 +135,39 @@ internal static class CurrentAccounts
     private static decimal ReceiptArs(ReceiptRow r) =>
         r.Currency == "USD" ? r.Amount * (r.InvoiceExchangeRate ?? r.PaymentExchangeRate ?? 1m) : r.Amount;
 
-    private static IEnumerable<PendingDifferenceDto> PendingDifferences(Snapshot s, Guid customerId)
+    /// <summary>Un pago en dólares cancela cada factura a la cotización de la factura; el anticipo, a la del pago.</summary>
+    private static decimal PaymentArs(Snapshot s, PaymentRow p)
+    {
+        if (p.Currency == "ARS") return p.Amount;
+        var rate = p.PaymentExchangeRate ?? 0m;
+        var (applied, ars) = (0m, 0m);
+        foreach (var i in s.PaymentImputations.Where(i => i.PaymentOrderId == p.Id))
+        {
+            var invoiceRate = i.InvoiceExchangeRate ?? s.Purchases.FirstOrDefault(x => x.Id == i.PurchaseInvoiceId)?.ExchangeRate ?? rate;
+            applied += i.AmountImputed;
+            ars += i.AmountImputed * Rate(invoiceRate);
+        }
+        return ars + (p.Amount - applied) * Rate(rate);
+    }
+
+    private static IEnumerable<PendingDifferenceDto> SupplierDifferences(Snapshot s, Guid supplierId)
+    {
+        var orders = s.Payments.Where(p => p.SupplierId == supplierId && !Voided(p.Status)).ToDictionary(p => p.Id);
+        // Si la nota vinculada se anuló, la diferencia vuelve a quedar pendiente.
+        var notes = s.Purchases.Where(p => p.SupplierId == supplierId).Select(p => p.Id).ToHashSet();
+        foreach (var i in s.PaymentImputations)
+        {
+            if (!orders.TryGetValue(i.PaymentOrderId, out var po)) continue;
+            var diff = i.ExchangeDifferenceArs ?? 0m;
+            if (Math.Abs(diff) < 0.01m || (i.DifferenceNoteId is { } note && notes.Contains(note))) continue;
+            yield return new PendingDifferenceDto(i.Id, i.PurchaseInvoiceId, po.OrderNumber, po.PaymentDateUtc, i.AmountUsd ?? 0m,
+                i.InvoiceExchangeRate ?? 0m, i.AmountUsd is > 0m ? decimal.Round(i.AmountImputed / i.AmountUsd.Value, 4) : 0m, diff,
+                true, i.DifferenceClosedReason, i.DifferenceClosedBy);
+        }
+    }
+
+    // Incluye las cerradas sin nota: siguen ajustando el saldo, pero ya no están pendientes.
+    private static IEnumerable<PendingDifferenceDto> CustomerDifferences(Snapshot s, Guid customerId)
     {
         var documented = s.Sales.Where(i => i.ExchangeDifferenceImputationId.HasValue)
             .Select(i => i.ExchangeDifferenceImputationId!.Value).ToHashSet();
@@ -126,7 +178,8 @@ internal static class CurrentAccounts
             var diff = imp.ExchangeDifferenceArs ?? 0m;
             if (Math.Abs(diff) < 0.01m || documented.Contains(imp.Id)) continue;
             yield return new PendingDifferenceDto(imp.Id, imp.InvoiceId, r.ReceiptNumber, r.ReceiptDateUtc,
-                imp.AmountUsd ?? 0m, imp.InvoiceExchangeRate ?? 0m, imp.PaymentExchangeRate ?? 0m, diff);
+                imp.AmountUsd ?? 0m, imp.InvoiceExchangeRate ?? 0m, imp.PaymentExchangeRate ?? 0m, diff,
+                false, imp.DifferenceClosedReason, imp.DifferenceClosedBy);
         }
     }
 
@@ -149,23 +202,27 @@ internal static class CurrentAccounts
             if (r.Currency == "USD") return r.Amount;
             return r.PaymentExchangeRate is > 0m ? r.Amount / r.PaymentExchangeRate.Value : 0m;
         });
-        var pendingDiff = PendingDifferences(s, entityId).Sum(d => d.DifferenceArs);
-        var receivableArs = billedSalesArs - collectedSalesArs + pendingDiff + receipts.Sum(r => LegacyAdjustment(s, r));
+        var differences = CustomerDifferences(s, entityId).ToList();
+        var pendingDiff = differences.Where(d => d.ClosedReason is null).Sum(d => d.DifferenceArs);
+        var receivableArs = billedSalesArs - collectedSalesArs + differences.Sum(d => d.DifferenceArs) + receipts.Sum(r => LegacyAdjustment(s, r));
 
         var purchases = s.Purchases.Where(p => p.SupplierId == entityId).ToList();
         var payments = s.Payments.Where(p => p.SupplierId == entityId && !Voided(p.Status)).ToList();
         var billedPurchasesArs = purchases.Sum(p => Signed(p.InvoiceType, p.Total) * (p.Currency == "USD" ? Rate(p.ExchangeRate) : 1m));
         var billedPurchasesUsd = purchases.Where(p => p.Currency == "USD").Sum(p => Signed(p.InvoiceType, p.Total));
-        var paidPurchasesArs = payments.Sum(p => p.Amount);
-        var paidPurchasesUsd = payments.Where(p => p.Currency == "USD").Sum(p => p.Amount);
-        var payableArs = billedPurchasesArs - paidPurchasesArs;
+        var paidPurchasesArs = payments.Sum(p => PaymentArs(s, p));
+        var paidPurchasesUsd = payments.Sum(p => p.Currency == "USD" ? p.Amount
+            : s.PaymentImputations.Where(i => i.PaymentOrderId == p.Id).Sum(i => i.AmountUsd ?? 0m));
+        var supplierDifferences = SupplierDifferences(s, entityId).ToList();
+        var payableArs = billedPurchasesArs - paidPurchasesArs + supplierDifferences.Sum(d => d.DifferenceArs);
 
         static decimal R(decimal v) => decimal.Round(v, 2);
         return new CurrentAccountSummary(entityId,
             sales.Count, R(billedSalesArs), R(billedSalesUsd), R(collectedSalesArs), R(collectedSalesUsd),
             R(receivableArs), R(Math.Max(0m, billedSalesUsd - collectedSalesUsd)), R(pendingDiff),
             purchases.Count, R(billedPurchasesArs), R(billedPurchasesUsd), R(paidPurchasesArs), R(paidPurchasesUsd),
-            R(payableArs), R(Math.Max(0m, billedPurchasesUsd - paidPurchasesUsd)), R(receivableArs - payableArs));
+            R(payableArs), R(Math.Max(0m, billedPurchasesUsd - paidPurchasesUsd)), R(receivableArs - payableArs),
+            R(supplierDifferences.Where(d => d.ClosedReason is null).Sum(d => d.DifferenceArs)));
     }
 
     public static IEnumerable<Guid> Entities(Snapshot s) =>
@@ -266,26 +323,34 @@ internal static class CurrentAccounts
         foreach (var po in s.Payments.Where(p => p.SupplierId == entityId))
         {
             var voided = Voided(po.Status);
+            var ars = PaymentArs(s, po);
             Push(Key(po.PaymentDateUtc, po.CreatedAtUtc), po.PaymentDateUtc,
                 voided ? $"Orden de Pago ANULADA ({po.Currency})" : $"Orden de Pago ({po.Currency})", po.OrderNumber,
                 voided ? $"Anulada{(po.VoidReason is null ? "" : $": {po.VoidReason}")}" : po.Notes ?? "Pago emitido a proveedor",
-                po.Currency == "USD" ? Money(po.Amount, "USD") : null, po.Amount, 0m, "payment", voided);
+                po.Currency == "USD" ? Money(po.Amount, "USD") : null, ars, 0m, "payment", voided);
             if (voided)
             {
                 var at = po.VoidedAtUtc ?? po.PaymentDateUtc;
                 Push(Key(at, po.VoidedAtUtc), at, "Anulación de pago", po.OrderNumber,
-                    po.VoidReason ?? "Reversa por anulación de la OP", null, 0m, po.Amount, "void", true);
+                    po.VoidReason ?? "Reversa por anulación de la OP", null, 0m, ars, "void", true);
             }
         }
 
-        foreach (var d in PendingDifferences(s, entityId))
+        foreach (var d in CustomerDifferences(s, entityId).Concat(SupplierDifferences(s, entityId)))
         {
-            var invoice = s.Sales.FirstOrDefault(i => i.Id == d.InvoiceId);
+            var invoice = d.IsPurchase
+                ? s.PaymentImputations.FirstOrDefault(i => i.Id == d.ImputationId)?.InvoiceNumber
+                : s.Sales.FirstOrDefault(i => i.Id == d.InvoiceId)?.FormattedNumber;
+            var note = d.DifferenceArs > 0 ? "ND" : "NC";
+            // Al cliente, más pesos es más deuda (debe). Con el proveedor es al revés.
+            var debit = d.IsPurchase ? -d.DifferenceArs : d.DifferenceArs;
             Push(Key(d.Date, null, "~"), d.Date,
-                d.DifferenceArs > 0 ? "Diferencia de cambio a documentar (ND)" : "Diferencia de cambio a documentar (NC)",
-                $"{d.ReceiptNumber} → {invoice?.FormattedNumber ?? "factura"}",
-                $"USD {d.AmountUsd.ToString("#,0.00", AR)} cobrados a TC $ {d.PaymentRate.ToString("#,0.######", AR)} vs TC $ {d.InvoiceRate.ToString("#,0.######", AR)} de la factura",
-                null, Math.Max(0m, d.DifferenceArs), Math.Max(0m, -d.DifferenceArs), "adjustment", false, null, d);
+                d.ClosedReason is not null ? "Diferencia de cambio cerrada sin nota"
+                    : $"Diferencia de cambio a documentar ({note}{(d.IsPurchase ? " del proveedor" : "")})",
+                $"{d.ReceiptNumber} → {invoice ?? "factura"}",
+                $"USD {d.AmountUsd.ToString("#,0.00", AR)} {(d.IsPurchase ? "pagados" : "cobrados")} a TC $ {d.PaymentRate.ToString("#,0.######", AR)} vs TC $ {d.InvoiceRate.ToString("#,0.######", AR)} de la factura"
+                    + (d.ClosedReason is null ? "" : $" · {d.ClosedReason}{(d.ClosedBy is null ? "" : $" ({d.ClosedBy})")}"),
+                null, Math.Max(0m, debit), Math.Max(0m, -debit), "adjustment", false, null, d);
         }
 
         // Saldo de la cuenta: clientes suman lo que deben; proveedores restan lo que les debemos.

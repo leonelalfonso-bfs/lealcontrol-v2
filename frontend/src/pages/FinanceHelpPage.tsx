@@ -78,6 +78,14 @@ export function FinanceHelpPage() {
           </Step>
           <Step title="4. Resumen: los medios tienen que sumar lo mismo que lo imputado. Guardá e imprimí la orden de pago (“🖨️ Imprimir OP”)." />
         </Steps>
+        <h3>Facturas en dólares</h3>
+        <ul style={{ margin: 0, display: "grid", gap: 6 }}>
+          <li>Se pueden pagar <strong>en pesos</strong> o en dólares (“Moneda del pago”). En pesos se usa la <strong>cotización del día del pago</strong>: viene la del Banco Nación (divisa vendedor del día anterior) y se puede cambiar por la acordada.</li>
+          <li>Si esa cotización es distinta a la de la factura, la diferencia queda <strong>a documentar</strong> en la cuenta corriente del proveedor: si el dólar subió, el proveedor manda una nota de débito; si bajó, una de crédito.</li>
+          <li>Cuando llega la nota: cargala en Compras y, en la cuenta corriente, tocá <strong>“Vincular ND/NC del proveedor”</strong>. No hay que pagarla aparte: ya está incluida en el pago.</li>
+          <li>Excepción: si acordaron no hacer nota, <strong>“Cerrar sin nota”</strong> pide el motivo y guarda quién lo hizo. Se puede reabrir. Avisale al estudio: el asiento de esa diferencia se carga a mano.</li>
+        </ul>
+        <p style={{ marginBottom: 0 }}>Una orden anulada sigue en el listado, con quién la anuló y por qué, y no suma en los totales.</p>
       </ManualPart>
 
       <ManualPart id="cheques" title="5. Cartera de cheques">
@@ -86,6 +94,8 @@ export function FinanceHelpPage() {
           <li><strong>Cheques recibidos</strong>: en la columna “Recibido de (cliente)” se elige qué cliente lo entregó (al cargarlo a mano o importarlo, si el CUIT coincide con un único cliente, se asigna solo). Si vino en un recibo de cobro, el cliente es el del recibo.</li>
           <li><strong>El recibo y la orden de pago mandan.</strong> Un cheque recibido que no entró por un recibo de cobranza (por ejemplo, uno importado del banco o cargado a mano) no se puede depositar ni endosar: en su lugar aparece <strong>Hacer recibo</strong>, que abre el cobro con ese cheque ya cargado. Lo mismo con los emitidos: el débito del banco se concilia con el cheque recién cuando el cheque está en una orden de pago.</li>
           <li><strong>Depositar</strong>: elegís la cuenta bancaria y la fecha; queda “Depositado”. Al importar el extracto, el crédito se empareja solo y el cheque pasa a <strong>Acreditado</strong>. Si lo depositaste sin marcarlo, en la bandeja de conciliación el crédito ofrece <strong>“Es un cheque de cartera depositado…”</strong> con los cheques en cartera del mismo importe que ya están en un recibo.</li>
+          <li><strong>Deshacer depósito</strong> (nivel Aprobar): mientras el banco no lo acreditó, borra el ingreso anotado y el cheque vuelve a cartera.</li>
+          <li>Un cheque entra en un solo recibo, por su importe exacto. Un recibo no se puede anular mientras su cheque esté depositado, acreditado o entregado a un proveedor: primero se deshace ese paso.</li>
           <li><strong>Endosar</strong>: abre una orden de pago con el cheque como “Cheque Cartera”; elegís el proveedor e imputás las facturas. El cheque queda “Endosado” a ese proveedor. En la orden solo se listan los cheques que entraron por un recibo.</li>
           <li><strong>Rechazar</strong> (las facturas que cancelaba vuelven a quedar pendientes y, si estaba depositado, se descuenta de la cuenta con los gastos) o <strong>Anular</strong>.</li>
           <li><strong>Cheques emitidos</strong> (cargados a mano o importados del home banking): en la columna “Entregado a (proveedor)” se elige a quién se le dio. Al importar, si el CUIT del beneficiario coincide con un único proveedor, se asigna solo.</li>
@@ -308,6 +318,8 @@ export function FinanceHelpPage() {
 
       <ManualPart id="problemas" title="9. Cuando el sistema no te deja">
         <Troubleshooting rows={[
+          [<>“La factura … ya está cobrada / pagada” o “tiene un saldo de …”</>, <>Otra persona la registró antes, o el importe supera lo que falta. Actualizá la pantalla y revisá la cuenta corriente.</>],
+          [<>“El cheque N° … está depositado: primero deshacé el depósito”</>, <>En Cartera de cheques, “Deshacer depósito”; después anulá el recibo.</>],
           [<>“Los medios de pago (…) no coinciden con el total imputado…”</>, <>Ajustá los medios o las facturas hasta que la diferencia sea cero.</>],
           [<>“Elegí la cartera (concepto) para cada transferencia bancaria vinculada”</>, <>Elegí la cartera de egreso en cada transferencia.</>],
           [<>“Este movimiento ya está conciliado con un recibo u orden de pago. No se puede reclasificar.”</>, <>Es correcto: ese movimiento ya está explicado. Si fue un error, anulá el recibo o la orden de pago.</>],
