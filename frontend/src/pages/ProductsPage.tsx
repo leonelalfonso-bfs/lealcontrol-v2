@@ -425,7 +425,7 @@ export const ProductsPage: React.FC = () => {
             Cargando catálogo de productos...
           </div>
         ) : (
-          <div className="table-wrap">
+          <div className="table-wrap table-pinned">
             <table>
               <thead>
                 <tr>
@@ -531,7 +531,7 @@ export const ProductsPage: React.FC = () => {
                               🛠️ Sin stock
                             </span>
                           ) : (
-                            <span className="badge ok t-small">
+                            <span className={`badge t-small ${item.stock < 0 ? "prio-high" : "ok"}`}>
                               {item.stock} {item.baseUnit}
                             </span>
                           )}
@@ -541,6 +541,19 @@ export const ProductsPage: React.FC = () => {
                       </td>
                       <td className="t-right">
                         <div style={{ display: "flex", gap: "6px", justifyContent: "flex-end" }}>
+                          {item.type !== "Service" && item.trackStock && (
+                            <button
+                              type="button"
+                              title="Cargar o corregir el stock"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigate(`/inventario?recuento=${item.id}`);
+                              }}
+                              className="btn ghost compact"
+                            >
+                              ⚖️ Recuento
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={(e) => {
