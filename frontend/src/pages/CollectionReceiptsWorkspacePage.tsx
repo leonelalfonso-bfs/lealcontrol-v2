@@ -467,7 +467,7 @@ export function CollectionReceiptsWorkspacePage() {
           <p className="muted">Quién pagó, cómo pagó y qué cancela. El sistema aplica el pago a lo más viejo; podés cambiarlo.</p>
         </div>
         <div className="toolbar">
-          <Link to="/finanzas/cuentas-corrientes" className="btn btn-outline">Cuentas corrientes</Link>
+          <Link to="/finanzas/cuenta-corriente" className="btn btn-outline">Cuentas corrientes</Link>
         </div>
       </div>
 
@@ -982,6 +982,13 @@ export function CollectionReceiptsWorkspacePage() {
                 </tbody>
               </table>
             </div>
+
+            {selectedReceiptDetail.status === "Voided" && (
+              <div className="alert" style={{ marginBottom: 12 }}>
+                Anulado{selectedReceiptDetail.voidedBy ? ` por ${selectedReceiptDetail.voidedBy}` : ""}
+                {selectedReceiptDetail.voidReason ? `: ${selectedReceiptDetail.voidReason}` : ""}
+              </div>
+            )}
 
             {/* Payment lines */}
             <h3 style={{ marginBottom: 8 }}>💳 Medios de Cobro</h3>

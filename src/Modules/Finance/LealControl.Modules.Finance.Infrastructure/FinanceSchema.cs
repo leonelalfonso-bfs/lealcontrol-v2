@@ -173,6 +173,19 @@ public static class FinanceSchema
         ALTER TABLE finance.""PaymentOrders"" ADD COLUMN IF NOT EXISTS ""AdvanceAmount"" numeric(18,2) NOT NULL DEFAULT 0;
         ALTER TABLE finance.""PaymentOrders"" ADD COLUMN IF NOT EXISTS ""VoidReason"" varchar(500);
         ALTER TABLE finance.""PaymentOrders"" ADD COLUMN IF NOT EXISTS ""VoidedAtUtc"" timestamptz;
+        ALTER TABLE finance.""PaymentOrders"" ADD COLUMN IF NOT EXISTS ""VoidedBy"" varchar(200);
+        ALTER TABLE finance.""PaymentOrders"" ADD COLUMN IF NOT EXISTS ""PaymentExchangeRate"" numeric(18,6);
+        ALTER TABLE finance.""PaymentOrderImputations"" ADD COLUMN IF NOT EXISTS ""AmountUsd"" numeric(18,2);
+        ALTER TABLE finance.""PaymentOrderImputations"" ADD COLUMN IF NOT EXISTS ""InvoiceExchangeRate"" numeric(18,6);
+        ALTER TABLE finance.""CollectionReceipts"" ADD COLUMN IF NOT EXISTS ""VoidedBy"" varchar(200);
+        ALTER TABLE finance.""PaymentOrderImputations"" ADD COLUMN IF NOT EXISTS ""ExchangeDifferenceArs"" numeric(18,2);
+        ALTER TABLE finance.""PaymentOrderImputations"" ADD COLUMN IF NOT EXISTS ""DifferenceNoteId"" uuid;
+        ALTER TABLE finance.""CollectionReceiptImputations"" ADD COLUMN IF NOT EXISTS ""DifferenceClosedReason"" varchar(300);
+        ALTER TABLE finance.""CollectionReceiptImputations"" ADD COLUMN IF NOT EXISTS ""DifferenceClosedBy"" varchar(200);
+        ALTER TABLE finance.""CollectionReceiptImputations"" ADD COLUMN IF NOT EXISTS ""DifferenceClosedAtUtc"" timestamptz;
+        ALTER TABLE finance.""PaymentOrderImputations"" ADD COLUMN IF NOT EXISTS ""DifferenceClosedReason"" varchar(300);
+        ALTER TABLE finance.""PaymentOrderImputations"" ADD COLUMN IF NOT EXISTS ""DifferenceClosedBy"" varchar(200);
+        ALTER TABLE finance.""PaymentOrderImputations"" ADD COLUMN IF NOT EXISTS ""DifferenceClosedAtUtc"" timestamptz;
 
         ALTER TABLE finance.""ReceivedCheques"" ADD COLUMN IF NOT EXISTS ""CustomerId"" uuid;
         ALTER TABLE finance.""ReceivedCheques"" ADD COLUMN IF NOT EXISTS ""SupplierId"" uuid;

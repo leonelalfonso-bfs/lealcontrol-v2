@@ -16,6 +16,18 @@ public static class CreateCollectionReceiptValidator
             return Result.Failure<ValidatedCollectionReceipt>(FinanceErrors.ReceiptAmountMustBePositive);
         }
 
+        if (lines.Any(l => l.Amount <= 0))
+        {
+            return Result.Failure<ValidatedCollectionReceipt>(FinanceErrors.ReceiptAmountMustBePositive);
+        }
+
+        // Un día de margen por la diferencia horaria; un año mal escrito no pasa.
+        if (body.ReceiptDateUtc.Date > DateTime.UtcNow.Date.AddDays(1))
+        {
+            return Result.Failure<ValidatedCollectionReceipt>(
+                FinanceErrors.Validation("Finance.Receipt.FutureDate", "La fecha del recibo no puede ser futura."));
+        }
+
         if (string.IsNullOrWhiteSpace(body.Description))
         {
             return Result.Failure<ValidatedCollectionReceipt>(FinanceErrors.ReceiptDescriptionRequired);

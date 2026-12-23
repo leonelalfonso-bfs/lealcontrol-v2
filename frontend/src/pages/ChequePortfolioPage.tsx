@@ -242,6 +242,19 @@ export function ChequePortfolioPage() {
     }
   };
 
+  const undoDeposit = async (cheque: Cheque) => {
+    if (!window.confirm(`¿Deshacer el depósito del cheque N° ${cheque.checkNumber}? Se borra el ingreso que se anotó en el banco y el cheque vuelve a cartera.`)) return;
+    setBusy(true);
+    try {
+      await api.undoChequeDeposit(cheque.id);
+      await load();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "No se pudo deshacer el depósito.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const unlink = async (cheque: Cheque) => {
     if (!window.confirm(`¿Desvincular el cheque N° ${cheque.checkNumber} del movimiento del banco? ${cheque.direction === "Issued" ? "Vuelve a Emitido; la orden de pago no cambia." : "Deja de estar Acreditado; el recibo no cambia."}`)) return;
     setBusy(true);
@@ -429,6 +442,7 @@ export function ChequePortfolioPage() {
                       <button className="btn btn-sm btn-outline" disabled={busy} onClick={() => navigate(`/finanzas/ordenes-pago/nueva?chequeId=${x.id}`)}>Endosar</button>
                     )}
                     {tab === "Received" && ["Available", "Deposited", "Presented"].includes(x.status) && <button className="btn btn-sm btn-outline" disabled={busy} onClick={() => void reject(x)}>Rechazar</button>}
+                    {canApprove && x.status === "Deposited" && <button className="btn btn-sm ghost" disabled={busy} title="Todavía no lo acreditó el banco: vuelve a cartera" onClick={() => void undoDeposit(x)}>Deshacer depósito</button>}
                     {canApprove && ["Debited", "Credited"].includes(x.status) && x.bankMovementId && <button className="btn btn-sm ghost" disabled={busy} title="Deshacer el vínculo con el movimiento del banco" onClick={() => void unlink(x)}>Desvincular</button>}
                     {!["UsedForPayment", "Credited", "Debited", "Cancelled"].includes(x.status) && <button className="btn btn-sm ghost" disabled={busy} onClick={() => void cancel(x)}>Anular</button>}
                   </div>

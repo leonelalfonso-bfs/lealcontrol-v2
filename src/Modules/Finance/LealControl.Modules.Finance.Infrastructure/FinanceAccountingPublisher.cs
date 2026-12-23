@@ -96,7 +96,16 @@ internal static class FinanceAccountingPublisher
     {
         try
         {
-            var amounts = BuildPaymentAmounts(order, lines);
+            // Pago en dólares: la diferencia entre la cotización de cada factura y la del pago es resultado realizado.
+            var realizedDifferenceArs = 0m;
+            if (order.Currency != "ARS" && order.PaymentExchangeRate is > 1m)
+            {
+                var imputations = await db.PaymentOrderImputations.AsNoTracking()
+                    .Where(i => i.PaymentOrderId == order.Id && i.TenantId == order.TenantId && i.InvoiceExchangeRate > 1m)
+                    .Select(i => new { i.AmountImputed, i.InvoiceExchangeRate }).ToListAsync(ct);
+                realizedDifferenceArs = imputations.Sum(i => Math.Round(i.AmountImputed * (order.PaymentExchangeRate.Value - i.InvoiceExchangeRate!.Value), 2));
+            }
+            var amounts = BuildPaymentAmounts(order, lines, realizedDifferenceArs);
             var tags = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
                 ["Currency"] = order.Currency
@@ -134,7 +143,7 @@ internal static class FinanceAccountingPublisher
                 order.OrderNumber,
                 order.PaymentDateUtc,
                 order.Currency,
-                1m,
+                order.PaymentExchangeRate is > 1m && order.Currency != "ARS" ? order.PaymentExchangeRate.Value : 1m,
                 "Supplier",
                 order.SupplierId,
                 order.SupplierName,
@@ -222,7 +231,7 @@ internal static class FinanceAccountingPublisher
     }
 
     private static Dictionary<string, decimal> BuildPaymentAmounts(
-        PaymentOrder order, IReadOnlyList<PaymentOrderLine> lines)
+        PaymentOrder order, IReadOnlyList<PaymentOrderLine> lines, decimal realizedDifferenceArs)
     {
         decimal bank = 0, cash = 0, ownCheque = 0, thirdCheque = 0, retention = 0;
         foreach (var line in lines)
@@ -248,7 +257,7 @@ internal static class FinanceAccountingPublisher
         var imputed = order.Amount - order.AdvanceAmount;
         if (imputed < 0) imputed = 0;
 
-        return new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase)
+        var amounts = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase)
         {
             [AccountingAmountSources.Total] = order.Amount,
             [AccountingAmountSources.Withholdings] = retention,
@@ -262,5 +271,14 @@ internal static class FinanceAccountingPublisher
             [AccountingAmountSources.ImputedAmount] = imputed,
             [AccountingAmountSources.AdvanceAmount] = order.AdvanceAmount
         };
+        // Pagar más pesos que los facturados es pérdida; menos, ganancia. Proveedores se cancela al valor de las facturas.
+        if (realizedDifferenceArs != 0m && order.PaymentExchangeRate is > 1m)
+        {
+            var difference = realizedDifferenceArs / order.PaymentExchangeRate.Value;
+            amounts[AccountingAmountSources.Total] = order.Amount - difference;
+            amounts[AccountingAmountSources.ExchangeLoss] = Math.Max(difference, 0m);
+            amounts[AccountingAmountSources.ExchangeGain] = Math.Max(-difference, 0m);
+        }
+        return amounts;
     }
 }

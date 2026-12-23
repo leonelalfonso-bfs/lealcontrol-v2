@@ -7,6 +7,7 @@ import { Modal } from "../components/ui/Modal";
 
 import { CustomerPicker } from "../components/pickers";
 import { todayAr, businessDate } from "../lib/dates";
+import { documentLabel } from "../lib/documents";
 import { pendingOf } from "../lib/purchasePayments";
 
 type Account = {
@@ -38,8 +39,11 @@ type PendingInvoice = PurchaseInvoice & { pending: number };
 type ImputationRow = {
   invoice: PendingInvoice;
   selected: boolean;
-  amountImputed: number;
+  /** En la moneda del pago; null = todo el saldo, a la cotización vigente. */
+  amountImputed: number | null;
 };
+
+const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 const money = (n: number, c = "ARS") =>
   new Intl.NumberFormat("es-AR", { style: "currency", currency: c }).format(n);
@@ -81,6 +85,12 @@ export function PaymentOrderFormPage() {
   const initialAccountId = searchParams.get("accountId");
   const initialAmount = searchParams.get("amount");
 
+  // Moneda del pago y cotización del día del pago (BNA divisa vendedor del día anterior; se puede cambiar).
+  const [currency, setCurrency] = useState<"ARS" | "USD">("ARS");
+  const [bnaRate, setBnaRate] = useState(0);
+  const [rateInput, setRateInput] = useState("");
+  const rate = Number(rateInput.replace(",", ".")) || bnaRate;
+
   const [suppliers, setSuppliers] = useState<CustomerSummary[]>([]);
   const [selectedSupplierId, setSelectedSupplierId] = useState<string>(initialSupplierId || "");
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -103,6 +113,14 @@ export function PaymentOrderFormPage() {
     todayAr()
   );
   const [notes, setNotes] = useState<string>("");
+  useEffect(() => {
+    let cancelled = false;
+    setBnaRate(0);
+    api.getBnaRate("divisa", paymentDate)
+      .then((r) => { if (!cancelled) setBnaRate(r?.previous?.sell ?? 0); })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [paymentDate]);
 
   // Imputations
   const [imputations, setImputations] = useState<ImputationRow[]>([]);
@@ -136,9 +154,10 @@ export function PaymentOrderFormPage() {
   );
 
   const filteredAvailableMovements = useMemo(() => {
-    if (!movementAccountFilter) return availableMovements;
-    return availableMovements.filter((m) => String(m.accountId || "") === movementAccountFilter);
-  }, [availableMovements, movementAccountFilter]);
+    const sameCurrency = availableMovements.filter((m) => (m.currency || "ARS") === currency);
+    if (!movementAccountFilter) return sameCurrency;
+    return sameCurrency.filter((m) => String(m.accountId || "") === movementAccountFilter);
+  }, [availableMovements, movementAccountFilter, currency]);
 
   useEffect(() => {
     if (!movementConceptFilter) return;
@@ -181,7 +200,7 @@ export function PaymentOrderFormPage() {
         );
         // Solo lo que falta pagar: vigentes, con saldo; el monto a imputar propuesto es ese saldo.
         setPurchaseInvoices((invRes || [])
-          .filter((inv) => inv.status !== "Cancelled")
+          .filter((inv) => inv.status !== "Cancelled" && !inv.invoiceType?.startsWith("NC"))
           .map((inv) => ({ ...inv, pending: pendingOf(inv, ordersRes || []) }))
           .filter((inv) => inv.pending > 0.01));
         const activeConcepts = (concRes || []).filter((c: any) => c.isActive);
@@ -252,12 +271,12 @@ export function PaymentOrderFormPage() {
     const rows: ImputationRow[] = supplierInvoices.map((inv) => ({
       invoice: inv,
       selected: false,
-      amountImputed: inv.pending
+      amountImputed: null
     }));
 
     // Desde la conciliación (débito del banco con importe): propone la factura o las facturas pendientes que suman ese importe.
     const target = initialMovementId && initialAmount && selectedSupplierId === initialSupplierId ? Number(initialAmount) : 0;
-    const proposal = target > 0 ? invoicesForAmount(rows.filter((r) => r.invoice.status === "Recorded").map((r) => r.invoice), target) : null;
+    const proposal = target > 0 ? invoicesForAmount(rows.filter((r) => r.invoice.status === "Recorded" && r.invoice.currency !== "USD").map((r) => r.invoice), target) : null;
     setImputations(proposal ? rows.map((r) => (proposal.includes(r.invoice.id) ? { ...r, selected: true } : r)) : rows);
     if (proposal) setInfo(`Se propusieron ${proposal.length} factura(s) que suman el importe del débito del banco. Revisalas antes de guardar.`);
   }, [selectedSupplierId, purchaseInvoices]);
@@ -267,48 +286,65 @@ export function PaymentOrderFormPage() {
     [suppliers, selectedSupplierId]
   );
 
+  /** Saldo de la factura en la moneda del pago; null si no se puede pagar así (pesos con dólares, o falta la cotización). */
+  const maxOf = (row: ImputationRow): number | null =>
+    row.invoice.currency === "USD"
+      ? currency === "USD" ? row.invoice.pending : rate > 1 ? round2(row.invoice.pending * rate) : null
+      : currency === "ARS" ? row.invoice.pending : null;
+  const amountOf = (row: ImputationRow) => row.amountImputed ?? maxOf(row) ?? 0;
+  const usdOf = (row: ImputationRow) => row.amountImputed === null || amountOf(row) === maxOf(row) ? row.invoice.pending : round2(amountOf(row) / rate);
+  const selectedRows = imputations.filter((i) => i.selected && maxOf(i) !== null);
+  const paysDollarsInPesos = currency === "ARS" && selectedRows.some((i) => i.invoice.currency === "USD");
+  /** Pesos de más (o de menos) contra la cotización de cada factura: lo documenta la ND o NC del proveedor. */
+  const exchangeDifference = currency === "ARS"
+    ? round2(selectedRows.filter((i) => i.invoice.currency === "USD" && (i.invoice.exchangeRate ?? 0) > 1)
+      .reduce((sum, i) => sum + amountOf(i) - usdOf(i) * i.invoice.exchangeRate, 0))
+    : 0;
+  const changeCurrency = (next: "ARS" | "USD") => {
+    setCurrency(next);
+    setImputations((prev) => prev.map((r) => ({ ...r, selected: false, amountImputed: null })));
+    setLines([]);
+  };
+
   // Totals calculations
-  const totalImputed = useMemo(
-    () =>
-      imputations
-        .filter((i) => i.selected)
-        .reduce((sum, i) => sum + (Number(i.amountImputed) || 0), 0),
-    [imputations]
-  );
+  const totalImputed = round2(selectedRows.reduce((sum, i) => sum + amountOf(i), 0));
 
   const totalPaymentLines = useMemo(
-    () => lines.reduce((sum, l) => sum + (Number(l.amount) || 0), 0),
+    () => round2(lines.reduce((sum, l) => sum + (Number(l.amount) || 0), 0)),
     [lines]
   );
 
   // If user imputed invoices, total OP matches total imputed. Otherwise total OP is total paid.
   const totalOrderAmount = totalImputed > 0 ? totalImputed : totalPaymentLines;
-  const difference = totalImputed > 0 ? totalPaymentLines - totalImputed : 0;
+  const difference = totalImputed > 0 ? round2(totalPaymentLines - totalImputed) : 0;
 
   // Retención de Ganancias (RG 830): se calcula sola con el proveedor, las facturas y la fecha; el servidor la vuelve a calcular.
   const [withholding, setWithholding] = useState<{ amount: number; detail: string; code: string } | null>(null);
-  const imputedKey = imputations.filter((i) => i.selected).map((i) => `${i.invoice.id}:${i.amountImputed}`).join("|");
+  const imputedKey = selectedRows.map((i) => `${i.invoice.id}:${amountOf(i)}`).join("|");
+  // La retención se calcula siempre en pesos.
+  const fx = currency === "USD" ? rate : 1;
   const baseAmount = totalImputed > 0 ? totalImputed : lines.filter((l) => l.retentionType !== "GAN").reduce((s, l) => s + (Number(l.amount) || 0), 0);
   useEffect(() => {
-    if (!selectedSupplierId || baseAmount <= 0) { setWithholding(null); return; }
+    if (!selectedSupplierId || baseAmount <= 0 || fx <= 0) { setWithholding(null); return; }
     const timer = setTimeout(() => {
       api.previewWithholding({
-        supplierId: selectedSupplierId, date: new Date(paymentDate).toISOString(), amount: baseAmount,
-        imputations: imputations.filter((i) => i.selected).map((i) => ({ purchaseInvoiceId: i.invoice.id, amountImputed: Number(i.amountImputed) || 0 }))
+        supplierId: selectedSupplierId, date: new Date(paymentDate).toISOString(), amount: round2(baseAmount * fx),
+        imputations: selectedRows.map((i) => ({ purchaseInvoiceId: i.invoice.id, amountImputed: round2(amountOf(i) * fx) }))
       }).then((res) => {
         const amount = res.applies ? res.amount : 0;
         setWithholding(res.applies ? { amount, detail: res.detail, code: res.code } : null);
+        const lineAmount = round2(amount / fx);
         setLines((prev) => {
           const others = prev.filter((l) => l.retentionType !== "GAN");
           const current = prev.find((l) => l.retentionType === "GAN");
           if (amount <= 0) return current ? others : prev;
-          if (current?.amount === amount) return prev;
-          return [...others, { id: current?.id || newLineId(), method: "Retention", amount, currency: "ARS", retentionType: "GAN", notes: `Ganancias RG 830 · régimen ${res.applies ? res.code : ""}` }];
+          if (current?.amount === lineAmount) return prev;
+          return [...others, { id: current?.id || newLineId(), method: "Retention", amount: lineAmount, currency, retentionType: "GAN", notes: `Ganancias RG 830 · régimen ${res.applies ? res.code : ""}` }];
         });
       }).catch(() => setWithholding(null));
     }, 400);
     return () => clearTimeout(timer);
-  }, [selectedSupplierId, paymentDate, imputedKey, baseAmount]);
+  }, [selectedSupplierId, paymentDate, imputedKey, baseAmount, fx]);
 
   // Handlers for Imputations
   const toggleSelectInvoice = (idx: number) => {
@@ -319,7 +355,7 @@ export function PaymentOrderFormPage() {
       next[idx] = {
         ...current,
         selected: newSelected,
-        amountImputed: newSelected ? current.invoice.pending : 0
+        amountImputed: null
       };
       return next;
     });
@@ -341,8 +377,8 @@ export function PaymentOrderFormPage() {
     setImputations((prev) =>
       prev.map((r) => ({
         ...r,
-        selected: true,
-        amountImputed: r.invoice.pending
+        selected: maxOf(r) !== null,
+        amountImputed: null
       }))
     );
   };
@@ -368,7 +404,7 @@ export function PaymentOrderFormPage() {
   };
 
   const openLineEditor = (method: PaymentLine["method"], existing?: PaymentLine) => {
-    const firstAcc = accounts.find((a) => a.isActive);
+    const firstAcc = accounts.find((a) => a.isActive && a.currency === currency);
     const defaultConcept = concepts.find((c) => c.code === "PAGO_PROVEEDOR") || expenseConcepts[0];
     setLineEditorError(null);
     if (existing) {
@@ -382,13 +418,13 @@ export function PaymentOrderFormPage() {
         );
       }
     } else {
-      const remaining = Math.max(0, totalImputed - totalPaymentLines);
+      const remaining = Math.max(0, round2(totalImputed - totalPaymentLines));
       setEditingLineId(null);
       setDraftLine({
         id: newLineId(),
         method,
         amount: remaining,
-        currency: firstAcc?.currency || "ARS",
+        currency,
         accountId: firstAcc?.id,
         conceptId: defaultConcept?.id,
         retentionType: method === "Retention" ? "Ganancias" : undefined,
@@ -492,9 +528,14 @@ export function PaymentOrderFormPage() {
       return;
     }
 
+    if (rate <= 1 && (currency === "USD" || imputations.some((i) => i.selected && i.invoice.currency === "USD"))) {
+      setError("Indicá la cotización del dólar del día del pago.");
+      return;
+    }
+
     if (totalImputed > 0 && Math.abs(difference) > 0.01) {
       setError(
-        `Los medios de pago (${money(totalPaymentLines)}) no coinciden con el total imputado (${money(totalImputed)}). Diferencia: ${money(difference)}.`
+        `Los medios de pago (${money(totalPaymentLines, currency)}) no coinciden con el total imputado (${money(totalImputed, currency)}). Diferencia: ${money(difference, currency)}.`
       );
       return;
     }
@@ -508,13 +549,14 @@ export function PaymentOrderFormPage() {
         supplierName: selectedSupplier.tradeName || selectedSupplier.legalName || "Proveedor",
         supplierTaxId: selectedSupplier.documentNumber || "",
         paymentDateUtc: new Date(paymentDate).toISOString(),
-        currency: "ARS",
+        currency,
+        paymentExchangeRate: currency === "USD" || paysDollarsInPesos ? rate : null,
         amount: totalOrderAmount,
         notes: notes || undefined,
         lines: lines.map((l) => ({
           method: l.method,
           amount: Number(l.amount) || 0,
-          currency: l.currency || "ARS",
+          currency,
           accountId: l.accountId || null,
           bankMovementId: l.bankMovementId || null,
           chequeId: l.chequeId || null,
@@ -523,13 +565,14 @@ export function PaymentOrderFormPage() {
           retentionCertificate: l.retentionCertificate || null,
           notes: l.notes || null
         })),
-        imputations: imputations
-          .filter((i) => i.selected && Number(i.amountImputed) > 0)
+        imputations: selectedRows
+          .filter((i) => amountOf(i) > 0)
           .map((i) => ({
             purchaseInvoiceId: i.invoice.id,
             invoiceNumber: `${String(i.invoice.pointOfSale).padStart(4, "0")}-${String(i.invoice.invoiceNumber).padStart(8, "0")}`,
             invoiceTotal: i.invoice.total || 0,
-            amountImputed: Number(i.amountImputed) || 0
+            amountImputed: amountOf(i),
+            amountUsd: i.invoice.currency === "USD" && currency === "ARS" ? usdOf(i) : null
           }))
       };
 
@@ -597,6 +640,23 @@ export function PaymentOrderFormPage() {
                   onChange={(e) => setPaymentDate(e.target.value)}
                 />
               </label>
+
+              <label>
+                Moneda del pago
+                <select value={currency} onChange={(e) => changeCurrency(e.target.value as "ARS" | "USD")}>
+                  <option value="ARS">Pesos</option>
+                  <option value="USD">Dólares</option>
+                </select>
+              </label>
+
+              {(currency === "USD" || imputations.some((i) => i.invoice.currency === "USD")) && (
+                <label>
+                  Cotización del día del pago
+                  <input inputMode="decimal" value={rateInput} placeholder={bnaRate ? String(bnaRate) : "Ej. 1050,50"}
+                    onChange={(e) => setRateInput(e.target.value)} />
+                  <small className="muted">{bnaRate && !rateInput ? "BNA divisa vendedor del día anterior. Podés cambiarla." : "La que acordaste con el proveedor."}</small>
+                </label>
+              )}
 
               <label style={{ gridColumn: "span 2" }}>
                 Concepto / Observaciones
@@ -690,20 +750,25 @@ export function PaymentOrderFormPage() {
                         <td>
                           <input
                             type="checkbox"
-                            checked={row.selected}
+                            checked={row.selected && maxOf(row) !== null}
+                            disabled={maxOf(row) === null}
+                            title={maxOf(row) !== null ? undefined : row.invoice.currency === "USD" ? "Indicá la cotización del día del pago" : "Una factura en pesos se paga en pesos"}
                             onChange={() => toggleSelectInvoice(idx)}
                           />
                         </td>
                         <td>
                           <strong>
-                            Factura {row.invoice.invoiceType || "A"} {String(row.invoice.pointOfSale).padStart(4, "0")}-{String(row.invoice.invoiceNumber).padStart(8, "0")}
+                            {documentLabel(row.invoice.invoiceType || "A")} {String(row.invoice.pointOfSale).padStart(4, "0")}-{String(row.invoice.invoiceNumber).padStart(8, "0")}
                           </strong>
                         </td>
-                        <td>{new Date(row.invoice.issueDate).toLocaleDateString("es-AR")}</td>
+                        <td>{businessDate(row.invoice.issueDate)}</td>
                         <td className="t-right t-strong">
-                          {money(row.invoice.total || 0)}
+                          {money(row.invoice.total || 0, row.invoice.currency || "ARS")}
                           {row.invoice.pending < row.invoice.total - 0.01 && (
-                            <div className="muted t-small" style={{ fontWeight: 400 }}>Saldo {money(row.invoice.pending)}</div>
+                            <div className="muted t-small" style={{ fontWeight: 400 }}>Saldo {money(row.invoice.pending, row.invoice.currency || "ARS")}</div>
+                          )}
+                          {row.invoice.currency === "USD" && (
+                            <div className="muted t-small" style={{ fontWeight: 400 }}>TC factura $ {row.invoice.exchangeRate?.toLocaleString("es-AR")}</div>
                           )}
                         </td>
                         <td className="t-right">
@@ -711,7 +776,9 @@ export function PaymentOrderFormPage() {
                             type="number"
                             step="0.01"
                             min="0"
-                            value={row.amountImputed}
+                            max={maxOf(row) ?? undefined}
+                            disabled={maxOf(row) === null}
+                            value={maxOf(row) === null ? "" : amountOf(row)}
                             onChange={(e) =>
                               handleImputedAmountChange(idx, parseFloat(e.target.value) || 0)
                             }
@@ -726,7 +793,7 @@ export function PaymentOrderFormPage() {
                         Total Facturas Imputadas:
                       </th>
                       <th className="t-right t-ok">
-                        {money(totalImputed)}
+                        {money(totalImputed, currency)}
                       </th>
                     </tr>
                   </tfoot>
@@ -816,7 +883,7 @@ export function PaymentOrderFormPage() {
                       <th className="t-right" colSpan={2}>
                         Total medios:
                       </th>
-                      <th className="t-right t-ok">{money(totalPaymentLines)}</th>
+                      <th className="t-right t-ok">{money(totalPaymentLines, currency)}</th>
                       <th />
                     </tr>
                   </tfoot>
@@ -835,12 +902,12 @@ export function PaymentOrderFormPage() {
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               <div style={{ display: "flex", justifyContent: "space-between" }}>
                 <span className="muted">Total Facturas Imputadas:</span>
-                <strong>{money(totalImputed)}</strong>
+                <strong>{money(totalImputed, currency)}</strong>
               </div>
 
               <div style={{ display: "flex", justifyContent: "space-between" }}>
                 <span className="muted">Total Medios de Pago:</span>
-                <strong>{money(totalPaymentLines)}</strong>
+                <strong>{money(totalPaymentLines, currency)}</strong>
               </div>
 
               <hr style={{ border: "none", borderTop: "1px solid var(--lc-line, var(--lc-line))", margin: "4px 0" }} />
@@ -848,9 +915,16 @@ export function PaymentOrderFormPage() {
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <span className="t-strong" style={{ fontSize: "1.05rem" }}>Total Orden de Pago:</span>
                 <span className="t-strong t-ok" style={{ fontSize: "1.3rem" }}>
-                  {money(totalOrderAmount)}
+                  {money(totalOrderAmount, currency)}
                 </span>
               </div>
+              {Math.abs(exchangeDifference) >= 0.01 && (
+                <div className="alert ok" style={{ margin: "8px 0 0 0" }}>
+                  El dólar {exchangeDifference > 0 ? "subió" : "bajó"} desde la factura: el proveedor tiene que mandar una nota de{" "}
+                  {exchangeDifference > 0 ? "débito" : "crédito"} por <strong>{money(Math.abs(exchangeDifference))}</strong>.
+                  Queda pendiente en su cuenta corriente hasta que la cargues.
+                </div>
+              )}
 
               {totalImputed > 0 && (
                 <div style={{ marginTop: 8 }}>
@@ -866,7 +940,7 @@ export function PaymentOrderFormPage() {
                       className="badge warn t-center t-danger t-strong"
                       style={{ display: "block", padding: "8px 12px", background: "rgba(239, 68, 68, 0.12)" }}
                     >
-                      ⚠️ Desbalance: {difference > 0 ? "Sobran" : "Faltan"} {money(Math.abs(difference))} en medios de pago
+                      ⚠️ Desbalance: {difference > 0 ? "Sobran" : "Faltan"} {money(Math.abs(difference), currency)} en medios de pago
                     </div>
                   )}
                 </div>
@@ -990,7 +1064,7 @@ export function PaymentOrderFormPage() {
                   }
                 >
                   <option value="">-- Seleccionar cuenta bancaria / caja --</option>
-                  {accounts.map((a) => (
+                  {accounts.filter((a) => a.currency === currency).map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.name} ({a.currency}) - Saldo: {money(a.balance, a.currency)}
                     </option>
@@ -1113,7 +1187,7 @@ export function PaymentOrderFormPage() {
                       }}
                     >
                       <option value="">-- Elegir cheque disponible en cartera --</option>
-                      {availableCheques.map((c) => (
+                      {availableCheques.filter((c) => (c.currency || "ARS") === currency).map((c) => (
                         <option key={c.id} value={c.id}>
                           N° {c.checkNumber} | {c.bankName || "Banco"} | Venc:{" "}
                           {c.dueDateUtc ? businessDate(c.dueDateUtc) : "s/d"} |{" "}
@@ -1149,7 +1223,7 @@ export function PaymentOrderFormPage() {
                       }}
                     >
                       <option value="">-- Elegir cheque emitido o crear uno nuevo --</option>
-                      {ownCheques.map((c) => (
+                      {ownCheques.filter((c) => (c.currency || "ARS") === currency).map((c) => (
                         <option key={c.id} value={c.id}>
                           N° {c.checkNumber} | {c.bankName || "Banco"} | Venc:{" "}
                           {c.dueDateUtc ? businessDate(c.dueDateUtc) : "s/d"} |{" "}
@@ -1219,7 +1293,7 @@ export function PaymentOrderFormPage() {
               ? lines.find((l) => l.id === createChequeLineId)?.amount
               : undefined
         }
-        defaultCurrency="ARS"
+        defaultCurrency={currency}
         onClose={() => setCreateChequeLineId(null)}
         onCreated={(ch) => {
           setOwnCheques((prev) => (prev.some((c) => c.id === ch.id) ? prev : [ch, ...prev]));

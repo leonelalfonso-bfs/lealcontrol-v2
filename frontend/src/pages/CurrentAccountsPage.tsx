@@ -14,6 +14,7 @@ import type { CompanySettings } from "../api/types";
 import "./collections.css";
 
 import { todayAr } from "../lib/dates";
+import { Modal } from "../components/ui/Modal";
 type TabMode = "customers" | "suppliers" | "dual";
 
 /** NC = reduce deuda; ND = aumenta; factura normal = aumenta. */
@@ -70,6 +71,7 @@ type AccountSummary = {
   receivableBalance: number;
   receivableBalanceUsd: number;
   pendingDifferencesArs: number;
+  pendingSupplierDifferencesArs: number;
   purchaseDocuments: number;
   billedPurchasesArs: number;
   billedPurchasesUsd: number;
@@ -90,6 +92,9 @@ type PendingDifference = {
   invoiceRate: number;
   paymentRate: number;
   differenceArs: number;
+  /** La nota la manda el proveedor (se carga en Compras) en vez de emitirla nosotros. */
+  isPurchase?: boolean;
+  closedReason?: string | null;
 };
 
 type PaymentOrder = {
@@ -197,6 +202,40 @@ export function CurrentAccountsPage() {
       .catch((e) => !cancelled && setError(e instanceof Error ? e.message : "No se pudo cargar la cuenta."));
     return () => { cancelled = true; };
   }, [ledgerEntity?.id]);
+
+  const [linking, setLinking] = useState<{ difference: PendingDifference; notes: PurchaseInvoice[]; noteId: string } | null>(null);
+  const reloadLedger = async () => {
+    if (!ledgerEntity) return;
+    setLedger(await api.getCurrentAccount(ledgerEntity.id) as { summary: AccountSummary; movements: LedgerItem[] });
+    void loadData();
+  };
+  const openNoteLink = async (difference: PendingDifference) => {
+    setError(null);
+    try {
+      const kind = difference.differenceArs > 0 ? "ND" : "NC";
+      const notes = (await api.listPurchaseInvoices("", "")).filter((i) =>
+        i.supplierId === ledgerEntity?.id && i.status !== "Cancelled" && i.invoiceType.startsWith(kind));
+      setLinking({ difference, notes, noteId: notes.length === 1 ? notes[0].id : "" });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudieron cargar las notas del proveedor.");
+    }
+  };
+  const runDifference = async (action: () => Promise<unknown>) => {
+    try {
+      await action();
+      setLinking(null);
+      setError(null);
+      await reloadLedger();
+    } catch (e) {
+      setLinking(null);
+      setError(e instanceof Error ? e.message : "No se pudo actualizar la diferencia de cambio.");
+    }
+  };
+  const sideOf = (d: PendingDifference) => d.isPurchase ? "payments" as const : "collections" as const;
+  const closeWithoutNote = (d: PendingDifference) => {
+    const reason = window.prompt("¿Por qué se cierra sin nota de débito o crédito? Queda registrado con tu usuario.");
+    if (reason?.trim()) void runDifference(() => api.closeDifference(sideOf(d), d.imputationId, reason.trim()));
+  };
 
   const openCollectionReminder = async (customerId: string) => {
     setDraftingReminder(true);
@@ -323,8 +362,9 @@ export function CurrentAccountsPage() {
 
   if (ledgerEntity) {
     const row = accountRows.find((r) => r.entity.id === ledgerEntity.id);
-    const pending = ledgerHistory.filter((item) => item.pending);
+    const pending = ledgerHistory.filter((item) => item.pending && !item.pending.closedReason);
     const pendingTotal = ledger?.summary.pendingDifferencesArs ?? 0;
+    const supplierPendingTotal = ledger?.summary.pendingSupplierDifferencesArs ?? 0;
     const finalBalance = ledgerHistory.length ? ledgerHistory[ledgerHistory.length - 1].balance : 0;
     const name = ledgerEntity.tradeName || ledgerEntity.legalName;
     const roles = [ledgerEntity.isCustomer && "Cliente", ledgerEntity.isSupplier && "Proveedor"].filter(Boolean).join(" y ");
@@ -404,7 +444,14 @@ export function CurrentAccountsPage() {
                 <div className="card pad" style={{ margin: 0 }}>
                   <span className="muted">Diferencias de cambio a documentar</span>
                   <strong style={{ display: "block", fontSize: "1.4rem" }}>{money(pendingTotal)}</strong>
-                  <span className="muted">{pending.length} pendiente(s): emití la ND/NC desde cada movimiento</span>
+                  <span className="muted">{pending.filter((i) => !i.pending?.isPurchase).length} pendiente(s): emití la ND/NC desde cada movimiento</span>
+                </div>
+              )}
+              {Math.abs(supplierPendingTotal) >= 0.01 && (
+                <div className="card pad" style={{ margin: 0 }}>
+                  <span className="muted">Diferencias de cambio con el proveedor</span>
+                  <strong style={{ display: "block", fontSize: "1.4rem" }}>{money(supplierPendingTotal)}</strong>
+                  <span className="muted">Falta su {supplierPendingTotal > 0 ? "ND" : "NC"}: cargala en Compras y vinculala desde el movimiento</span>
                 </div>
               )}
             </div>
@@ -444,10 +491,30 @@ export function CurrentAccountsPage() {
                         </span>
                       )}
                       {item.pending && (
-                        <Link className="btn compact" style={{ marginTop: 6, display: "inline-block" }}
-                          to={`/facturas/nueva?nota=${item.pending.differenceArs > 0 ? "ND" : "NC"}&origen=${item.pending.invoiceId}&dif=${item.pending.imputationId}`}>
-                          Emitir {item.pending.differenceArs > 0 ? "ND" : "NC"} por diferencia de cambio
-                        </Link>
+                        <div className="toolbar" style={{ marginTop: 6, gap: 6, flexWrap: "wrap" }}>
+                          {item.pending.closedReason ? (
+                            <button type="button" className="btn ghost compact"
+                              onClick={() => { const d = item.pending!; void runDifference(() => api.reopenDifference(sideOf(d), d.imputationId)); }}>
+                              Reabrir
+                            </button>
+                          ) : (
+                            <>
+                              {item.pending.isPurchase ? (
+                                <button type="button" className="btn compact" onClick={() => void openNoteLink(item.pending!)}>
+                                  Vincular {item.pending.differenceArs > 0 ? "ND" : "NC"} del proveedor
+                                </button>
+                              ) : (
+                                <Link className="btn compact"
+                                  to={`/facturas/nueva?nota=${item.pending.differenceArs > 0 ? "ND" : "NC"}&origen=${item.pending.invoiceId}&dif=${item.pending.imputationId}`}>
+                                  Emitir {item.pending.differenceArs > 0 ? "ND" : "NC"} por diferencia de cambio
+                                </Link>
+                              )}
+                              <button type="button" className="btn ghost compact" onClick={() => closeWithoutNote(item.pending!)}>
+                                Cerrar sin nota
+                              </button>
+                            </>
+                          )}
+                        </div>
                       )}
                     </td>
                     <td className="t-right">{item.debit > 0 ? money(item.debit) : "—"}</td>
@@ -470,6 +537,40 @@ export function CurrentAccountsPage() {
             {reminderError}
           </div>
         )}
+
+        <Modal
+          open={!!linking}
+          onClose={() => setLinking(null)}
+          title={`Vincular la ${linking && linking.difference.differenceArs > 0 ? "nota de débito" : "nota de crédito"} del proveedor`}
+          footer={(
+            <>
+              <button type="button" className="btn ghost" onClick={() => setLinking(null)}>Cancelar</button>
+              <button type="button" className="btn" disabled={!linking?.noteId}
+                onClick={() => linking && void runDifference(() => api.linkDifferenceNote(linking.difference.imputationId, linking.noteId))}>
+                Vincular
+              </button>
+            </>
+          )}
+        >
+          {linking && (
+            <>
+              <p>Diferencia a documentar: <strong>{money(Math.abs(linking.difference.differenceArs))}</strong> (orden {linking.difference.receiptNumber}).</p>
+              {linking.notes.length === 0 ? (
+                <p className="muted">Todavía no hay ninguna cargada. <Link to="/compras/facturas/nueva">Cargala en Compras</Link> y volvé a vincularla.</p>
+              ) : (
+                <label>
+                  Nota del proveedor
+                  <select value={linking.noteId} onChange={(e) => setLinking({ ...linking, noteId: e.target.value })}>
+                    <option value="">Elegí la nota</option>
+                    {linking.notes.map((n) => (
+                      <option key={n.id} value={n.id}>{n.formattedNumber} · {civilDate(n.issueDate)} · {money(n.total, n.currency)}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </>
+          )}
+        </Modal>
 
         {sendVia && (() => {
           const fileName = `Estado_de_cuenta_${name.replace(/[^\w]+/g, "_")}_${todayAr()}.pdf`;

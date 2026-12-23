@@ -11,7 +11,10 @@ export function paidOf(inv: PurchaseInvoice, paymentOrders: any[]): number {
   const imputed = activeOrders
     .flatMap((po: any) => po.imputations ?? [])
     .filter((imp: any) => imp.invoiceId === inv.id)
-    .reduce((sum: number, imp: any) => sum + (Number(imp.amount) || 0), 0);
+    // Factura en dólares pagada en pesos: cuentan los dólares que canceló.
+    .reduce((sum: number, imp: any) => sum + (Number(imp.amountUsd ?? imp.amount) || 0), 0);
+  // La nota del proveedor por diferencia de cambio ya quedó cancelada con el pago que la originó.
+  if (activeOrders.some((po: any) => (po.imputations ?? []).some((imp: any) => imp.differenceNoteId === inv.id))) return inv.total;
   return imputed + activeOrders
     .filter((po: any) => !po.imputations?.length && po.invoicesSummary && po.invoicesSummary.includes(inv.formattedNumber) && po.supplierId === inv.supplierId)
     .reduce((sum: number, po: any) => {

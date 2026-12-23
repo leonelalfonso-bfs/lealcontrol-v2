@@ -43,7 +43,9 @@ export function PaymentOrdersPage() {
     );
   });
 
-  const totalPaid = orders.reduce((sum, o) => sum + (o.amount || 0), 0);
+  const activeOrders = orders.filter((o) => o.status !== "Voided");
+  const totalPaid = activeOrders.filter((o) => o.currency !== "USD").reduce((sum, o) => sum + (o.amount || 0), 0);
+  const totalPaidUsd = activeOrders.filter((o) => o.currency === "USD").reduce((sum, o) => sum + (o.amount || 0), 0);
 
   return (
     <div className="page-wide">
@@ -78,9 +80,9 @@ export function PaymentOrdersPage() {
             Total Pagos Emitidos
           </span>
           <h2 style={{ margin: "6px 0 0 0" }}>
-            {money(totalPaid)}
+            {money(totalPaid)}{totalPaidUsd > 0 && <> + {money(totalPaidUsd, "USD")}</>}
           </h2>
-          <small className="muted">{orders.length} órdenes registradas</small>
+          <small className="muted">{activeOrders.length} órdenes vigentes{orders.length > activeOrders.length && ` · ${orders.length - activeOrders.length} anuladas, sin sumar`}</small>
         </div>
 
         <div className="card pad" style={{ borderLeft: "4px solid var(--lc-info)" }}>
@@ -88,7 +90,7 @@ export function PaymentOrdersPage() {
             Proveedores Abonados
           </span>
           <h2 style={{ margin: "6px 0 0 0" }}>
-            {new Set(orders.map((o) => o.supplierName)).size}
+            {new Set(activeOrders.map((o) => o.supplierName)).size}
           </h2>
           <small className="muted">Destinatarios únicos de pagos</small>
         </div>
@@ -170,16 +172,20 @@ export function PaymentOrdersPage() {
                         </span>
                       )}
                     </td>
-                    <td className="t-right t-strong t-ok">
+                    <td className={`t-right t-strong ${o.status === "Voided" ? "muted" : "t-ok"}`} style={o.status === "Voided" ? { textDecoration: "line-through" } : undefined}>
                       {money(o.amount, o.currency)}
                     </td>
                     <td>
-                      <span
-                        className="badge ok t-ok t-strong t-small"
-                        style={{ background: "rgba(16, 185, 129, 0.15)", padding: "3px 8px", borderRadius: 12 }}
-                      >
-                        ✓ {o.status === "Confirmed" ? "Confirmada" : o.status}
-                      </span>
+                      {o.status === "Voided" ? (
+                        <>
+                          <span className="badge">Anulada</span>
+                          <small className="muted t-small" style={{ display: "block" }}>
+                            {[o.voidedBy, o.voidedAtUtc && businessDate(o.voidedAtUtc), o.voidReason].filter(Boolean).join(" · ")}
+                          </small>
+                        </>
+                      ) : (
+                        <span className="badge ok t-ok t-strong t-small">✓ {o.status === "Confirmed" ? "Confirmada" : o.status}</span>
+                      )}
                     </td>
                     <td className="t-center">
                       <div className="toolbar" style={{ justifyContent: "center", gap: 6 }}>

@@ -8,8 +8,9 @@ public sealed record VoidFinanceDocumentRequest(string Reason);
 internal static class FinanceVoid
 {
     public static async Task<IResult> VoidCollectionReceiptAsync(
-        Guid id, VoidFinanceDocumentRequest body, FinanceDbContext db, Guid tenantId, CancellationToken ct)
+        Guid id, VoidFinanceDocumentRequest body, FinanceDbContext db, Guid tenantId, CancellationToken ct, string? voidedBy = null)
     {
+        await using var turn = await FinanceLock.AcquireAsync(db, tenantId, ct);
         if (string.IsNullOrWhiteSpace(body.Reason))
             return Results.BadRequest("El motivo de anulación es obligatorio.");
 
@@ -20,24 +21,23 @@ internal static class FinanceVoid
         if (await FinanceAccountingGuard.IsPeriodClosedAsync(tenantId, receipt.ReceiptDateUtc, ct))
             return Results.Conflict("No se puede anular: el período contable está cerrado.");
 
+        var cheques = await db.ReceivedCheques.Where(x => x.TenantId == tenantId && x.CollectionReceiptId == id).ToListAsync(ct);
+        if (cheques.Select(ChequeWorkflow.BlocksVoid).FirstOrDefault(p => p is not null) is { } blocked)
+            return Results.Conflict(blocked);
+
         var lines = await db.CollectionReceiptLines.Where(x => x.ReceiptId == id && x.TenantId == tenantId).ToListAsync(ct);
         await ReleaseMovementsAsync(db, tenantId, "CollectionReceipt", id, lines.Where(x => x.BankMovementId.HasValue).Select(x => x.BankMovementId!.Value).ToList(), ct);
 
-        var cheques = await db.ReceivedCheques.Where(x => x.TenantId == tenantId && x.CollectionReceiptId == id).ToListAsync(ct);
-        foreach (var ch in cheques)
-        {
-            ch.CollectionReceiptId = null;
-            if (ch.Status == ReceivedChequeStatus.UsedForPayment) continue;
-            ch.Status = ReceivedChequeStatus.Available;
-        }
+        // En cartera vuelve a quedar libre; un rechazado o vencido conserva su estado.
+        foreach (var ch in cheques) ch.CollectionReceiptId = null;
 
-        db.CollectionReceiptImputations.RemoveRange(await db.CollectionReceiptImputations.Where(x => x.ReceiptId == id && x.TenantId == tenantId).ToListAsync(ct));
-        var advances = await db.CustomerAdvances.Where(x => x.CollectionReceiptId == id && x.TenantId == tenantId).ToListAsync(ct);
-        db.CustomerAdvances.RemoveRange(advances);
+        // Las imputaciones quedan como registro de qué cancelaba el recibo; anuladas, no cuentan en ningún saldo.
+        await KeepAsVoidedAsync(db, tenantId, id, ct);
 
         receipt.Status = "Voided";
         receipt.VoidReason = body.Reason.Trim();
         receipt.VoidedAtUtc = DateTime.UtcNow;
+        receipt.VoidedBy = voidedBy;
 
         // Si el recibo tenía una Orden de Pago espejo por compensación, se anula en conjunto.
         var compPrefix = $"COMPENSACION:{id}";
@@ -46,8 +46,7 @@ internal static class FinanceVoid
             .ToListAsync(ct);
         foreach (var mirror in mirrorOrders)
         {
-            db.PaymentOrderImputations.RemoveRange(
-                await db.PaymentOrderImputations.Where(x => x.PaymentOrderId == mirror.Id && x.TenantId == tenantId).ToListAsync(ct));
+            mirror.VoidedBy = voidedBy;
             mirror.Status = "Voided";
             mirror.VoidReason = $"Anulado junto al recibo {receipt.ReceiptNumber}: {body.Reason.Trim()}";
             mirror.VoidedAtUtc = DateTime.UtcNow;
@@ -55,6 +54,14 @@ internal static class FinanceVoid
 
         await db.SaveChangesAsync(ct);
         return Results.Ok(new { receipt.Id, receipt.Status, receipt.VoidReason });
+    }
+
+    private static async Task KeepAsVoidedAsync(FinanceDbContext db, Guid tenantId, Guid receiptId, CancellationToken ct)
+    {
+        foreach (var i in await db.CollectionReceiptImputations.Where(x => x.ReceiptId == receiptId && x.TenantId == tenantId).ToListAsync(ct))
+            i.Status = "Voided";
+        foreach (var a in await db.CustomerAdvances.Where(x => x.CollectionReceiptId == receiptId && x.TenantId == tenantId).ToListAsync(ct))
+            a.RemainingAmount = 0m;
     }
 
     /// <summary>
@@ -80,8 +87,9 @@ internal static class FinanceVoid
 
     /// <param name="fromExpenseReport">La rendición, al reabrirse, anula las órdenes de sus facturas A.</param>
     public static async Task<IResult> VoidPaymentOrderAsync(
-        Guid id, VoidFinanceDocumentRequest body, FinanceDbContext db, Guid tenantId, CancellationToken ct, bool fromExpenseReport = false)
+        Guid id, VoidFinanceDocumentRequest body, FinanceDbContext db, Guid tenantId, CancellationToken ct, bool fromExpenseReport = false, string? voidedBy = null)
     {
+        await using var turn = await FinanceLock.AcquireAsync(db, tenantId, ct);
         if (string.IsNullOrWhiteSpace(body.Reason))
             return Results.BadRequest("El motivo de anulación es obligatorio.");
 
@@ -112,13 +120,12 @@ internal static class FinanceVoid
             ch.PaymentOrderId = null;
         }
 
-        db.PaymentOrderImputations.RemoveRange(await db.PaymentOrderImputations.Where(x => x.PaymentOrderId == id && x.TenantId == tenantId).ToListAsync(ct));
-
         order.Status = "Voided";
         // Las retenciones de la orden se anulan: dejan de acumular en el mes y no van a SICORE.
         foreach (var w in await db.Withholdings.Where(x => x.TenantId == tenantId && x.PaymentOrderId == id).ToListAsync(ct)) w.Status = "Voided";
         order.VoidReason = body.Reason.Trim();
         order.VoidedAtUtc = DateTime.UtcNow;
+        order.VoidedBy = voidedBy;
 
         // Si es una OP espejo generada por compensación, anular también el recibo origen si seguía activo.
         if (order.Notes is not null && order.Notes.StartsWith("COMPENSACION:", StringComparison.Ordinal))
@@ -130,10 +137,8 @@ internal static class FinanceVoid
                     .SingleOrDefaultAsync(x => x.Id == linkedReceiptId && x.TenantId == tenantId && x.Status != "Voided", ct);
                 if (linkedReceipt is not null)
                 {
-                    db.CollectionReceiptImputations.RemoveRange(
-                        await db.CollectionReceiptImputations.Where(x => x.ReceiptId == linkedReceipt.Id && x.TenantId == tenantId).ToListAsync(ct));
-                    db.CustomerAdvances.RemoveRange(
-                        await db.CustomerAdvances.Where(x => x.CollectionReceiptId == linkedReceipt.Id && x.TenantId == tenantId).ToListAsync(ct));
+                    await KeepAsVoidedAsync(db, tenantId, linkedReceipt.Id, ct);
+                    linkedReceipt.VoidedBy = voidedBy;
                     linkedReceipt.Status = "Voided";
                     linkedReceipt.VoidReason = $"Anulado junto a la OP {order.OrderNumber}: {body.Reason.Trim()}";
                     linkedReceipt.VoidedAtUtc = DateTime.UtcNow;

@@ -19,7 +19,9 @@ public sealed record PaymentOrderImputationInput(
     Guid PurchaseInvoiceId,
     string InvoiceNumber,
     decimal InvoiceTotal,
-    decimal AmountImputed);
+    decimal AmountImputed,
+    // Factura en dólares pagada en pesos: los USD que cancela.
+    decimal? AmountUsd = null);
 
 public sealed record CreatePaymentOrderCommand(
     Guid? SupplierId,
@@ -30,7 +32,9 @@ public sealed record CreatePaymentOrderCommand(
     decimal Amount,
     string? Notes,
     IReadOnlyList<PaymentOrderLineInput>? Lines = null,
-    IReadOnlyList<PaymentOrderImputationInput>? Imputations = null)
+    IReadOnlyList<PaymentOrderImputationInput>? Imputations = null,
+    // Cotización del pago: obligatoria si se paga en dólares o se cancelan facturas en dólares.
+    decimal? PaymentExchangeRate = null)
     : IRequest<Result<CreatedPaymentOrderDto>>;
 
 public sealed record CreatedPaymentOrderDto(

@@ -27,6 +27,7 @@ public static class DependencyInjection
         services.AddScoped<ISalesUnitOfWork>(sp => sp.GetRequiredService<SalesDbContext>());
         services.AddSingleton(new LealControl.Modules.Sales.Infrastructure.Fiscal.FiscalEmissionPolicy(
             configuration.GetValue("Arca:AllowProductionAuthorization", false)));
+        services.AddScoped<LealControl.Modules.Sales.Contracts.Balances.IInvoiceBalances, LealControl.Modules.Sales.Infrastructure.Persistence.InvoiceBalances>();
         services.AddScoped<LealControl.Modules.Sales.Infrastructure.Fiscal.FiscalReservationService>();
         services.AddScoped<LealControl.Modules.Sales.Infrastructure.Fiscal.FiscalVoucherRecoveryService>();
         services.AddScoped<LealControl.Modules.Sales.Infrastructure.Fiscal.FiscalAuthorizationService>();
