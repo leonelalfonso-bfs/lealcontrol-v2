@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using LealControl.BuildingBlocks.Notices;
+using LealControl.Modules.Communications.Infrastructure.Domain;
 using LealControl.Modules.Communications.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -22,11 +23,17 @@ public sealed class UnattendedMailNotices : INoticeProvider
     public string Label => "Mails sin atender";
     public string Description => "Consultas y pedidos recibidos por mail que nadie respondió dentro del plazo (horas hábiles).";
     public bool DefaultOn => true;
+    public bool PerUser => true;
 
     public async Task<IReadOnlyList<NoticeItem>> GetAsync(NoticeContext context, CancellationToken cancellationToken)
     {
         await using var db = new CommunicationsDbContext(new DbContextOptionsBuilder<CommunicationsDbContext>().UseNpgsql(context.ConnectionString).Options);
         await db.EnsureTablesCreatedAsync(cancellationToken);
+        if (context.UserId is { } userId)
+        {
+            var boxes = await db.MailAccounts.AsNoTracking().Select(a => new { a.Id, a.Use, a.ReaderUserIds }).ToListAsync(cancellationToken);
+            db.HiddenMailAccountIds = [.. boxes.Where(a => !MailReaders.Reads(a.Use, a.ReaderUserIds, userId, context.ViewableModules ?? new HashSet<string>())).Select(a => a.Id)];
+        }
         var hours = await ConversationAttention.UnattendedAfterHoursAsync(db, context.TenantId, cancellationToken);
         var now = DateTime.UtcNow;
         var cutoff = ConversationAttention.Cutoff(now, hours);

@@ -1404,7 +1404,16 @@ export type MailAccount = {
   sentFolder?: string | null;
   oauthConnected?: boolean;
   oauthConnectedAtUtc?: string | null;
+  /** Personas elegidas para leerla; vacío = según el área. */
+  readerUserIds?: string[] | null;
+  readersChangedBy?: string | null;
+  readersChangedAtUtc?: string | null;
 };
+
+/** Casilla desde la que se puede escribir. canRead = false: la respuesta la ve otra área. */
+export type SendingAccount = Pick<MailAccount, "id" | "displayName" | "emailAddress" | "signature" | "signatureLogoUrl"> & { canRead: boolean };
+export type DocumentSender = { documentType: string; label: string; mailAccountId?: string | null; defaultUse: MailUse; current?: string | null };
+export type EmailDelivery = { id: string; occurredAtUtc: string; fromAddress: string; toAddresses: string; sentByName?: string | null };
 
 export type MailOAuthProvider = {
   provider: string;

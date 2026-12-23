@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { api } from "../api/client";
-import type { CommercialCircuitReport, MailAccount } from "../api/types";
+import type { CommercialCircuitReport, SendingAccount } from "../api/types";
 import { loadHtml2Pdf } from "../utils/loadHtml2Pdf";
 import { buildEmailHtml, buildSignatureHtml } from "./communications/emailSignature";
 
@@ -26,6 +26,9 @@ export type EmailContext = {
   autoDraftFocus?: "missing_info";
 };
 
+/** Los que tienen casilla de salida propia (Configuración → Comunicaciones). */
+const DOCUMENT_TYPES = ["Quote", "Order", "Remito", "Invoice", "Receipt", "AccountStatement"];
+
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 
 const ENTITY_LABELS: Record<string, string> = {
@@ -33,6 +36,7 @@ const ENTITY_LABELS: Record<string, string> = {
   Quote: "el presupuesto",
   Order: "el pedido",
   Remito: "el remito",
+  Receipt: "el recibo",
   Customer: "la ficha del cliente",
   AccountStatement: "la cuenta corriente del cliente"
 };
@@ -60,7 +64,7 @@ export async function buildPdfAttachment(elementId: string, fileName: string): P
 }
 
 export function EmailComposer({ context, onClose, onSent }: { context: EmailContext; onClose: () => void; onSent?: () => void }) {
-  const [accounts, setAccounts] = useState<MailAccount[]>([]);
+  const [accounts, setAccounts] = useState<SendingAccount[]>([]);
   const [accountId, setAccountId] = useState("");
   const [to, setTo] = useState(context.to ?? "");
   const [subject, setSubject] = useState(context.subject);
@@ -73,9 +77,17 @@ export function EmailComposer({ context, onClose, onSent }: { context: EmailCont
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    // Un documento sale de la casilla de su área, aunque quien lo manda no la lea. Una respuesta sigue en la suya.
+    if (DOCUMENT_TYPES.includes(context.entityType) && !context.conversationId) {
+      api.mailAccountsForDocument(context.entityType).then((r) => {
+        setAccounts(r.accounts);
+        setAccountId(r.suggestedId ?? "");
+      }).catch((e: Error) => setError(e.message));
+      return;
+    }
     api.listMailAccounts().then((items) => {
       const active = items.filter((x) => x.isActive);
-      setAccounts(active);
+      setAccounts(active.map((x) => ({ ...x, canRead: true })));
       setAccountId((active.find((x) => x.id === context.mailAccountId) ?? active.find((x) => x.isDefaultSender)
         ?? active.find((x) => x.use === "Commercial") ?? active[0])?.id ?? "");
     }).catch((e: Error) => setError(e.message));
@@ -168,12 +180,13 @@ export function EmailComposer({ context, onClose, onSent }: { context: EmailCont
           <button type="button" className="icon-button" onClick={onClose}>×</button>
         </div>
         {error && <div className="alert">{error}</div>}
-        {accounts.length === 0 && <div className="alert">Primero conectá una casilla en <a href="/configuracion/comunicaciones">Configuración → Comunicaciones</a>.</div>}
+        {accounts.length === 0 && <div className="alert">No tenés una casilla para enviar esto. Se conectan en <a href="/configuracion/comunicaciones">Configuración → Comunicaciones</a>.</div>}
         <label>Desde
           <select required value={accountId} onChange={(e) => setAccountId(e.target.value)}>
             <option value="">Seleccionar cuenta</option>
             {accounts.map((a) => <option key={a.id} value={a.id}>{a.displayName} &lt;{a.emailAddress}&gt;</option>)}
           </select>
+          {selectedAccount && !selectedAccount.canRead && <small className="muted">La respuesta llega a {selectedAccount.emailAddress} y la sigue quien lee esa casilla. No va a aparecer en tu bandeja.</small>}
         </label>
         <label>Para<input required type="text" value={to} onChange={(e) => setTo(e.target.value)} placeholder="cliente@empresa.com" /></label>
         <label>Asunto<input required value={subject} onChange={(e) => setSubject(e.target.value)} /></label>
@@ -220,7 +233,7 @@ export function EmailComposer({ context, onClose, onSent }: { context: EmailCont
           </div>
         )}
         {context.documentPdf && (
-          <label className="email-attach-row">
+          <label className="check-label">
             <input type="checkbox" checked={attachDocument} onChange={(e) => setAttachDocument(e.target.checked)} />
             Adjuntar PDF del documento ({context.documentPdf.fileName})
           </label>

@@ -1,8 +1,10 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
-import type { MailAccount, MailUse, MailOAuthProvider } from "../api/types";
+import type { MailAccount, MailUse, MailOAuthProvider, TenantUser } from "../api/types";
 import { AiSettingsCard } from "../components/communications/AiSettingsCard";
+import { DocumentSendersCard } from "../components/communications/DocumentSendersCard";
+import { MailReadersField } from "../components/communications/MailReadersField";
 import { buildSignatureHtml, readLogoAsDataUrl } from "../components/communications/emailSignature";
 
 type Provider = "Custom" | "Gmail" | "Microsoft" | "Yahoo";
@@ -13,13 +15,13 @@ const presets: Record<Provider, { imapHost: string; imapPort: number; smtpHost: 
   Custom: { imapHost: "", imapPort: 993, smtpHost: "", smtpPort: 587, authMode: "Password" }
 };
 
-const USES: { value: MailUse; label: string; hint: string; address: string[] }[] = [
-  { value: "Commercial", label: "Comercial", hint: "La ven todos los que usan Comunicaciones. Es la única que lee la IA.", address: [] },
-  { value: "Service", label: "Servicios", hint: "La ven todos los que usan Comunicaciones. La IA no la lee.", address: ["servicios", "servicio"] },
-  { value: "Administration", label: "Administración", hint: "La ven quienes tienen Finanzas o Compras. La IA no la lee.", address: ["admin", "administracion"] },
-  { value: "Metrology", label: "Metrología", hint: "La ven quienes tienen Metrología o Calidad. La IA no la lee.", address: ["metrologia"] },
-  { value: "HumanResources", label: "RRHH", hint: "La ven solo quienes tienen RRHH. La IA no la lee.", address: ["rrhh"] },
-  { value: "Management", label: "Gerencia", hint: "La ven solo quienes administran la empresa. La IA no la lee.", address: ["gerencia"] }
+const USES: { value: MailUse; label: string; area: string; hint: string; address: string[] }[] = [
+  { value: "Commercial", label: "Comercial", area: "quienes ven Ventas", hint: "Es la única que lee la IA.", address: [] },
+  { value: "Service", label: "Servicios", area: "quienes ven Ventas", hint: "La IA no la lee.", address: ["servicios", "servicio"] },
+  { value: "Administration", label: "Administración", area: "quienes ven Finanzas o Compras", hint: "La IA no la lee.", address: ["admin", "administracion"] },
+  { value: "Metrology", label: "Metrología", area: "quienes ven Metrología o Calidad", hint: "La IA no la lee.", address: ["metrologia"] },
+  { value: "HumanResources", label: "RRHH", area: "quienes ven RRHH", hint: "La IA no la lee.", address: ["rrhh"] },
+  { value: "Management", label: "Gerencia", area: "quienes ven Configuración y usuarios", hint: "La IA no la lee.", address: ["gerencia"] }
 ];
 const useFor = (email: string): MailUse =>
   USES.find((u) => u.address.includes(email.trim().toLowerCase().split("@")[0]))?.value ?? "Commercial";
@@ -29,7 +31,7 @@ const empty = {
   id: "", displayName: "", emailAddress: "", provider: "Custom" as Provider, authMode: "Password",
   imapHost: "", imapPort: 993, imapUseSsl: true, smtpHost: "", smtpPort: 587, smtpUseSsl: true,
   username: "", secret: "", signature: "", signatureLogoUrl: "", isActive: true, isDefaultSender: false,
-  incomingFolders: "INBOX", sentFolder: ""
+  incomingFolders: "INBOX", sentFolder: "", readersByArea: true, readerUserIds: [] as string[]
 };
 
 type MailHealth = { label: string; tone: "ok" | "warning" | "error" | "neutral"; hint?: string };
@@ -56,6 +58,7 @@ function oauthProviderFor(account: MailAccount): "Google" | "Microsoft" | null {
 export function MailSettingsPage({ embedded = false }: { embedded?: boolean }) {
   const [accounts, setAccounts] = useState<MailAccount[]>([]);
   const [oauthProviders, setOauthProviders] = useState<MailOAuthProvider[]>([]);
+  const [users, setUsers] = useState<TenantUser[]>([]);
   const [form, setForm] = useState(empty);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -71,7 +74,10 @@ export function MailSettingsPage({ embedded = false }: { embedded?: boolean }) {
     setOauthProviders(providers);
   };
 
-  useEffect(() => { void load().catch((e: Error) => setError(e.message)); }, []);
+  useEffect(() => {
+    void load().catch((e: Error) => setError(e.message));
+    api.listTenantUsers().then(setUsers).catch(() => setUsers([]));
+  }, []);
 
   useEffect(() => {
     const oauth = searchParams.get("oauth");
@@ -119,7 +125,8 @@ export function MailSettingsPage({ embedded = false }: { embedded?: boolean }) {
           sentFolder: form.sentFolder || null,
           use: form.use || useFor(form.emailAddress)
         },
-        secret: form.secret || null
+        secret: form.secret || null,
+        readers: { byArea: form.readersByArea, userIds: form.readerUserIds }
       });
       setMessage(oauthPending && !form.secret
         ? "Casilla guardada. Ahora conectala con OAuth desde la lista."
@@ -183,9 +190,17 @@ export function MailSettingsPage({ embedded = false }: { embedded?: boolean }) {
       isActive: account.isActive,
       isDefaultSender: account.isDefaultSender,
       incomingFolders: account.incomingFolders || "INBOX",
-      sentFolder: account.sentFolder || ""
+      sentFolder: account.sentFolder || "",
+      readersByArea: !account.readerUserIds,
+      // Quien ya no está activo no lee: no se vuelve a guardar.
+      readerUserIds: (account.readerUserIds ?? []).filter((id) => users.length === 0 || users.some((u) => u.id === id && u.isActive))
     });
   };
+
+  const readersOf = (account: MailAccount) =>
+    account.readerUserIds
+      ? users.filter((u) => u.isActive && account.readerUserIds!.includes(u.id)).map((u) => u.fullName).join(", ") || "nadie (elegí a quién)"
+      : USES.find((u) => u.value === account.use)?.area;
 
   const secretRequired = !form.id && form.authMode !== "OAuth2";
 
@@ -194,6 +209,7 @@ export function MailSettingsPage({ embedded = false }: { embedded?: boolean }) {
     {message && <div className="success-banner">{message}</div>}{error && <div className="alert">{error}</div>}
     <UnattendedSettings />
     <AiSettingsCard />
+    {accounts.length > 0 && <DocumentSendersCard accounts={accounts} />}
     <div className="mail-layout">
       <section className="card pad"><div className="section-head"><div><h2>Casillas conectadas</h2><p className="muted">Cada empresa puede usar varias cuentas y elegir un remitente principal. La recepción automática es opcional por casilla y se ejecuta cada 5 minutos.</p></div></div>
         <div className="mail-account-list">
@@ -210,6 +226,8 @@ export function MailSettingsPage({ embedded = false }: { embedded?: boolean }) {
                 <span className={`mail-health mail-health-${health.tone}`}>{health.label}</span>
                 <small>{account.provider} · {account.authMode}{account.oauthConnected ? " · OAuth conectado" : ""}{account.lastSyncAtUtc ? ` · Última sincronización: ${new Date(account.lastSyncAtUtc).toLocaleString("es-AR")}` : ""}</small>
                 <small>{account.globalAutoSyncEnabled ? "Recepción automática controlada por el servidor" : account.autoSyncEnabled ? "Recepción automática activada" : "Recepción automática pausada"}</small>
+                <small>La lee: {readersOf(account)}</small>
+                {account.readersChangedAtUtc && <small>Lectores cambiados por {account.readersChangedBy || "—"} el {new Date(account.readersChangedAtUtc).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}</small>}
                 {account.signature && <small>Firma configurada</small>}
                 {health.hint && <small className={`mail-health-hint mail-health-hint-${health.tone}`}>{health.hint}</small>}
               </div>
@@ -243,6 +261,9 @@ export function MailSettingsPage({ embedded = false }: { embedded?: boolean }) {
           </select>
           <small className="muted">{USES.find((u) => u.value === (form.use || useFor(form.emailAddress)))?.hint}</small>
         </label>
+        <MailReadersField users={users} byArea={form.readersByArea} userIds={form.readerUserIds}
+          areaLabel={USES.find((u) => u.value === (form.use || useFor(form.emailAddress)))?.area ?? ""}
+          onChange={(readersByArea, readerUserIds) => setForm({ ...form, readersByArea, readerUserIds })} />
         <label>Usuario<input value={form.username} onChange={(e) => setForm({...form,username:e.target.value})} placeholder="Normalmente el email completo" /></label>
         {form.provider === "Gmail" && (
           <label className="check-label">

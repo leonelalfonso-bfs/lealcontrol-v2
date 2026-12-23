@@ -84,8 +84,8 @@ public sealed class MailboxUseApiTests : IAsyncLifetime
         Assert.Equal(["cliente@ejemplo.com"], await Names(sales, messages, "fromAddress")); // la ficha del cliente
         Assert.Equal(["ventas@ejemplo.com"], await Names(sales, accounts, "emailAddress"));
         Assert.Equal(["ventas@ejemplo.com"], await Names(sales, accounts + "?all=true", "emailAddress"));
-        Assert.Equal(["cliente@ejemplo.com", "persona@ejemplo.com"], await Names(hr, conversations, "participantName"));
-        Assert.Equal(["cliente@ejemplo.com", "proveedor@ejemplo.com"], await Names(purchases, conversations, "participantName"));
+        Assert.Equal(["persona@ejemplo.com"], await Names(hr, conversations, "participantName"));
+        Assert.Equal(["proveedor@ejemplo.com"], await Names(purchases, conversations, "participantName"));
         Assert.Equal(4, (await Names(admin, accounts + "?all=true", "emailAddress")).Length);
         Assert.Equal(["persona@ejemplo.com"], await Names(hr, $"{conversations}?mailAccountId={rrhh.Id}", "participantName"));
 
@@ -107,8 +107,9 @@ public sealed class MailboxUseApiTests : IAsyncLifetime
 
         // Contadores: solo lo que ve; y las facturas que llegan a administración no figuran "sin responder".
         var summary = await Json(await purchases.GetAsync("/api/v1/communications/notifications/summary"));
-        Assert.Equal(2, summary.GetProperty("unreadTotal").GetInt32());
-        Assert.Equal(1, summary.GetProperty("needsResponseCount").GetInt32());
+        Assert.Equal(1, summary.GetProperty("unreadTotal").GetInt32());
+        Assert.Equal(0, summary.GetProperty("needsResponseCount").GetInt32());
+        Assert.Equal(1, (await Json(await sales.GetAsync("/api/v1/communications/notifications/summary"))).GetProperty("needsResponseCount").GetInt32());
 
         // Configurar casillas es de quien administra: antes podía cualquiera.
         object Save(string? use) => new { id = rrhh.Id, secret = (string?)null, settings = new { displayName = "RRHH", emailAddress = "rrhh@ejemplo.com", provider = "Custom", authMode = "Password",
@@ -195,7 +196,9 @@ public sealed class MailboxUseApiTests : IAsyncLifetime
         }
         // Como está hoy en producción.
         await Sql("""
-            ALTER TABLE communications.mail_accounts DROP COLUMN "Use";
+            ALTER TABLE communications.mail_accounts DROP COLUMN "Use", DROP COLUMN "ReaderUserIds", DROP COLUMN "ReadersChangedBy", DROP COLUMN "ReadersChangedAtUtc";
+            ALTER TABLE communications.email_messages DROP COLUMN "SentByUserId", DROP COLUMN "SentByName";
+            DROP TABLE communications.document_senders;
             ALTER TABLE communications.conversations DROP COLUMN "MailAccountId";
             DROP INDEX communications."IX_email_messages_TenantId_MailAccountId_InternetMessageId";
             CREATE UNIQUE INDEX "IX_email_messages_TenantId_InternetMessageId" ON communications.email_messages ("TenantId", "InternetMessageId");
@@ -219,17 +222,121 @@ public sealed class MailboxUseApiTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData("sales", MailUse.Commercial, MailUse.Service)]
     [InlineData("quality", MailUse.Metrology)]
     [InlineData("finance", MailUse.Administration)]
     [InlineData("hr", MailUse.HumanResources)]
     [InlineData("administration", MailUse.Management)]
-    [InlineData("sales", null)]
-    public void A_module_opens_only_its_mailboxes(string module, MailUse? extra)
+    [InlineData("communications")]
+    public void An_area_reads_only_its_mailboxes_until_people_are_chosen(string module, params MailUse[] expected)
     {
-        var access = HttpMailboxAccess.For(new UserPermissions(new Dictionary<string, PermissionLevel> { [module] = PermissionLevel.View }, SensitivePermissions.None, false));
-        var expected = new HashSet<MailUse> { MailUse.Commercial, MailUse.Service };
-        if (extra is { } use) expected.Add(use);
-        Assert.True(expected.SetEquals(access.Readable));
+        var user = Guid.NewGuid();
+        var access = HttpMailboxAccess.For(new UserPermissions(new Dictionary<string, PermissionLevel> { [module] = PermissionLevel.View }, SensitivePermissions.None, false), user, "x");
+        Assert.True(expected.ToHashSet().SetEquals(Enum.GetValues<MailUse>().Where(u => access.Reads(u, null))));
+        Assert.All(Enum.GetValues<MailUse>(), u => Assert.True(access.Reads(u, [user]))); // elegido, sin importar el módulo
+        Assert.All(Enum.GetValues<MailUse>(), u => Assert.False(access.Reads(u, [Guid.NewGuid()])));
         Assert.False(access.CanManage); // con "ver" no alcanza
+        // Dado de baja: aunque siga en la lista, no lee.
+        Assert.False(HttpMailboxAccess.For(new UserPermissions(new Dictionary<string, PermissionLevel>(), SensitivePermissions.None, false), user, "x").Reads(MailUse.Commercial, [user]));
+    }
+
+    private static object SaveBox(MailAccount box, object? readers) => new
+    {
+        id = box.Id, secret = (string?)null, readers,
+        settings = new { displayName = box.DisplayName, emailAddress = box.EmailAddress, provider = "Custom", authMode = "Password", imapHost = "imap.invalid", imapPort = 993, imapUseSsl = true,
+            smtpHost = "smtp.invalid", smtpPort = 587, smtpUseSsl = true, isActive = true, isDefaultSender = false }
+    };
+
+    [Fact]
+    public async Task Readers_are_chosen_by_person_and_documents_leave_from_their_area()
+    {
+        using (var scope = _factory.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<LealControl.Api.SuperAdmin.ICommunicationsInboxSettings>().SetEnabledAsync(true);
+        using var admin = _factory.CreateAuthenticatedClient();
+        using var office = await UserAsync(admin, "administration"); // tiene Ventas (factura) y Finanzas
+        using var sales = await UserAsync(admin, "sales");
+        using var hr = await UserAsync(admin, "hr");
+        var users = await Json(await admin.GetAsync("/api/v1/company/users"));
+        Guid Id(string profile) => users.EnumerateArray().Single(u => u.GetProperty("email").GetString() == profile + "@ejemplo.com").GetProperty("id").GetGuid();
+
+        MailAccount ventas = Box("ventas@ejemplo.com"), adm = Box("admin@ejemplo.com"), rrhh = Box("rrhh@ejemplo.com");
+        var commercial = Mail(ventas, "cliente@ejemplo.com", DateTime.UtcNow.AddDays(-20));
+        Guid invoice = Guid.NewGuid(), customer = Guid.NewGuid();
+        var sent = EmailMessage.Create(Tenant, adm.Id, "enviado", null, "Administration:x", EmailDirection.Outgoing, "Factura", adm.EmailAddress, "cliente@ejemplo.com", "Texto reservado", DateTime.UtcNow, "Invoice", invoice);
+        sent.SetSentBy(Id("sales"), "Persona de ventas");
+        await using (var db = Db()) { db.AddRange(ventas, adm, rrhh, commercial.Conversation, commercial.Message, sent); await db.SaveChangesAsync(); }
+
+        const string accounts = "/api/v1/communications/accounts", conversations = "/api/v1/communications/conversations";
+        async Task<int> Seen(HttpClient client) => (await Json(await client.GetAsync($"{conversations}?mailAccountId={ventas.Id}"))).GetArrayLength();
+        async Task<bool> Notice(HttpClient client) => (await (await client.GetAsync("/api/v1/notices/mine")).Content.ReadAsStringAsync()).Contains("Sin responder: cliente@ejemplo.com");
+
+        // Según el área, administración lee ventas@ porque tiene Ventas. Eligiendo personas, deja de leerla y sigue facturando.
+        Assert.Equal((1, 1, 0), (await Seen(office), await Seen(sales), await Seen(hr)));
+        Assert.True(await Notice(office));
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(accounts, SaveBox(ventas, new { byArea = false, userIds = Array.Empty<Guid>() }))).StatusCode);
+        await Json(await admin.PostAsJsonAsync(accounts, SaveBox(ventas, new { byArea = false, userIds = new[] { Id("sales"), Id("hr") } })));
+        Assert.Equal((0, 1, 1), (await Seen(office), await Seen(sales), await Seen(hr)));
+        Assert.False(await Notice(office));
+        Assert.True(await Notice(sales));
+        var thread = $"{conversations}/{commercial.Conversation.Id}";
+        Assert.Equal(HttpStatusCode.OK, (await sales.GetAsync(thread + "/commercial-check")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await office.GetAsync(thread + "/commercial-check")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await office.PostAsJsonAsync(thread + "/ai-draft", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await office.PostAsJsonAsync(thread + "/ai-reanalyze", new { })).StatusCode);
+        // Quien administra también queda afuera si no se eligió.
+        Assert.DoesNotContain("cliente@ejemplo.com", (await Json(await admin.GetAsync("/api/v1/communications/messages"))).EnumerateArray().Select(m => m.GetProperty("fromAddress").GetString()));
+        await Json(await admin.PostAsJsonAsync(accounts, SaveBox(ventas, null))); // guardar otra cosa no toca los lectores
+        Assert.Equal(0, await Seen(office));
+        var saved = (await Json(await admin.GetAsync(accounts + "?all=true"))).EnumerateArray().Single(a => a.GetProperty("id").GetGuid() == ventas.Id);
+        Assert.Equal(2, saved.GetProperty("readerUserIds").GetArrayLength());
+        Assert.NotEqual(JsonValueKind.Null, saved.GetProperty("readersChangedAtUtc").ValueKind);
+
+        // Ventas no lee admin@, pero la factura sale de ahí; el estado de cuenta no, porque no tiene Finanzas.
+        async Task<(string? Suggested, string[] All, bool CanRead)> From(HttpClient client, string type)
+        {
+            var r = await Json(await client.GetAsync($"{accounts}/for-document/{type}"));
+            var all = r.GetProperty("accounts").EnumerateArray().ToList();
+            var chosen = all.FirstOrDefault(a => a.GetProperty("id").GetString() == r.GetProperty("suggestedId").GetString());
+            return (chosen.ValueKind == JsonValueKind.Undefined ? null : chosen.GetProperty("emailAddress").GetString(), [.. all.Select(a => a.GetProperty("emailAddress").GetString()!).Order()],
+                chosen.ValueKind != JsonValueKind.Undefined && chosen.GetProperty("canRead").GetBoolean());
+        }
+        var invoiceFrom = await From(sales, "Invoice");
+        Assert.Equal(("admin@ejemplo.com", false), (invoiceFrom.Suggested, invoiceFrom.CanRead));
+        Assert.Equal(["admin@ejemplo.com", "ventas@ejemplo.com"], invoiceFrom.All);
+        Assert.Equal(("ventas@ejemplo.com", true), ((await From(sales, "Remito")).Suggested, (await From(sales, "Remito")).CanRead));
+        Assert.Equal(["ventas@ejemplo.com"], (await From(sales, "AccountStatement")).All);
+        Assert.Equal("admin@ejemplo.com", (await From(office, "AccountStatement")).Suggested);
+        Assert.Equal(HttpStatusCode.NotFound, (await sales.GetAsync($"{accounts}/for-document/Cualquiera")).StatusCode);
+
+        // El servidor de correo no existe: 400 es que pasó el control y falló el envío; 404, que no lo dejó.
+        async Task<HttpStatusCode> Send(HttpClient client, MailAccount box, string? type, Guid? id, string? inReplyTo = null) =>
+            (await client.PostAsJsonAsync($"{accounts}/{box.Id}/send", new { to = new[] { "x@ejemplo.com" }, subject = "x", htmlBody = "x", relatedEntityType = type, relatedEntityId = id, inReplyTo })).StatusCode;
+        Assert.Equal(HttpStatusCode.BadRequest, await Send(sales, adm, "Invoice", invoice));
+        Assert.Equal(HttpStatusCode.NotFound, await Send(sales, adm, "Invoice", invoice, "<otro@ejemplo.com>"));
+        Assert.Equal(HttpStatusCode.NotFound, await Send(sales, adm, "Invoice", null));
+        Assert.Equal(HttpStatusCode.NotFound, await Send(sales, adm, "Quote", invoice));
+        Assert.Equal(HttpStatusCode.NotFound, await Send(sales, adm, "Customer", customer));
+        Assert.Equal(HttpStatusCode.NotFound, await Send(sales, adm, "AccountStatement", customer));
+        Assert.Equal(HttpStatusCode.NotFound, await Send(sales, rrhh, "Invoice", invoice));
+        Assert.Equal(HttpStatusCode.NotFound, await Send(hr, adm, "Invoice", invoice));
+
+        // El rastro lo ve quien ve la factura, sin el texto del mail; RRHH no.
+        var deliveries = $"/api/v1/communications/messages/deliveries?entityType=Invoice&entityId={invoice}";
+        var delivery = Assert.Single((await Json(await sales.GetAsync(deliveries))).EnumerateArray());
+        Assert.Equal(("admin@ejemplo.com", "Persona de ventas"), (delivery.GetProperty("fromAddress").GetString(), delivery.GetProperty("sentByName").GetString()));
+        Assert.DoesNotContain("reservado", delivery.GetRawText());
+        Assert.Equal(HttpStatusCode.NotFound, (await hr.GetAsync(deliveries)).StatusCode);
+        Assert.Empty((await Json(await sales.GetAsync($"/api/v1/communications/messages?entityType=Invoice&entityId={invoice}"))).EnumerateArray());
+
+        // Cambiar la casilla de un documento es de quien administra.
+        var remitos = new[] { new { documentType = "Remito", mailAccountId = (Guid?)adm.Id } };
+        Assert.Equal(HttpStatusCode.Forbidden, (await sales.PutAsJsonAsync(accounts + "/document-senders", remitos)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await sales.GetAsync(accounts + "/document-senders")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(accounts + "/document-senders", remitos)).StatusCode);
+        Assert.Equal("admin@ejemplo.com", (await From(sales, "Remito")).Suggested);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(accounts + "/document-senders", new[] { new { documentType = "Remito", mailAccountId = Guid.NewGuid() } })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(accounts + "/document-senders", new[] { new { documentType = "Remito", mailAccountId = (Guid?)null } })).StatusCode);
+        Assert.Equal("ventas@ejemplo.com", (await From(sales, "Remito")).Suggested);
+        Assert.Equal(6, (await Json(await admin.GetAsync(accounts + "/document-senders"))).GetArrayLength());
     }
 }

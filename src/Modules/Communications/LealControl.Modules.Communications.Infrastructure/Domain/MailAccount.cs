@@ -38,6 +38,11 @@ public sealed class MailAccount
             ? folders : [DefaultIncomingFolder];
     /// <summary>Para qué es la casilla: decide qué lee la IA y quién la ve.</summary>
     public MailUse Use { get; private set; }
+    /// <summary>Usuarios elegidos para leerla; null = según el área (MailReaders).</summary>
+    public Guid[]? ReaderUserIds { get; private set; }
+    /// <summary>Quién cambió por última vez los lectores, y cuándo.</summary>
+    public string? ReadersChangedBy { get; private set; }
+    public DateTime? ReadersChangedAtUtc { get; private set; }
     public bool IsActive { get; private set; }
     public bool AutoSyncEnabled { get; private set; }
     public bool IsDefaultSender { get; private set; }
@@ -79,6 +84,16 @@ public sealed class MailAccount
         Use = settings.Use ?? Use;
         IsActive = settings.IsActive;
         IsDefaultSender = settings.IsDefaultSender;
+        UpdatedAtUtc = utcNow;
+    }
+
+    public void SetReaders(IEnumerable<Guid>? userIds, string? changedBy, DateTime utcNow)
+    {
+        Guid[]? chosen = userIds is null ? null : [.. userIds.Distinct().Order()];
+        if (chosen is null ? ReaderUserIds is null : ReaderUserIds is not null && chosen.SequenceEqual(ReaderUserIds)) return;
+        ReaderUserIds = chosen;
+        ReadersChangedBy = changedBy;
+        ReadersChangedAtUtc = utcNow;
         UpdatedAtUtc = utcNow;
     }
 

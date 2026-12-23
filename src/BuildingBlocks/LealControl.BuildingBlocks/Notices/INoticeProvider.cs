@@ -19,7 +19,9 @@ public sealed record NoticeContext(
     string ConnectionString,
     DateOnly Today,
     bool SeesAmounts = true,
-    IReadOnlySet<string>? AllowedModules = null);
+    IReadOnlySet<string>? AllowedModules = null,
+    Guid? UserId = null,
+    IReadOnlySet<string>? ViewableModules = null);
 
 /// <summary>Un renglón del aviso: qué pasa, detalle y adónde ir a resolverlo.</summary>
 public sealed record NoticeItem(string Title, string? Detail, string? Link, NoticeSeverity Severity);
@@ -43,6 +45,8 @@ public interface INoticeProvider
     bool DefaultOn { get; }
     /// <summary>Los de mayor prioridad van primero en "Mis avisos" y en el resumen diario.</summary>
     int Priority => 0;
+    /// <summary>El resultado depende de quién mira y no solo de sus módulos (mails: cada casilla tiene sus lectores). No se guarda en memoria.</summary>
+    bool PerUser => false;
 
     Task<IReadOnlyList<NoticeItem>> GetAsync(NoticeContext context, CancellationToken cancellationToken);
 }

@@ -946,9 +946,12 @@ export function CollectionReceiptsWorkspacePage() {
                   Fecha: {businessDate(selectedReceiptDetail.receiptDateUtc)} · {selectedReceiptDetail.description}
                 </span>
               </div>
-              <button className="btn btn-outline compact" onClick={() => setSelectedReceiptDetail(null)}>
-                ✕ Cerrar
-              </button>
+              <div className="toolbar">
+                <Link className="btn btn-outline compact" to={`/finanzas/cobranzas/${selectedReceiptDetail.id}/imprimir`}>📄 PDF / enviar por mail</Link>
+                <button className="btn btn-outline compact" onClick={() => setSelectedReceiptDetail(null)}>
+                  ✕ Cerrar
+                </button>
+              </div>
             </div>
 
             {/* Imputations */}

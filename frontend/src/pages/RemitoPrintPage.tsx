@@ -4,6 +4,7 @@ import { loadHtml2Pdf } from "../utils/loadHtml2Pdf";
 import { RemitoDocument } from "../components/CommercialDocuments";
 import { api } from "../api/client";
 import { EmailComposer } from "../components/EmailComposer";
+import { EmailDeliveries } from "../components/EmailDeliveries";
 import { useDocumentTemplate } from "../context/DocumentTemplateContext";
 import { type CompanySettings, type CustomerDetail, type Remito, type ServiceOrderItem } from "../api/types";
 
@@ -19,6 +20,7 @@ export function RemitoPrintPage() {
   const [loading, setLoading] = useState(true);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [showEmail, setShowEmail] = useState(false);
+  const [sentCount, setSentCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -150,6 +152,7 @@ export function RemitoPrintPage() {
               documentPdf: { elementId: "remito-pdf-sheet", fileName: `Remito_${remito.remitoNumber}.pdf` }
             }}
             onClose={() => setShowEmail(false)}
+            onSent={() => setSentCount((n) => n + 1)}
           />
         </div>
       )}
@@ -157,6 +160,7 @@ export function RemitoPrintPage() {
       <div style={{ width: "720px", maxWidth: "100%", margin: "0 auto", boxShadow: "0 16px 45px rgba(22, 38, 64, 0.22)" }}>
         <RemitoDocument remito={remito} parts={parts} customer={customer} company={company} />
       </div>
+      <EmailDeliveries entityType="Remito" entityId={remito.id} refresh={sentCount} maxWidth="720px" />
     </div>
   );
 }

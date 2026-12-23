@@ -172,7 +172,9 @@ public static class AiEndpoints
         });
 
         // Revisión del circuito comercial de un hilo (100% código, costo $0 en tokens).
-        var convGroup = app.MapGroup("/api/v1/communications/conversations").RequireAuthorization();
+        var convGroup = app.MapGroup("/api/v1/communications/conversations").RequireAuthorization()
+            .AddEndpointFilter<LealControl.Modules.Communications.Infrastructure.Services.MailboxVisibilityFilter>()
+            .AddEndpointFilter<LealControl.Api.Security.ConversationReaderFilter>();
         convGroup.MapGet("/{id:guid}/commercial-check", async (
             Guid id, ITenantContext tenant, ITenantConnectionProvider connections,
             LealControl.BuildingBlocks.Security.ISensitiveDataAccess access, TimeProvider clock, CancellationToken ct) =>

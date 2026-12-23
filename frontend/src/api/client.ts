@@ -665,6 +665,13 @@ export const api = {
     ),
   /** Las casillas que el usuario ve; con all, todas para configurarlas (solo quien administra la empresa). */
   listMailAccounts: (all = false) => request<import("./types").MailAccount[]>(`/api/v1/communications/accounts${all ? "?all=true" : ""}`),
+  mailAccountsForDocument: (type: string) =>
+    request<{ suggestedId?: string | null; accounts: import("./types").SendingAccount[] }>(`/api/v1/communications/accounts/for-document/${type}`),
+  listDocumentSenders: () => request<import("./types").DocumentSender[]>("/api/v1/communications/accounts/document-senders"),
+  saveDocumentSenders: (body: { documentType: string; mailAccountId: string | null }[]) =>
+    request<void>("/api/v1/communications/accounts/document-senders", { method: "PUT", body: JSON.stringify(body) }),
+  listEmailDeliveries: (entityType: string, entityId: string) =>
+    request<import("./types").EmailDelivery[]>(`/api/v1/communications/messages/deliveries?${new URLSearchParams({ entityType, entityId })}`),
   saveMailAccount: (body: object) => request<{ id: string }>("/api/v1/communications/accounts", { method: "POST", body: JSON.stringify(body) }),
   testMailAccount: (id: string) => request<{ connected: boolean }>(`/api/v1/communications/accounts/${id}/test`, { method: "POST" }),
   syncMailAccount: (id: string) => request<{ received: number }>(`/api/v1/communications/accounts/${id}/sync`, { method: "POST" }),
@@ -678,7 +685,6 @@ export const api = {
   },
   disconnectMailOAuth: (id: string) =>
     request<{ id: string; oauthConnected: boolean }>(`/api/v1/communications/accounts/${id}/oauth/disconnect`, { method: "POST" }),
-  listEmails: (entityType?: string, entityId?: string) => { const p = new URLSearchParams(); if(entityType)p.set("entityType",entityType); if(entityId)p.set("entityId",entityId); return request<import("./types").EmailMessage[]>(`/api/v1/communications/messages${p.size?`?${p}`:""}`); },
   listConversations: (opts?: { channel?: string; folder?: string; search?: string; customerId?: string; assignedTo?: string; status?: string; opportunityId?: string; mailAccountId?: string }) => {
     const p = new URLSearchParams();
     if (opts?.channel && opts.channel !== "all") p.set("channel", opts.channel);

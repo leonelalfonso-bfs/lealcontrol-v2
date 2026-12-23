@@ -157,8 +157,8 @@ export type CollectionReceiptDetail = {
   receiptDateUtc: string;
   description: string;
   status: string;
-  lines?: Record<string, unknown>[];
-  imputations?: Record<string, unknown>[];
+  lines?: { id: string; method: string; amount: number; currency: string; retentionType?: string | null; retentionCertificate?: string | null; notes?: string | null }[];
+  imputations?: { id: string; invoiceId: string; invoiceNumber: string; invoiceTotal: number; amountImputed: number }[];
 };
 
 export type CollectionReceiptLineWrite = {

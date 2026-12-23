@@ -88,14 +88,24 @@ export function ConfigurationHelpPage() {
             <strong> Microsoft</strong>: se conecta por OAuth. Para otros, servidor y puerto IMAP y SMTP.
           </Step>
           <Step title="“Uso de la casilla”: Comercial, Servicios, Administración, Metrología, RRHH o Gerencia.">
-            Se propone según la dirección (rrhh@, admin@…) y se puede cambiar. Decide quién la ve:
-            <strong> Comercial y Servicios</strong>, todos los que usan Comunicaciones; <strong>Administración</strong>, quienes tienen
-            Finanzas o Compras; <strong>Metrología</strong>, quienes tienen Metrología o Calidad; <strong>RRHH</strong>, solo RRHH;
-            <strong> Gerencia</strong>, solo quienes administran la empresa. A los demás no les aparece en la bandeja ni en la ficha del cliente,
-            y no pueden escribir desde ella. La IA lee solo las comerciales. Un mismo mail recibido en dos casillas de distinto uso
-            queda en las dos, como conversaciones separadas. Las casillas las configura quien tiene Administración.
+            Se propone según la dirección (rrhh@, admin@…) y se puede cambiar. La IA lee solo las comerciales. Un mismo mail recibido
+            en dos casillas de distinto uso queda en las dos, como conversaciones separadas. Las casillas las configura quien tiene
+            “Configuración y usuarios”.
           </Step>
-          <Step title="Marcá “Remitente principal” en la casilla que manda facturas y presupuestos." />
+          <Step title="“Quién la lee”: según el área, o solo las personas que elijas.">
+            Según el área: <strong>Comercial y Servicios</strong>, quienes ven Ventas; <strong>Administración</strong>, Finanzas o Compras;
+            <strong> Metrología</strong>, Metrología o Calidad; <strong>RRHH</strong>, RRHH; <strong>Gerencia</strong>, Configuración y usuarios.
+            Con <strong>personas elegidas</strong> no importan los módulos: alguien de administración puede facturar sin leer ventas@, y un técnico
+            puede leer servicios@ sin vender. Cada persona necesita además el permiso <strong>Comunicaciones</strong> para abrir la bandeja.
+            A los demás no les aparece en la bandeja ni en la ficha del cliente. Queda anotado quién cambió los lectores y cuándo.
+          </Step>
+          <Step title="“De qué casilla sale cada documento”: presupuestos, pedidos, remitos, facturas, recibos y estados de cuenta.">
+            Si no elegís nada, los presupuestos, pedidos y remitos salen de la casilla comercial, y las facturas, los recibos y los estados de cuenta, de la de
+            administración. Salen de ahí <strong>lo mande quien lo mande</strong>, aunque no lea esa casilla: la respuesta la sigue el área.
+            Al enviar se puede cambiar solo por otra casilla que esa persona lea. En el documento, “Enviado por mail” muestra quién lo mandó, cuándo,
+            a quién y desde dónde.
+          </Step>
+          <Step title="“Remitente principal”: la casilla que se propone para lo demás (un mail nuevo o desde la ficha del cliente)." />
           <Step title="Tocá “Probar”: tiene que decir “Conexión correcta”. “Recibir” trae los correos nuevos a la bandeja de Comunicaciones." />
           <Step title="Carpetas: “Carpetas a leer” (por defecto INBOX; podés sumar otras, como INBOX.CRM) y “Carpeta de enviados”.">
             La carpeta de enviados se detecta sola; sirve para saber qué mails ya respondiste, aunque los contestes desde Thunderbird. Cada respuesta se suma a la conversación del mail que cita; si el programa no lo indica, a la del mismo asunto ("RE:", "RV:") y el mismo contacto de los últimos 60 días. La fecha es la del mail; si falta o viene del futuro, la de llegada al servidor.

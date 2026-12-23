@@ -62,7 +62,10 @@ export function SalesHelpPage() {
           <Step title="Entrega: “🚚 Generar Remito” desde el pedido.">Podés entregar todo o una parte; el remito descuenta el stock. Si hubo orden de servicio, generá el remito desde la orden.</Step>
           <Step title="Factura: “📄 Facturar Remito” desde Remitos oficiales.">Queda como <strong>borrador</strong> con lo entregado.</Step>
           <Step title="Autorizar en ARCA: “Autorizar ARCA” en el listado de facturas.">ARCA devuelve el CAE y la factura queda autorizada, con su QR.</Step>
-          <Step title="Enviar: “🖨️ PDF / QR” o “✉️ Enviar por Email”." />
+          <Step title="Enviar: “🖨️ PDF / QR” o “✉️ Enviar por Email”.">
+            La factura sale de la casilla de administración, y los presupuestos, pedidos y remitos, de la de ventas, los mande quien los mande.
+            Si no leés esa casilla, el sistema te avisa que la respuesta la sigue otra área. Debajo del documento, “Enviado por mail” muestra quién lo mandó, cuándo y a quién.
+          </Step>
           <Step title="Cobrar: “💵 Cobrar” en la factura.">Abre el recibo de cobro en Finanzas con la factura ya elegida.</Step>
         </Steps>
         <Tip>

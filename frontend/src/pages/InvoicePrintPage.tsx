@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import QRCode from "qrcode";
 import { api } from "../api/client";
 import { EmailComposer } from "../components/EmailComposer";
+import { EmailDeliveries } from "../components/EmailDeliveries";
 import { useDocumentTemplate } from "../context/DocumentTemplateContext";
 import { numberToWords } from "../utils/numberToWords";
 import { loadHtml2Pdf } from "../utils/loadHtml2Pdf";
@@ -47,6 +48,7 @@ export function InvoicePrintPage() {
   const [loading, setLoading] = useState(true);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [showEmail, setShowEmail] = useState(false);
+  const [sentCount, setSentCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   const loadData = async () => {
@@ -239,9 +241,11 @@ export function InvoicePrintPage() {
               }
             }}
             onClose={() => setShowEmail(false)}
+            onSent={() => setSentCount((n) => n + 1)}
           />
         </div>
       )}
+      <EmailDeliveries entityType="Invoice" entityId={invoice.id} refresh={sentCount} maxWidth="210mm" />
 
       {missingIssuerData.length > 0 && (
         <div className="no-print" style={{ maxWidth: "210mm", margin: "0 auto 12px auto", padding: "10px 14px", borderRadius: "6px", background: "#fef2f2", border: "1px solid #fecaca", color: "#991b1b", fontSize: "13px" }}>
