@@ -28,13 +28,11 @@ internal sealed class StockConsumptionHandler(SalesDbContext dbContext, ITenantC
             return Result<int>.Failure(Error.Validation("Sales.Stock.InvalidQuantity", "Las cantidades consumidas tienen que ser positivas."));
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await StockLedger.LockAsync(dbContext, tenantId, cancellationToken);
         // Una referencia (por ejemplo, una orden de servicio) se descuenta una sola vez.
         if (await dbContext.StockMovements.AnyAsync(m => m.TenantId == tenantId && m.ReferenceId == request.ReferenceId
                 && m.ReferenceType == request.ReferenceType && m.MovementType == MovementType, cancellationToken))
             return Result<int>.Success(0);
-
-        var warehouse = await dbContext.Warehouses.FirstOrDefaultAsync(w => w.TenantId == tenantId && w.Type == WarehouseType.MainWarehouse, cancellationToken)
-            ?? await dbContext.Warehouses.FirstOrDefaultAsync(w => w.TenantId == tenantId, cancellationToken);
 
         var moved = 0;
         foreach (var item in request.Items.GroupBy(i => i.ProductId)
@@ -44,25 +42,9 @@ internal sealed class StockConsumptionHandler(SalesDbContext dbContext, ITenantC
             var product = await dbContext.Products.FirstOrDefaultAsync(p => p.Id == new ProductId(item.ProductId) && p.TenantId == tenantId, cancellationToken);
             if (product is null)
                 return Result<int>.Failure(Error.NotFound("Sales.Stock.ProductNotFound", "Un producto consumido no existe."));
-            if (!product.TrackStock || product.Type == ProductType.Service) continue;
-
-            var stock = await dbContext.StockItems.FirstOrDefaultAsync(s => s.ProductId == item.ProductId && s.TenantId == tenantId
-                && (warehouse == null || s.WarehouseId == warehouse.Id || s.WarehouseId == null), cancellationToken);
-            if (stock is null)
-            {
-                stock = StockItem.Create(tenantId, item.ProductId, 0, 0, "Depósito Central", warehouse?.Id, warehouse?.Name);
-                dbContext.StockItems.Add(stock);
-            }
-
-            var previous = stock.PhysicalStock;
-            stock.AdjustStock(previous - item.Quantity, stock.MinimumStock, warehouse?.Name ?? "Depósito Central");
-            product.AdjustStock(-item.Quantity);
-            dbContext.StockMovements.Add(StockMovement.Create(
-                tenantId, item.ProductId, MovementType, -item.Quantity, previous, stock.PhysicalStock,
-                warehouse?.Id, warehouse?.Name, null, null,
-                string.IsNullOrWhiteSpace(item.SerialNumbers) ? null : item.SerialNumbers, null,
-                request.ReferenceId, request.ReferenceType, request.ReferenceNumber,
-                request.OperatorName ?? "Consumo", request.Notes));
+            if (await StockLedger.MoveAsync(dbContext, tenantId, new StockChange(item.ProductId, MovementType, -item.Quantity, null, null,
+                    request.ReferenceId, request.ReferenceType, request.ReferenceNumber, request.OperatorName ?? "Consumo", request.Notes, item.SerialNumbers), cancellationToken) is null)
+                continue;
             moved++;
         }
 

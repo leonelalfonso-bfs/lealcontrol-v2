@@ -143,7 +143,7 @@ export function InventoryPage() {
   const handleOpenAdjust = (item: StockItem) => {
     setSelectedStock(item);
     setAdjustWarehouseId(item.warehouseId || (warehouses[0]?.id ?? ""));
-    setNewPhysicalStock(item.physicalStock);
+    setNewPhysicalStock(Math.max(0, item.physicalStock));
     setMinimumStock(item.minimumStock);
     setLocation(item.warehouseLocation || "Estantería Principal");
     setOperatorName("Operador Almacén");
@@ -762,9 +762,9 @@ export function InventoryPage() {
                                   key={w.id}
                                   style={{ background: qty > 0 ? "rgba(13, 148, 136, 0.02)" : undefined }}
                                 >
-                                  {qty > 0 ? (
+                                  {qty !== 0 ? (
                                     <div>
-                                      <strong>{qty.toLocaleString("es-AR")} u.</strong>
+                                      <strong className={qty < 0 ? "t-danger" : undefined}>{qty.toLocaleString("es-AR")} u.</strong>
                                       {st && st.reservedStock > 0 && (
                                         <div className="muted t-small t-warn">
                                           🔒 {st.reservedStock} res.

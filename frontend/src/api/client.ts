@@ -992,6 +992,8 @@ export const api = {
     return request<import("./types").Remito[]>(`/api/v1/sales/remitos${q ? `?${q}` : ""}`);
   },
   getRemito: (id: string) => request<import("./types").Remito>(`/api/v1/sales/remitos/${id}`),
+  stockCheck: (items: { productId?: string; code?: string; quantity: number }[]) =>
+    request<import("./types").StockShortage[]>("/api/v1/sales/stock-check", { method: "POST", body: JSON.stringify({ items }) }),
   createRemito: (body: import("./types").RemitoWrite) =>
     request<import("./types").Remito>("/api/v1/sales/remitos", { method: "POST", body: JSON.stringify(body) }),
 

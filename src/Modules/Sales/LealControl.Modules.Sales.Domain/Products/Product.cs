@@ -274,12 +274,7 @@ public sealed class Product : AggregateRoot<ProductId>
         UpdatedAtUtc = DateTime.UtcNow;
     }
 
-    public void AdjustStock(decimal delta)
-    {
-        Stock += delta;
-        UpdatedAtUtc = DateTime.UtcNow;
-    }
-
+    /// <summary>La suma de sus depósitos: solo lo escribe el movimiento de stock.</summary>
     public void SetStock(decimal newStock)
     {
         Stock = newStock;

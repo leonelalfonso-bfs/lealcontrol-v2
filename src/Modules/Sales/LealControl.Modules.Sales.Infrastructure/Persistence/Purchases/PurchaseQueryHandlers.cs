@@ -457,8 +457,7 @@ public sealed class PurchaseQueryHandlers :
 
         // Buscar depósito destino según ubicación indicada o principal
         var warehouse = await _dbContext.Warehouses.FirstOrDefaultAsync(w => w.TenantId == tenantId && (w.Name == request.WarehouseLocation || w.Code == request.WarehouseLocation), cancellationToken)
-            ?? await _dbContext.Warehouses.FirstOrDefaultAsync(w => w.TenantId == tenantId && w.Type == WarehouseType.MainWarehouse, cancellationToken)
-            ?? await _dbContext.Warehouses.FirstOrDefaultAsync(w => w.TenantId == tenantId, cancellationToken);
+            ?? await StockLedger.MainWarehouseAsync(_dbContext, tenantId, cancellationToken);
 
         // Incrementar stock físico en inventario con costeo exacto
         foreach (var item in request.Items)
@@ -481,24 +480,6 @@ public sealed class PurchaseQueryHandlers :
 
             if (prodId.HasValue && prodId.Value != Guid.Empty)
             {
-                var stock = await _dbContext.StockItems
-                    .FirstOrDefaultAsync(s => s.ProductId == prodId.Value && (warehouse == null || s.WarehouseId == warehouse.Id || s.WarehouseId == null) && s.TenantId == tenantId, cancellationToken);
-
-                if (stock != null)
-                {
-                    stock.AdjustStock(stock.PhysicalStock + item.Quantity, stock.MinimumStock, request.WarehouseLocation, warehouse?.Id, warehouse?.Name);
-                }
-                else
-                {
-                    stock = StockItem.Create(tenantId, prodId.Value, item.Quantity, 0, request.WarehouseLocation, warehouse?.Id, warehouse?.Name);
-                    _dbContext.StockItems.Add(stock);
-                }
-
-                if (product != null && product.TrackStock)
-                {
-                    product.AdjustStock(+item.Quantity);
-                }
-
                 decimal? unitCost = null;
                 if (invoice != null)
                 {
@@ -509,28 +490,12 @@ public sealed class PurchaseQueryHandlers :
                     }
                 }
 
-                var mov = StockMovement.Create(
-                    tenantId,
-                    prodId.Value,
-                    "PurchaseReception",
-                    item.Quantity,
-                    (stock.PhysicalStock - item.Quantity),
-                    stock.PhysicalStock,
-                    warehouse?.Id,
-                    warehouse?.Name,
-                    unitCost,
-                    null,
-                    item.SerialNumber,
-                    null,
-                    reception.Id,
-                    "PurchaseReception",
-                    reception.ReceptionNumber,
-                    request.ReceivedBy,
+                await StockLedger.MoveAsync(_dbContext, tenantId, new StockChange(prodId.Value, "PurchaseReception", item.Quantity, warehouse?.Id, warehouse?.Name,
+                    reception.Id, "PurchaseReception", reception.ReceptionNumber, request.ReceivedBy,
                     string.IsNullOrWhiteSpace(request.SupplierRemitoNumber)
                         ? $"Recepción directa #{reception.ReceptionNumber} ({request.SupplierName})"
-                        : $"Remito Proveedor #{request.SupplierRemitoNumber} ({request.SupplierName})");
-
-                _dbContext.StockMovements.Add(mov);
+                        : $"Remito Proveedor #{request.SupplierRemitoNumber} ({request.SupplierName})",
+                    item.SerialNumber, UnitCostArs: unitCost), cancellationToken);
             }
         }
 
@@ -541,6 +506,7 @@ public sealed class PurchaseQueryHandlers :
     public async Task<Result<PurchaseReceptionDto>> Handle(CancelPurchaseReceptionCommand request, CancellationToken cancellationToken)
     {
         var tenantId = _tenantContext.TenantId;
+        await StockLedger.LockAsync(_dbContext, tenantId, cancellationToken);
         var reception = await _dbContext.Set<PurchaseReception>()
             .Include(r => r.Items)
             .FirstOrDefaultAsync(r => r.Id == request.Id && r.TenantId == tenantId, cancellationToken);
@@ -558,43 +524,9 @@ public sealed class PurchaseQueryHandlers :
 
         foreach (var mov in movements)
         {
-            var product = await _dbContext.Products
-                .FirstOrDefaultAsync(p => p.Id == new ProductId(mov.ProductId) && p.TenantId == tenantId, cancellationToken);
-            var stock = await _dbContext.StockItems
-                .FirstOrDefaultAsync(s => s.TenantId == tenantId && s.ProductId == mov.ProductId
-                    && (mov.WarehouseId == null || s.WarehouseId == mov.WarehouseId), cancellationToken);
-
-            var qty = Math.Abs(mov.Quantity);
-            var before = stock?.PhysicalStock ?? 0;
-            var after = Math.Max(0, before - qty);
-            if (stock != null)
-            {
-                stock.AdjustStock(after, stock.MinimumStock, stock.WarehouseLocation, stock.WarehouseId, stock.WarehouseName);
-            }
-            if (product != null && product.TrackStock)
-            {
-                product.AdjustStock(-qty);
-            }
-
-            var reverse = StockMovement.Create(
-                tenantId,
-                mov.ProductId,
-                "PurchaseReceptionVoid",
-                -qty,
-                before,
-                after,
-                mov.WarehouseId,
-                mov.WarehouseName,
-                mov.UnitCostArs,
-                mov.UnitCostUsd,
-                mov.SerialNumbers,
-                mov.LotNumber,
-                reception.Id,
-                "PurchaseReception",
-                reception.ReceptionNumber,
-                "Sistema",
-                $"Anulación recepción #{reception.ReceptionNumber}");
-            _dbContext.StockMovements.Add(reverse);
+            await StockLedger.MoveAsync(_dbContext, tenantId, new StockChange(mov.ProductId, "PurchaseReceptionVoid", -Math.Abs(mov.Quantity), mov.WarehouseId, mov.WarehouseName,
+                reception.Id, "PurchaseReception", reception.ReceptionNumber, "Sistema", $"Anulación recepción #{reception.ReceptionNumber}",
+                mov.SerialNumbers, mov.LotNumber, mov.UnitCostArs, mov.UnitCostUsd), cancellationToken);
         }
 
         // Si estaba vinculada a OC, restar cantidades recibidas

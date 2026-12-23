@@ -88,72 +88,24 @@ public sealed class StockItem : Entity<Guid>
             DateTime.UtcNow);
     }
 
-    public void AdjustStock(decimal newPhysicalStock, decimal newMinimumStock, string? location, Guid? warehouseId = null, string? warehouseName = null)
+    /// <summary>Suma o resta. Puede quedar negativo: salió más de lo que había cargado.</summary>
+    public void Move(decimal delta)
     {
-        PhysicalStock = newPhysicalStock < 0 ? 0 : newPhysicalStock;
+        PhysicalStock += delta;
+        UpdatedAtUtc = DateTime.UtcNow;
+    }
+
+    public void AssignWarehouse(Guid warehouseId, string? warehouseName)
+    {
+        WarehouseId = warehouseId;
+        if (!string.IsNullOrWhiteSpace(warehouseName)) WarehouseName = warehouseName.Trim();
+    }
+
+    public void SetMinimum(decimal newMinimumStock, string? location)
+    {
         MinimumStock = newMinimumStock < 0 ? 0 : newMinimumStock;
         ReorderPoint = MinimumStock * 1.2m;
         if (!string.IsNullOrWhiteSpace(location)) WarehouseLocation = location.Trim();
-        if (warehouseId.HasValue) WarehouseId = warehouseId.Value;
-        if (!string.IsNullOrWhiteSpace(warehouseName)) WarehouseName = warehouseName.Trim();
-        UpdatedAtUtc = DateTime.UtcNow;
-    }
-
-    public void AddIncoming(decimal quantity)
-    {
-        if (quantity <= 0) return;
-        IncomingStock += quantity;
-        UpdatedAtUtc = DateTime.UtcNow;
-    }
-
-    public void RemoveIncoming(decimal quantity)
-    {
-        if (quantity <= 0) return;
-        IncomingStock = Math.Max(0, IncomingStock - quantity);
-        UpdatedAtUtc = DateTime.UtcNow;
-    }
-
-    public void ReceiveStock(decimal quantity)
-    {
-        if (quantity <= 0) return;
-        PhysicalStock += quantity;
-        IncomingStock = Math.Max(0, IncomingStock - quantity);
-        UpdatedAtUtc = DateTime.UtcNow;
-    }
-
-    public void TransferOut(decimal quantity)
-    {
-        if (quantity <= 0) return;
-        PhysicalStock = Math.Max(0, PhysicalStock - quantity);
-        UpdatedAtUtc = DateTime.UtcNow;
-    }
-
-    public void TransferIn(decimal quantity)
-    {
-        if (quantity <= 0) return;
-        PhysicalStock += quantity;
-        UpdatedAtUtc = DateTime.UtcNow;
-    }
-
-    public void Reserve(decimal quantity)
-    {
-        if (quantity <= 0) return;
-        ReservedStock += quantity;
-        UpdatedAtUtc = DateTime.UtcNow;
-    }
-
-    public void ReleaseReservation(decimal quantity)
-    {
-        if (quantity <= 0) return;
-        ReservedStock = Math.Max(0, ReservedStock - quantity);
-        UpdatedAtUtc = DateTime.UtcNow;
-    }
-
-    public void Consume(decimal quantity)
-    {
-        if (quantity <= 0) return;
-        PhysicalStock = Math.Max(0, PhysicalStock - quantity);
-        ReservedStock = Math.Max(0, ReservedStock - quantity);
         UpdatedAtUtc = DateTime.UtcNow;
     }
 }

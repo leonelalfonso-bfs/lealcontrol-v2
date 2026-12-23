@@ -50,7 +50,8 @@ internal sealed class SalesInventoryValuationSource(SalesDbContext db, ITenantCo
         {
             var id = p.Id.Value;
             var quantity = current.GetValueOrDefault(id) - after.GetValueOrDefault(id);
-            if (quantity == 0m) continue;
+            // Un faltante no es un valor negativo: es stock que falta contar.
+            if (quantity <= 0m) continue;
             decimal unitCost;
             string source;
             if (lastCost.TryGetValue(id, out var purchaseCost))

@@ -20,18 +20,18 @@ internal static class RemitoStock
     public const string Parts = "ServiceParts";
     public const string Reverted = "RemitoReverted";
 
-    public static async Task<Warehouse?> MainWarehouseAsync(SalesDbContext db, TenantId tenantId, CancellationToken ct) =>
-        await db.Warehouses.FirstOrDefaultAsync(w => w.TenantId == tenantId && w.Type == WarehouseType.MainWarehouse, ct)
-        ?? await db.Warehouses.FirstOrDefaultAsync(w => w.TenantId == tenantId, ct);
+    public static Task<Warehouse?> MainWarehouseAsync(SalesDbContext db, TenantId tenantId, CancellationToken ct) => StockLedger.MainWarehouseAsync(db, tenantId, ct);
 
-    public static Task MoveAsync(SalesDbContext db, Remito remito, Guid productId, Product? product, Warehouse? warehouse, string type,
+    public static Task MoveAsync(SalesDbContext db, Remito remito, Guid productId, Warehouse? warehouse, string type,
         decimal delta, string? serialNumbers, string operatorName, string notes, CancellationToken ct) =>
-        MoveAsync(db, remito.TenantId, (remito.Id, "Remito", remito.RemitoNumber), productId, product, warehouse, type, delta, serialNumbers, operatorName, notes, ct);
+        StockLedger.MoveAsync(db, remito.TenantId, new StockChange(productId, type, delta, warehouse?.Id, warehouse?.Name, remito.Id, "Remito", remito.RemitoNumber,
+            operatorName, notes, serialNumbers), ct);
 
     /// <summary>Devuelve lo que movieron esos comprobantes y todavía no se deshizo, cada cosa a su depósito.</summary>
     public static async Task RevertAsync(SalesDbContext db, TenantId tenantId, IReadOnlyCollection<Guid> referenceIds, IReadOnlyCollection<string> referenceTypes,
         (Guid Id, string Type, string Number) document, string operatorName, string notes, CancellationToken ct)
     {
+        await StockLedger.LockAsync(db, tenantId, ct);
         var movements = await db.StockMovements.AsNoTracking()
             .Where(m => m.TenantId == tenantId && m.ReferenceId != null && referenceIds.Contains(m.ReferenceId.Value) && referenceTypes.Contains(m.ReferenceType!))
             .ToListAsync(ct);
@@ -39,32 +39,9 @@ internal static class RemitoStock
         {
             var net = g.Sum(m => m.Quantity);
             if (net == 0) continue;
-            var warehouse = g.Key.WarehouseId is { } id
-                ? await db.Warehouses.FirstOrDefaultAsync(w => w.Id == id && w.TenantId == tenantId, ct) : await MainWarehouseAsync(db, tenantId, ct);
-            var product = await db.Products.FirstOrDefaultAsync(p => p.Id == new ProductId(g.Key.ProductId) && p.TenantId == tenantId, ct);
-            await MoveAsync(db, tenantId, document, g.Key.ProductId, product, warehouse, Reverted, -net, null, operatorName, notes, ct);
+            await StockLedger.MoveAsync(db, tenantId, new StockChange(g.Key.ProductId, Reverted, -net, g.Key.WarehouseId, null,
+                document.Id, document.Type, document.Number, operatorName, notes), ct);
         }
-    }
-
-    private static async Task MoveAsync(SalesDbContext db, TenantId tenantId, (Guid Id, string Type, string Number) document, Guid productId, Product? product,
-        Warehouse? warehouse, string type, decimal delta, string? serialNumbers, string operatorName, string notes, CancellationToken ct)
-    {
-        // Primero lo ya cargado: dos renglones del mismo producto en un remito comparten la existencia.
-        bool Matches(StockItem s) => s.ProductId == productId && s.TenantId == tenantId && (warehouse == null || s.WarehouseId == warehouse.Id || s.WarehouseId == null);
-        var stock = db.StockItems.Local.FirstOrDefault(Matches)
-            ?? await db.StockItems.FirstOrDefaultAsync(s => s.ProductId == productId && s.TenantId == tenantId
-                && (warehouse == null || s.WarehouseId == warehouse.Id || s.WarehouseId == null), ct);
-        if (stock is null)
-        {
-            stock = StockItem.Create(tenantId, productId, 0, 0, "Depósito Central", warehouse?.Id, warehouse?.Name);
-            db.StockItems.Add(stock);
-        }
-
-        var previous = stock.PhysicalStock;
-        stock.AdjustStock(previous + delta, stock.MinimumStock, warehouse?.Name ?? "Depósito Central");
-        if (product is { TrackStock: true }) product.AdjustStock(delta);
-        db.StockMovements.Add(StockMovement.Create(tenantId, productId, type, delta, previous, stock.PhysicalStock, warehouse?.Id, warehouse?.Name,
-            null, null, serialNumbers, null, document.Id, document.Type, document.Number, operatorName, notes));
     }
 }
 
@@ -98,7 +75,7 @@ internal sealed class ServiceRemitoHandlers(SalesDbContext db, ITenantContext te
         {
             var net = g.Sum(m => m.Quantity);
             if (net < 0)
-                await RemitoStock.MoveAsync(db, remito, g.Key, await ProductAsync(g.Key, ct), warehouse, RemitoStock.Reverted, -net, null, operatorName, notes, ct);
+                await RemitoStock.MoveAsync(db, remito, g.Key, warehouse, RemitoStock.Reverted, -net, null, operatorName, notes, ct);
         }
     }
 
@@ -123,8 +100,7 @@ internal sealed class ServiceRemitoHandlers(SalesDbContext db, ITenantContext te
             if (part.ProductId is not { } productId) continue;
             var product = await ProductAsync(productId, ct);
             if (product is null) return Fail("Product", $"El producto \"{part.Description}\" ya no existe.");
-            if (!product.TrackStock || product.Type == ProductType.Service) continue;
-            await RemitoStock.MoveAsync(db, remito, productId, product, warehouse, RemitoStock.Parts, -part.Quantity, part.SerialNumbers,
+            await RemitoStock.MoveAsync(db, remito, productId, warehouse, RemitoStock.Parts, -part.Quantity, part.SerialNumbers,
                 request.OperatorName ?? "Servicio", $"Repuesto usado en el servicio del remito {remito.RemitoNumber} para {remito.CustomerName}", ct);
         }
         remito.CloseService();

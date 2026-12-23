@@ -101,8 +101,7 @@ internal sealed class RemitoReturnHandlers :
 
         var warehouse = request.WarehouseId.HasValue
             ? await _db.Warehouses.FirstOrDefaultAsync(w => w.Id == request.WarehouseId.Value && w.TenantId == tenantId && w.IsActive, cancellationToken)
-            : await _db.Warehouses.FirstOrDefaultAsync(w => w.TenantId == tenantId && w.Type == WarehouseType.MainWarehouse && w.IsActive, cancellationToken)
-                ?? await _db.Warehouses.FirstOrDefaultAsync(w => w.TenantId == tenantId && w.IsActive, cancellationToken);
+            : await StockLedger.MainWarehouseAsync(_db, tenantId, cancellationToken);
         if (request.WarehouseId.HasValue && warehouse is null)
             return Result<RemitoReturnDto>.Failure(
                 Error.Validation("Sales.RemitoReturn.Warehouse", "El depósito elegido no existe o está inactivo."));
@@ -149,33 +148,8 @@ internal sealed class RemitoReturnHandlers :
                 return Result<RemitoReturnDto>.Failure(
                     Error.Validation("Sales.RemitoReturn.NoDispatch", "El ítem no tiene un egreso de stock del remito para revertir."));
 
-            var stockQuery = _db.StockItems.Where(s => s.TenantId == tenantId && s.ProductId == resolvedId);
-            if (warehouse is null)
-                stockQuery = stockQuery.Where(s => s.WarehouseId == null);
-            else if (warehouse.Type == WarehouseType.MainWarehouse)
-                stockQuery = stockQuery.Where(s => s.WarehouseId == warehouse.Id || s.WarehouseId == null);
-            else
-                stockQuery = stockQuery.Where(s => s.WarehouseId == warehouse.Id);
-            var stock = _db.StockItems.Local.FirstOrDefault(s =>
-                s.TenantId == tenantId && s.ProductId == resolvedId &&
-                (warehouse is null ? s.WarehouseId == null :
-                    s.WarehouseId == warehouse.Id ||
-                    (warehouse.Type == WarehouseType.MainWarehouse && s.WarehouseId == null)))
-                ?? await stockQuery.FirstOrDefaultAsync(cancellationToken);
-            if (stock is null)
-            {
-                stock = StockItem.Create(tenantId, resolvedId, 0, 0,
-                    warehouse?.Name ?? "Depósito Central", warehouse?.Id, warehouse?.Name);
-                _db.StockItems.Add(stock);
-            }
-            var before = stock.PhysicalStock;
-            stock.ReceiveStock(line.Quantity);
-            if (product is not null && product.TrackStock) product.AdjustStock(line.Quantity);
-            _db.StockMovements.Add(StockMovement.Create(
-                tenantId, resolvedId, "SaleDeliveryReturn", line.Quantity, before, stock.PhysicalStock,
-                warehouse?.Id, warehouse?.Name, null, null, null, null,
-                returnRecord.Id, "RemitoReturn", returnRecord.ReturnNumber, null,
-                "Devolución del remito " + remito.RemitoNumber));
+            await StockLedger.MoveAsync(_db, tenantId, new StockChange(resolvedId, "SaleDeliveryReturn", line.Quantity, warehouse?.Id, warehouse?.Name,
+                returnRecord.Id, "RemitoReturn", returnRecord.ReturnNumber, null, "Devolución del remito " + remito.RemitoNumber), cancellationToken);
         }
 
         _db.RemitoReturns.Add(returnRecord);

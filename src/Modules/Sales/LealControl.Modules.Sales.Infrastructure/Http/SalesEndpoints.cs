@@ -481,6 +481,9 @@ public static class SalesEndpoints
             var ids = bom.Lines.Select(x => x.ComponentProductId).Distinct().ToList(); var products = await db.Products.AsNoTracking().Where(x => x.TenantId.Value == tenant.TenantId.Value && ids.Contains(x.Id.Value)).ToDictionaryAsync(x => x.Id.Value, ct);
             var lines = bom.Lines.Select(x => { var unit = products.TryGetValue(x.ComponentProductId, out var p) ? p.CostPrice : 0m; var extended = x.Quantity * (1 + x.ScrapPercent / 100m) * unit; return new ProductionCostLine(x.ComponentProductId, x.Quantity, x.ScrapPercent, unit, extended); }).ToList(); var total = lines.Sum(x => x.ExtendedCost); return Results.Ok(new ProductionCostSummary(productId, bom.Id, bom.Version, bom.OutputQuantity, total, total / bom.OutputQuantity, lines));
         });
+        // Antes de despachar o facturar: qué falta en el depósito principal. No guarda nada.
+        sales.MapPost("/stock-check", async (StockCheckRequest body, SalesDbContext db, ITenantContext tenant, CancellationToken ct) =>
+            Results.Ok(await StockShortages.FindAsync(db, tenant.TenantId, body.Items ?? [], ct)));
         sales.MapPost("/production/orders/{id:guid}/executions", async (Guid id, ProductionExecutionRequest body, SalesDbContext db, ITenantContext tenant, ISender sender, CancellationToken ct) =>
         {
             if (body.Quantity <= 0 || string.IsNullOrWhiteSpace(body.Unit)) return Results.BadRequest(new { detail = "Completá cantidad y unidad." });

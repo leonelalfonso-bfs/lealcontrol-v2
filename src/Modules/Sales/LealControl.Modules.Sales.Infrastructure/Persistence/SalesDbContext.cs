@@ -617,6 +617,10 @@ CREATE INDEX IF NOT EXISTS "IX_remito_return_items_RemitoItemId"
             ALTER TABLE sales.remitos ADD COLUMN IF NOT EXISTS "CancelledBy" character varying(200);
             ALTER TABLE sales.remitos ADD COLUMN IF NOT EXISTS "CancelledAtUtc" timestamp with time zone;
             ALTER TABLE sales.remito_items ADD COLUMN IF NOT EXISTS "AlreadyInvoiced" boolean NOT NULL DEFAULT false;
+            -- El stock del producto es la suma de sus depósitos.
+            UPDATE sales.products p SET "Stock" = s.total
+            FROM (SELECT "TenantId", "ProductId", SUM("PhysicalStock") AS total FROM sales."StockItems" GROUP BY 1, 2) s
+            WHERE s."ProductId" = p."Id" AND s."TenantId" = p."TenantId" AND p."TrackStock" AND p."Stock" <> s.total;
             -- Los remitos que ya se habían devuelto enteros dejan de figurar pendientes de facturar.
             UPDATE sales.remitos r SET "Status" = 'Returned'
             WHERE r."Status" = 'Delivered' AND r."InvoiceId" IS NULL

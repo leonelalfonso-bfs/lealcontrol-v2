@@ -41,8 +41,11 @@ internal sealed class InventoryQueryHandlers
 
     private async Task EnsureDefaultWarehousesAsync(TenantId tenantId, CancellationToken cancellationToken)
     {
-        var existing = await _dbContext.Warehouses.AnyAsync(w => w.TenantId == tenantId, cancellationToken);
-        if (!existing)
+        Task<bool> Exist() => _dbContext.Warehouses.AnyAsync(w => w.TenantId == tenantId, cancellationToken);
+        if (await Exist()) return;
+        // La pantalla hace varios pedidos a la vez: el segundo espera, y ya los encuentra creados.
+        await StockLedger.LockAsync(_dbContext, tenantId, cancellationToken);
+        if (!await Exist())
         {
             _dbContext.Warehouses.AddRange(
                 Warehouse.Create(tenantId, "DEP-01", "Casa Central - Almacén Principal", WarehouseType.MainWarehouse, "Casa Matriz - San Lorenzo", null),
@@ -142,17 +145,29 @@ internal sealed class InventoryQueryHandlers
         var searchTokens = SearchText.Parse(request.Search);
         var tenantId = _tenantContext.TenantId;
         await EnsureDefaultWarehousesAsync(tenantId, cancellationToken);
-        var products = await _dbContext.Products.AsNoTracking().Where(p => p.TenantId == tenantId).OrderBy(p => p.Name).ToListAsync(cancellationToken);
+        var products = await _dbContext.Products.AsNoTracking()
+            .Where(p => p.TenantId == tenantId && p.TrackStock && p.Type != ProductType.Service).OrderBy(p => p.Name).ToListAsync(cancellationToken);
         var stockItems = await _dbContext.StockItems.Where(s => s.TenantId == tenantId).ToListAsync(cancellationToken);
-        var mainWarehouse = await _dbContext.Warehouses.AsNoTracking().FirstOrDefaultAsync(w => w.TenantId == tenantId && w.Type == WarehouseType.MainWarehouse, cancellationToken);
+        var mainWarehouse = await StockLedger.MainWarehouseAsync(_dbContext, tenantId, cancellationToken);
 
         // Products without inventory start at zero; demo quantities must never distort a real balance.
-        foreach (var product in products.Where(p => stockItems.All(s => s.ProductId != p.Id.Value)))
+        var known = stockItems.Select(s => s.ProductId).ToHashSet();
+        if (products.Any(p => !known.Contains(p.Id.Value)))
+        {
+            await StockLedger.LockAsync(_dbContext, tenantId, cancellationToken);
+            stockItems = await _dbContext.StockItems.Where(s => s.TenantId == tenantId).ToListAsync(cancellationToken);
+            known = stockItems.Select(s => s.ProductId).ToHashSet();
+        }
+        foreach (var product in products.Where(p => !known.Contains(p.Id.Value)))
         {
             var stock = StockItem.Create(tenantId, product.Id.Value, 0, 0, "Sin ubicación", mainWarehouse?.Id, mainWarehouse?.Name);
             _dbContext.StockItems.Add(stock);
             stockItems.Add(stock);
         }
+        // Lo que se movió antes de que hubiera depósitos es del principal.
+        if (mainWarehouse is not null)
+            foreach (var orphan in stockItems.Where(s => s.WarehouseId is null).ToList())
+                if (!stockItems.Any(s => s.ProductId == orphan.ProductId && s.WarehouseId == mainWarehouse.Id)) orphan.AssignWarehouse(mainWarehouse.Id, mainWarehouse.Name);
         if (_dbContext.ChangeTracker.HasChanges()) await _dbContext.SaveChangesAsync(cancellationToken);
 
         var transit = (await _dbContext.StockTransfers.Include(t => t.Items)
@@ -188,21 +203,11 @@ internal sealed class InventoryQueryHandlers
         var product = await _dbContext.Products.FirstOrDefaultAsync(p => p.Id == prodId && p.TenantId == tenantId, cancellationToken);
         if (product == null) return Result<StockItemDto>.Failure(Error.NotFound("Sales.Product.NotFound", "Producto no encontrado."));
 
-        var stock = await _dbContext.StockItems.FirstOrDefaultAsync(s => s.ProductId == request.ProductId && s.TenantId == tenantId, cancellationToken);
-        if (stock == null)
-        {
-            stock = StockItem.Create(tenantId, request.ProductId, request.NewPhysicalStock, request.MinimumStock, request.WarehouseLocation, request.WarehouseId, request.WarehouseName);
-            _dbContext.StockItems.Add(stock);
-        }
+        if (request.NewPhysicalStock < 0) return Result<StockItemDto>.Failure(Error.Validation("Sales.Stock.Negative", "La cantidad contada no puede ser negativa."));
 
-        var prevStock = stock.PhysicalStock;
+        // El recuento es de un depósito: los demás no cambian.
+        var prevStock = await StockLedger.OnHandAsync(_dbContext, tenantId, request.ProductId, request.WarehouseId, cancellationToken);
         var diff = request.NewPhysicalStock - prevStock;
-        stock.AdjustStock(request.NewPhysicalStock, request.MinimumStock, request.WarehouseLocation, request.WarehouseId, request.WarehouseName);
-
-        if (product.TrackStock)
-        {
-            product.SetStock(request.NewPhysicalStock);
-        }
 
         var isCostUsd = product.PurchaseCurrency is CurrencyCode.USD_BILLETE or CurrencyCode.USD_DIVISA;
         var isPriceUsd = product.SaleCurrency is CurrencyCode.USD_BILLETE or CurrencyCode.USD_DIVISA;
@@ -211,26 +216,12 @@ internal sealed class InventoryQueryHandlers
         var priceArs = product.SaleCurrency == CurrencyCode.ARS ? product.BasePrice : 0;
         var priceUsd = isPriceUsd ? product.BasePrice : 0;
 
-        var movement = StockMovement.Create(
-            tenantId,
-            request.ProductId,
-            "PhysicalCountAdjustment",
-            diff,
-            prevStock,
-            request.NewPhysicalStock,
-            request.WarehouseId,
-            request.WarehouseName ?? stock.WarehouseName,
-            costArs,
-            costUsd,
-            request.SerialNumbers,
-            request.LotNumber,
-            null,
-            "PhysicalCount",
-            $"Ajuste Conteo Físico ({product.Code})",
-            request.OperatorName ?? "Operador Logística",
-            request.ReasonNotes ?? (diff >= 0 ? $"Sobrante de {diff} u. por recuento físico" : $"Faltante de {Math.Abs(diff)} u. por recuento físico"));
-
-        _dbContext.StockMovements.Add(movement);
+        var stock = await StockLedger.MoveAsync(_dbContext, tenantId, new StockChange(request.ProductId, "PhysicalCountAdjustment", diff, request.WarehouseId, request.WarehouseName,
+            null, "PhysicalCount", $"Ajuste Conteo Físico ({product.Code})", request.OperatorName ?? "Operador Logística",
+            request.ReasonNotes ?? (diff >= 0 ? $"Sobrante de {diff} u. por recuento físico" : $"Faltante de {Math.Abs(diff)} u. por recuento físico"),
+            request.SerialNumbers, request.LotNumber, costArs, costUsd), cancellationToken);
+        if (stock is null) return Result<StockItemDto>.Failure(Error.Validation("Sales.Stock.NotTracked", $"\"{product.Name}\" no lleva control de stock."));
+        stock.SetMinimum(request.MinimumStock, request.WarehouseLocation);
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         var avail = stock.PhysicalStock - stock.ReservedStock;
@@ -297,33 +288,14 @@ internal sealed class InventoryQueryHandlers
         {
             transfer.AddItem(item.ProductId, item.ProductCode, item.ProductName, item.Quantity, item.SerialNumbers, item.LotNumber);
 
-            // Descontar stock de origen
-            var stock = await _dbContext.StockItems.FirstOrDefaultAsync(s => s.ProductId == item.ProductId && s.WarehouseId == origin.Id && s.TenantId == tenantId, cancellationToken);
-            if (stock == null)
-                return Result<StockTransferDto>.Failure(Error.Validation("Sales.Transfer.OriginStockMissing", $"No hay saldo en {origin.Name} para {item.ProductCode}."));
-            var prevStock = stock.PhysicalStock;
-            stock.TransferOut(item.Quantity);
-
-            var movement = StockMovement.Create(
-                tenantId,
-                item.ProductId,
-                "TransferOut",
-                -item.Quantity,
-                prevStock,
-                prevStock - item.Quantity,
-                origin.Id,
-                origin.Name,
-                null,
-                null,
-                item.SerialNumbers,
-                item.LotNumber,
-                transfer.Id,
-                "StockTransfer",
-                transferNumber,
-                request.OperatorName ?? "Logística",
-                $"Salida por transferencia {transferNumber} hacia {destination.Name}");
-
-            _dbContext.StockMovements.Add(movement);
+            var onHand = await StockLedger.OnHandAsync(_dbContext, tenantId, item.ProductId, origin.Id, cancellationToken);
+            if (item.Quantity <= 0 || onHand < item.Quantity)
+                return Result<StockTransferDto>.Failure(Error.Validation("Sales.Transfer.OriginStockMissing", item.Quantity <= 0
+                    ? $"La cantidad de {item.ProductCode} tiene que ser mayor a cero."
+                    : $"En {origin.Name} hay {onHand:0.##} de {item.ProductCode}: no se pueden transferir {item.Quantity:0.##}."));
+            await StockLedger.MoveAsync(_dbContext, tenantId, new StockChange(item.ProductId, "TransferOut", -item.Quantity, origin.Id, origin.Name,
+                transfer.Id, "StockTransfer", transferNumber, request.OperatorName ?? "Logística", $"Salida por transferencia {transferNumber} hacia {destination.Name}",
+                item.SerialNumbers, item.LotNumber), cancellationToken);
         }
 
         _dbContext.StockTransfers.Add(transfer);
@@ -335,6 +307,7 @@ internal sealed class InventoryQueryHandlers
     public async Task<Result<StockTransferDto>> Handle(ReceiveStockTransferCommand request, CancellationToken cancellationToken)
     {
         var tenantId = _tenantContext.TenantId;
+        await StockLedger.LockAsync(_dbContext, tenantId, cancellationToken);
         var transfer = await _dbContext.StockTransfers
             .Include(t => t.Items)
             .FirstOrDefaultAsync(t => t.Id == request.StockTransferId && t.TenantId == tenantId, cancellationToken);
@@ -349,35 +322,9 @@ internal sealed class InventoryQueryHandlers
 
         foreach (var item in transfer.Items)
         {
-            var stock = await _dbContext.StockItems.FirstOrDefaultAsync(s => s.ProductId == item.ProductId && s.WarehouseId == transfer.DestinationWarehouseId && s.TenantId == tenantId, cancellationToken);
-            if (stock == null)
-            {
-                stock = StockItem.Create(tenantId, item.ProductId, 0, 0, "Sin ubicación", transfer.DestinationWarehouseId, transfer.DestinationWarehouseName);
-                _dbContext.StockItems.Add(stock);
-            }
-            var prevStock = stock.PhysicalStock;
-            stock.TransferIn(item.Quantity);
-
-            var movement = StockMovement.Create(
-                tenantId,
-                item.ProductId,
-                "TransferIn",
-                item.Quantity,
-                prevStock,
-                prevStock + item.Quantity,
-                transfer.DestinationWarehouseId,
-                transfer.DestinationWarehouseName,
-                null,
-                null,
-                item.SerialNumbers,
-                item.LotNumber,
-                transfer.Id,
-                "StockTransfer",
-                transfer.TransferNumber,
-                request.OperatorName ?? "Receptor",
-                $"Ingreso por recepción de transferencia {transfer.TransferNumber} desde {transfer.OriginWarehouseName}");
-
-            _dbContext.StockMovements.Add(movement);
+            await StockLedger.MoveAsync(_dbContext, tenantId, new StockChange(item.ProductId, "TransferIn", item.Quantity, transfer.DestinationWarehouseId, transfer.DestinationWarehouseName,
+                transfer.Id, "StockTransfer", transfer.TransferNumber, request.OperatorName ?? "Receptor",
+                $"Ingreso por recepción de transferencia {transfer.TransferNumber} desde {transfer.OriginWarehouseName}", item.SerialNumbers, item.LotNumber), cancellationToken);
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
