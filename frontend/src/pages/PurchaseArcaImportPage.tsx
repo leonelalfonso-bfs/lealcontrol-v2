@@ -225,13 +225,13 @@ export function PurchaseArcaImportPage() {
                       <div className="t-small muted">CUIT: {v.issuerCuit}</div>
                     </td>
                     <td className="t-right t-mono">
-                      $ {v.netAmount.toLocaleString("es-AR", { minimumFractionDigits: 2 })}
+                      $ {v.netAmount.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                     <td className="t-right t-mono t-ok">
-                      $ {v.vatAmount.toLocaleString("es-AR", { minimumFractionDigits: 2 })}
+                      $ {v.vatAmount.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                     <td className="t-right t-mono t-strong">
-                      $ {v.totalAmount.toLocaleString("es-AR", { minimumFractionDigits: 2 })}
+                      $ {v.totalAmount.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                     <td className="t-center">
                       <span className="t-small t-strong" style={{ padding: "3px 8px", borderRadius: "10px", background: badge.bg, color: badge.text }}>

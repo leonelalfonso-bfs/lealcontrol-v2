@@ -387,13 +387,13 @@ export function PurchaseInvoicePrintPage() {
                       {parseInt(String(it.quantity), 10) || 1}
                     </td>
                     <td style={{ padding: "6px 8px", textAlign: "right", fontFamily: "monospace" }}>
-                      {currSymbol}{Number(it.unitPrice).toLocaleString("es-AR", { minimumFractionDigits: 2 })}
+                      {currSymbol}{Number(it.unitPrice).toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                     <td style={{ padding: "6px 8px", textAlign: "center", color: "#047857", fontWeight: "600" }}>
                       {it.vatRate}%
                     </td>
                     <td style={{ padding: "6px 8px", textAlign: "right", fontFamily: "monospace", fontWeight: "bold" }}>
-                      {currSymbol}{(it.quantity * it.unitPrice).toLocaleString("es-AR", { minimumFractionDigits: 2 })}
+                      {currSymbol}{(it.quantity * it.unitPrice).toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                   </tr>
                 ))
@@ -466,7 +466,7 @@ export function PurchaseInvoicePrintPage() {
                 <tr>
                   <td style={{ color: "#475569" }}>Subtotal Neto Gravado:</td>
                   <td style={{ textAlign: "right", fontFamily: "monospace", fontWeight: "bold" }}>
-                    {currSymbol}{invoice.subtotal.toLocaleString("es-AR", { minimumFractionDigits: 2 })}
+                    {currSymbol}{invoice.subtotal.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </td>
                 </tr>
 
@@ -474,7 +474,7 @@ export function PurchaseInvoicePrintPage() {
                   <tr>
                     <td style={{ color: "#475569" }}>IVA 21.0%:</td>
                     <td style={{ textAlign: "right", fontFamily: "monospace" }}>
-                      {currSymbol}{invoice.iva21.toLocaleString("es-AR", { minimumFractionDigits: 2 })}
+                      {currSymbol}{invoice.iva21.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                   </tr>
                 )}
@@ -483,7 +483,7 @@ export function PurchaseInvoicePrintPage() {
                   <tr>
                     <td style={{ color: "#475569" }}>IVA 10.5%:</td>
                     <td style={{ textAlign: "right", fontFamily: "monospace" }}>
-                      {currSymbol}{invoice.iva105.toLocaleString("es-AR", { minimumFractionDigits: 2 })}
+                      {currSymbol}{invoice.iva105.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                   </tr>
                 )}
@@ -492,7 +492,7 @@ export function PurchaseInvoicePrintPage() {
                   <tr>
                     <td style={{ color: "#475569" }}>IVA 27.0%:</td>
                     <td style={{ textAlign: "right", fontFamily: "monospace" }}>
-                      {currSymbol}{invoice.iva27.toLocaleString("es-AR", { minimumFractionDigits: 2 })}
+                      {currSymbol}{invoice.iva27.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                   </tr>
                 )}
@@ -501,7 +501,7 @@ export function PurchaseInvoicePrintPage() {
                   <tr>
                     <td style={{ color: "#475569" }}>Percepción Ingresos Brutos (IIBB):</td>
                     <td style={{ textAlign: "right", fontFamily: "monospace" }}>
-                      {currSymbol}{invoice.iibbPerception.toLocaleString("es-AR", { minimumFractionDigits: 2 })}
+                      {currSymbol}{invoice.iibbPerception.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                   </tr>
                 )}
@@ -510,7 +510,7 @@ export function PurchaseInvoicePrintPage() {
                   <tr>
                     <td style={{ color: "#475569" }}>Percepción IVA:</td>
                     <td style={{ textAlign: "right", fontFamily: "monospace" }}>
-                      {currSymbol}{invoice.ivaPerception.toLocaleString("es-AR", { minimumFractionDigits: 2 })}
+                      {currSymbol}{invoice.ivaPerception.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                   </tr>
                 )}
@@ -523,7 +523,7 @@ export function PurchaseInvoicePrintPage() {
                   <tr key={label}>
                     <td style={{ color: "#475569" }}>{label}:</td>
                     <td style={{ textAlign: "right", fontFamily: "monospace" }}>
-                      {currSymbol}{(v ?? 0).toLocaleString("es-AR", { minimumFractionDigits: 2 })}
+                      {currSymbol}{(v ?? 0).toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                   </tr>
                 ))}
@@ -532,7 +532,7 @@ export function PurchaseInvoicePrintPage() {
                   <tr>
                     <td style={{ color: "#475569" }}>Otros Tributos / Impuestos:</td>
                     <td style={{ textAlign: "right", fontFamily: "monospace" }}>
-                      {currSymbol}{invoice.otherTaxes.toLocaleString("es-AR", { minimumFractionDigits: 2 })}
+                      {currSymbol}{invoice.otherTaxes.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                   </tr>
                 )}
@@ -542,7 +542,7 @@ export function PurchaseInvoicePrintPage() {
                     TOTAL FACTURA:
                   </td>
                   <td style={{ paddingTop: "6px", textAlign: "right", fontSize: "14px", fontWeight: "900", fontFamily: "monospace", color: "#0f172a" }}>
-                    {currSymbol}{invoice.total.toLocaleString("es-AR", { minimumFractionDigits: 2 })}
+                    {currSymbol}{invoice.total.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </td>
                 </tr>
               </tbody>
