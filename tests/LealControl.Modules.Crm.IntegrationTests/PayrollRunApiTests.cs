@@ -133,10 +133,14 @@ public sealed class PayrollRunApiTests : IAsyncLifetime
         Assert.Equal(50000m, Side(entry, "1.1.02.003", "credit"));
         Assert.Equal(50298.78m, Side(entry, "2.1.02.007", "credit"));
 
-        // Reabrir: vuelve a borrador y el asiento se contra-asienta.
+        // Reabrir: vuelve a borrador y el asiento se contra-asienta, aunque octubre y el mes en curso ya estén cerrados: va al siguiente mes abierto.
+        var today = DateTime.UtcNow;
+        foreach (var (year, month) in new[] { (2026, 10), (today.Year, today.Month) }.Distinct())
+            await Json(await client.PostAsJsonAsync("/api/v1/accounting/periods/lock", new { year, month, @lock = true }));
         await Json(await client.PostAsync($"/api/v1/hr/payroll/runs/{rid}/reopen", null));
         var after = (await Json(await client.GetAsync("/api/v1/accounting/journal-entries"))).EnumerateArray();
-        Assert.Contains(after, e => e.GetProperty("entryType").GetString() == "Reversal" && e.GetProperty("sourceDocumentId").GetString() == entry.GetProperty("id").GetString());
+        var reversal = after.Single(e => e.GetProperty("entryType").GetString() == "Reversal" && e.GetProperty("sourceDocumentId").GetString() == entry.GetProperty("id").GetString());
+        Assert.StartsWith(new DateTime(today.Year, today.Month, 1).AddMonths(1).ToString("yyyy-MM-dd"), reversal.GetProperty("date").GetString());
         var reopened = await Json(await client.GetAsync($"/api/v1/hr/payroll/runs/{rid}"));
         Assert.Equal("Draft", reopened.GetProperty("run").GetProperty("status").GetString());
     }

@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../../api/client";
 import type { MetrologyInstrument } from "../../api/types";
+import { askReason } from "../../lib/askReason";
 
 const emptyForm = {
   code: "",
@@ -39,9 +40,10 @@ export function MetrologyInstrumentsPage() {
   }, []);
 
   const onDelete = async (id: string, code: string) => {
-    if (!window.confirm(`¿Eliminar instrumento ${code}?`)) return;
+    const reason = askReason(`¿Eliminar instrumento ${code}?`);
+    if (!reason) return;
     try {
-      await api.deleteMetrologyInstrument(id);
+      await api.deleteMetrologyInstrument(id, reason);
       load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));

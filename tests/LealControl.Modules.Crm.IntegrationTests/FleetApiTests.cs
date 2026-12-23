@@ -168,7 +168,7 @@ public sealed class FleetApiTests : IAsyncLifetime
         Assert.Equal(0, (await Json(await client.GetAsync("/api/v1/fleet/expirations"))).GetProperty("dueSoon").GetInt32());
 
         // Borrar la renovación cargada por error: vuelve a regir la anterior.
-        using (var deleted = await client.DeleteAsync($"/api/v1/fleet/documents/{renewedId}"))
+        using (var deleted = await client.DeleteWithReasonAsync($"/api/v1/fleet/documents/{renewedId}"))
             Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
         Assert.Equal(1, (await Json(await client.GetAsync("/api/v1/fleet/expirations"))).GetProperty("dueSoon").GetInt32());
 

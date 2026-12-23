@@ -129,7 +129,7 @@ export function FleetHelpPage() {
           </Step>
           <Step title="Guardá: el sistema muestra el consumo desde la carga anterior (km/l, o l/h en autoelevadores)." />
         </Steps>
-        <Tip>Para que el consumo sea real, cargá siempre los km del tablero. Una carga equivocada se borra con “Borrar” y el consumo se recalcula.</Tip>
+        <Tip>Para que el consumo sea real, cargá siempre los km del tablero. Una carga equivocada se borra con “Borrar”, con el motivo, y el consumo se recalcula. Lo borrado queda en “🕘 Historial” de la unidad.</Tip>
       </ManualPart>
 
       <ManualPart id="costos" title="7. Costos por unidad">

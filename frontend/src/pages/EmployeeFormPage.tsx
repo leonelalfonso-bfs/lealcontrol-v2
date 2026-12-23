@@ -7,6 +7,7 @@ import { digitsOnly } from "../lib/arContact";
 import { todayAr } from "../lib/dates";
 import { EmployeeDossier } from "../components/hr/EmployeeDossier";
 import { EmployeeEpp } from "../components/hr/EmployeeEpp";
+import { HistoryButton } from "../components/history/HistoryButton";
 
 /** Situaciones de revista de la guía 15 del Libro de Sueldos Digital de ARCA. */
 const SITUATIONS: [number, string][] = [
@@ -305,6 +306,7 @@ export function EmployeeFormPage() {
           <button type="button" className="btn btn-outline" onClick={() => navigate("/rrhh/empleados")}>
             ← Volver a Colaboradores
           </button>
+          {id && <HistoryButton id={id} title="Legajo" />}
           <button
             type="button"
             className="btn"

@@ -115,13 +115,13 @@ public static class Epp
             return Results.Ok(new { d.Id });
         });
 
-        group.MapDelete("/epp/{id:guid}", async (Guid id, HumanResourcesDbContext db, ITenantContext tenant, IFileStorage storage, CancellationToken ct) =>
+        group.MapDelete("/epp/{id:guid}", async (Guid id, HumanResourcesDbContext db, ITenantContext tenant, CancellationToken ct) =>
         {
             var d = await db.EppDeliveries.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenant.TenantId.Value, ct);
             if (d is null) return Results.NotFound(new { message = "Entrega no encontrada." });
             db.EppDeliveries.Remove(d);
             await db.SaveChangesAsync(ct);
-            if (d.FileStorageKey is { } key) await storage.DeleteAsync(key, ct);
+            // El archivo no se borra: el historial guarda dónde está la constancia.
             return Results.NoContent();
         });
 

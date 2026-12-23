@@ -78,8 +78,8 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   }
 
   const response = await fetch(`${API_BASE}${path}`, {
-    headers,
-    ...options
+    ...options,
+    headers
   });
 
   if (!response.ok) {
@@ -184,7 +184,15 @@ export type CompanyDocumentWrite = { category: string; title?: string; number?: 
 /** Área de la empresa en RRHH, con cuántos puestos y manuales la usan. */
 export type HrArea = { id: string; name: string; sortOrder: number; positions: number; manuals: number };
 
+/** Borrar pide un motivo, que queda en el historial de cambios. */
+const remove = <T = void>(path: string, reason: string) =>
+  request<T>(path, { method: "DELETE", headers: { "X-Reason": encodeURIComponent(reason) } });
+
 export const api = {
+  changeHistory: (params: { entityId?: string; entity?: string; action?: string; search?: string; from?: string; to?: string; before?: number }) => {
+    const query = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)]));
+    return request<{ items: import("./types").ChangeEntry[]; next?: number | null }>(`/api/v1/change-history?${query}`);
+  },
   getTreasuryReset: () => request<{ accounts: number; movements: number; imports: number; cheques: number; receipts: number; paymentOrders: number; withholdings: number; advances: number; paymentBatches: number; fundOperations: number; expenseReports: number; transfers: number; openingBalances: number }>("/api/v1/finance/treasury-reset"),
   resetTreasury: (confirm: string) => request<unknown>("/api/v1/finance/treasury-reset", { method: "POST", body: JSON.stringify({ confirm }) }),
   getPurchasesReset: () => request<{ purchaseInvoices: number; purchaseOrders: number; receptions: number; requests: number; quotations: number; arcaVouchers: number; salesDrafts: number; protectedPurchaseInvoices: number; protectedSalesInvoices: number }>("/api/v1/purchases/operational-reset"),
@@ -609,8 +617,7 @@ export const api = {
     request<Quote>(`/api/v1/sales/quotes/${id}/reject`, { method: "POST" }),
   cancelQuote: (id: string) =>
     request<Quote>(`/api/v1/sales/quotes/${id}/cancel`, { method: "POST" }),
-  deleteQuote: (id: string) =>
-    request<void>(`/api/v1/sales/quotes/${id}`, { method: "DELETE" }),
+  deleteQuote: (id: string, reason: string) => remove<void>(`/api/v1/sales/quotes/${id}`, reason),
 
   // Orders Methods (Pedidos de Venta)
   listOrders: (search = "", status = "") => {
@@ -758,9 +765,9 @@ export const api = {
   },
   downloadMessageAttachment: (messageId: string, attachmentId: string) =>
     requestBlob(`/api/v1/communications/messages/${messageId}/attachments/${attachmentId}/download`),
-  deleteConversation: (id: string) => request<void>(`/api/v1/communications/conversations/${id}`, { method: "DELETE" }),
+  deleteConversation: (id: string, reason: string) => remove<void>(`/api/v1/communications/conversations/${id}`, reason),
   markConversationRead: (id: string) => request<{ success: boolean }>(`/api/v1/communications/conversations/${id}/mark-read`, { method: "POST" }),
-  deleteEmail: (id: string) => request<void>(`/api/v1/communications/messages/${id}`, { method: "DELETE" }),
+  deleteEmail: (id: string, reason: string) => remove<void>(`/api/v1/communications/messages/${id}`, reason),
   sendEmail: (accountId: string, body: object) => request<{id:string;messageId:string}>(`/api/v1/communications/accounts/${accountId}/send`, { method:"POST", body:JSON.stringify(body) }),
 
   // Meta (Instagram & Facebook) Methods
@@ -1172,8 +1179,8 @@ export const api = {
     request<{ id: string }>(`/api/v1/hr/employees/${employeeId}/documents`, { method: "POST", body: JSON.stringify(body) }),
   updateEmployeeDocument: (id: string, body: import("./types").DossierDocumentWrite) =>
     request<{ id: string }>(`/api/v1/hr/documents/${id}`, { method: "PUT", body: JSON.stringify(body) }),
-  deleteEmployeeDocument: (id: string) => request<void>(`/api/v1/hr/documents/${id}`, { method: "DELETE" }),
-  removeEmployeeDocumentFile: (id: string) => request<void>(`/api/v1/hr/documents/${id}/file`, { method: "DELETE" }),
+  deleteEmployeeDocument: (id: string, reason: string) => remove<void>(`/api/v1/hr/documents/${id}`, reason),
+  removeEmployeeDocumentFile: (id: string, reason: string) => remove<void>(`/api/v1/hr/documents/${id}/file`, reason),
 
   // Manuales de Procedimientos
   listHrAreas: () => request<HrArea[]>("/api/v1/hr/areas"),
@@ -1199,7 +1206,7 @@ export const api = {
     request<{ id: string }>(`/api/v1/hr/employees/${employeeId}/epp`, { method: "POST", body: JSON.stringify(body) }),
   updateEpp: (id: string, body: import("./types").EppDeliveryWrite) =>
     request<{ id: string }>(`/api/v1/hr/epp/${id}`, { method: "PUT", body: JSON.stringify(body) }),
-  deleteEpp: (id: string) => request<void>(`/api/v1/hr/epp/${id}`, { method: "DELETE" }),
+  deleteEpp: (id: string, reason: string) => remove<void>(`/api/v1/hr/epp/${id}`, reason),
   hrTrainings: () => request<import("./types").TrainingGrid>("/api/v1/hr/trainings"),
   registerTraining: (fields: Record<string, string>, file: File | null) => api.uploadAttachedFile("/api/v1/hr/trainings", file, fields),
 
@@ -1320,7 +1327,7 @@ export const api = {
     request<import("./types").VehicleDocument>(`/api/v1/fleet/vehicles/${vehicleId}/documents`, { method: "POST", body: JSON.stringify(body) }),
   updateVehicleDocument: (id: string, body: import("./types").VehicleDocumentWrite) =>
     request<import("./types").VehicleDocument>(`/api/v1/fleet/documents/${id}`, { method: "PUT", body: JSON.stringify(body) }),
-  deleteVehicleDocument: (id: string) => request<void>(`/api/v1/fleet/documents/${id}`, { method: "DELETE" }),
+  deleteVehicleDocument: (id: string, reason: string) => remove<void>(`/api/v1/fleet/documents/${id}`, reason),
   /** Sube el escaneo (PDF o imagen) de un documento a su ruta de archivo en la API, con otros campos si hacen falta. */
   uploadAttachedFile: async (path: string, file: File | null, fields: Record<string, string> = {}) => {
     const form = new FormData();
@@ -1393,7 +1400,7 @@ export const api = {
     request<import("./types").VehicleMaintenance>(`/api/v1/fleet/vehicles/${vehicleId}/maintenances`, { method: "POST", body: JSON.stringify(body) }),
   updateMaintenance: (id: string, body: import("./types").VehicleMaintenanceWrite) =>
     request<import("./types").VehicleMaintenance>(`/api/v1/fleet/maintenances/${id}`, { method: "PUT", body: JSON.stringify(body) }),
-  deleteMaintenance: (id: string) => request<void>(`/api/v1/fleet/maintenances/${id}`, { method: "DELETE" }),
+  deleteMaintenance: (id: string, reason: string) => remove<void>(`/api/v1/fleet/maintenances/${id}`, reason),
   getFleetMaintenance: () => request<import("./types").FleetMaintenanceOverview>("/api/v1/fleet/maintenance"),
 
   listFuelLogs: (params: { vehicleId?: string; from?: string; to?: string } = {}) => {
@@ -1405,7 +1412,7 @@ export const api = {
   },
   createFuelLog: (body: import("./types").VehicleFuelLogWrite) =>
     request<{ id: string; kmPerLiter?: number | null; litersPerHour?: number | null }>("/api/v1/fleet/fuel-logs", { method: "POST", body: JSON.stringify(body) }),
-  deleteFuelLog: (id: string) => request<void>(`/api/v1/fleet/fuel-logs/${id}`, { method: "DELETE" }),
+  deleteFuelLog: (id: string, reason: string) => remove<void>(`/api/v1/fleet/fuel-logs/${id}`, reason),
   getFleetCosts: (from: string, to: string) =>
     request<import("./types").FleetCosts>(`/api/v1/fleet/costs?from=${from}&to=${to}`),
 
@@ -1725,8 +1732,7 @@ export const api = {
     request<import("./types").MetrologyEquipment>("/api/v1/metrology/equipment", { method: "POST", body: JSON.stringify(body) }),
   updateMetrologyEquipment: (id: string, body: Partial<import("./types").MetrologyEquipment>) =>
     request<import("./types").MetrologyEquipment>(`/api/v1/metrology/equipment/${id}`, { method: "PUT", body: JSON.stringify(body) }),
-  deleteMetrologyEquipment: (id: string) =>
-    request<{ message: string }>(`/api/v1/metrology/equipment/${id}`, { method: "DELETE" }),
+  deleteMetrologyEquipment: (id: string, reason: string) => remove<{ message: string }>(`/api/v1/metrology/equipment/${id}`, reason),
 
   listStandardWeights: (params?: { search?: string; status?: string; lot?: string }) => {
     const q = new URLSearchParams();
@@ -1740,8 +1746,7 @@ export const api = {
     request<import("./types").StandardWeight>("/api/v1/metrology/weights", { method: "POST", body: JSON.stringify(body) }),
   updateStandardWeight: (id: string, body: Partial<import("./types").StandardWeight>) =>
     request<import("./types").StandardWeight>(`/api/v1/metrology/weights/${id}`, { method: "PUT", body: JSON.stringify(body) }),
-  deleteStandardWeight: (id: string) =>
-    request<{ message: string }>(`/api/v1/metrology/weights/${id}`, { method: "DELETE" }),
+  deleteStandardWeight: (id: string, reason: string) => remove<{ message: string }>(`/api/v1/metrology/weights/${id}`, reason),
   bulkImportStandardWeights: (weights: any[]) =>
     request<{ success: boolean; imported: number; updated: number; total: number; message: string }>("/api/v1/metrology/weights/bulk-import", {
       method: "POST",
@@ -1751,10 +1756,6 @@ export const api = {
     request<{ success: boolean; count: number; message: string }>("/api/v1/metrology/weights/bulk-lot", {
       method: "POST",
       body: JSON.stringify({ ids, lotName })
-    }),
-  clearAllStandardWeights: () =>
-    request<{ success: boolean; deleted: number; message: string }>("/api/v1/metrology/weights/clear-all", {
-      method: "POST"
     }),
   getStandardWeightHistory: (code: string) =>
     request<import("./types").StandardWeight[]>(`/api/v1/metrology/weights/history?code=${encodeURIComponent(code)}`),
@@ -1773,8 +1774,7 @@ export const api = {
     request<import("./types").MetrologyInstrument>("/api/v1/metrology/instruments", { method: "POST", body: JSON.stringify(body) }),
   updateMetrologyInstrument: (id: string, body: Partial<import("./types").MetrologyInstrument>) =>
     request<import("./types").MetrologyInstrument>(`/api/v1/metrology/instruments/${id}`, { method: "PUT", body: JSON.stringify(body) }),
-  deleteMetrologyInstrument: (id: string) =>
-    request<void>(`/api/v1/metrology/instruments/${id}`, { method: "DELETE" }),
+  deleteMetrologyInstrument: (id: string, reason: string) => remove<void>(`/api/v1/metrology/instruments/${id}`, reason),
 
   calculateMetrologyRules: (body: {
     maxCapacity: number;

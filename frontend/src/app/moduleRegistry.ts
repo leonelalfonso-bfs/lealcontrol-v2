@@ -472,6 +472,7 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
       { path: "/configuracion/comunicaciones", label: "Comunicaciones", icon: "✉️" },
       { path: "/configuracion/usuarios", label: "Usuarios y permisos", icon: "👥" },
       { path: "/configuracion/personas", label: "Personas", icon: "🧑‍🤝‍🧑" },
+      { path: "/configuracion/historial", label: "Historial de cambios", icon: "🕘" },
       { path: "/configuracion/respaldo", label: "Respaldo", icon: "💾" },
       { path: "/configuracion/ayuda", label: "Ayuda Configuración", icon: "💡" }
     ]

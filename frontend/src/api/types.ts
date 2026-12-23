@@ -3157,3 +3157,12 @@ export type CustomerMergePreview = {
   moves: { table: string; label: string; count: number }[];
   error?: string | null;
 };
+
+/** Un dato que cambió: qué decía antes y qué dice ahora. */
+export type ChangeField = { field: string; before?: unknown; after?: unknown };
+
+/** Historial de cambios: I = cargó, U = cambió, D = borró. */
+export type ChangeEntry = {
+  id: number; atUtc: string; userName?: string | null; origin?: string | null; reason?: string | null; action: "I" | "U" | "D";
+  entity: string; entityId?: string | null; parentId?: string | null; label?: string | null; changes: ChangeField[];
+};

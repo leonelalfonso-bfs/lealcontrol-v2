@@ -1,6 +1,7 @@
 using LealControl.BuildingBlocks.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure;
 
 namespace LealControl.BuildingBlocks.Persistence;
@@ -13,6 +14,8 @@ public static class TenantDbContextServiceCollectionExtensions
         Action<NpgsqlDbContextOptionsBuilder>? configureNpgsql = null)
         where TContext : DbContext
     {
+        services.AddHttpContextAccessor();
+        services.TryAddScoped<ChangeLogInterceptor>();
         services.AddDbContext<TContext>((serviceProvider, options) =>
         {
             var tenantContext = serviceProvider.GetRequiredService<ITenantContext>();
@@ -28,6 +31,7 @@ public static class TenantDbContextServiceCollectionExtensions
 
                 configureNpgsql?.Invoke(npgsql);
             });
+            options.AddInterceptors(serviceProvider.GetRequiredService<ChangeLogInterceptor>());
         });
 
         return services;

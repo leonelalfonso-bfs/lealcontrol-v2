@@ -5,6 +5,7 @@ import type { FleetMember, Vehicle, VehicleFuelLog } from "../api/types";
 import { usePermissions } from "../context/PermissionsContext";
 import { todayAr } from "../lib/dates";
 import { civilDate, money, num, usesHours, usesKm } from "../lib/fleet";
+import { askReason } from "../lib/askReason";
 
 const monthStart = () => `${todayAr().slice(0, 8)}01`;
 
@@ -81,9 +82,10 @@ export function FleetFuelLogsPage() {
   };
 
   const remove = async (log: VehicleFuelLog) => {
-    if (!window.confirm(`¿Borrar la carga de ${num(log.liters, 2)} l de ${log.vehicleLabel} del ${civilDate(log.date)}? Usalo solo para cargas equivocadas.`)) return;
+    const reason = askReason(`¿Borrar la carga de ${num(log.liters, 2)} l de ${log.vehicleLabel} del ${civilDate(log.date)}? Usalo solo para cargas equivocadas.`);
+    if (!reason) return;
     try {
-      await api.deleteFuelLog(log.id);
+      await api.deleteFuelLog(log.id, reason);
       await loadLogs();
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo borrar.");

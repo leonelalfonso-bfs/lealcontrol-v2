@@ -70,7 +70,7 @@ public sealed class FleetPeopleApiTests : IAsyncLifetime
         Assert.Equal(0, (await Json(await client.GetAsync("/api/v1/fleet/people/expirations"))).GetProperty("dueSoon").GetInt32());
         // Tiene la fecha pero no el PDF: Flota la toma, el legajo pide el archivo.
         Assert.Equal("SinArchivo", await StateAsync(client, juan, "LicenciaConducir"));
-        using (var deleted = await client.DeleteAsync($"/api/v1/hr/documents/{renewed.GetProperty("id").GetGuid()}"))
+        using (var deleted = await client.DeleteWithReasonAsync($"/api/v1/hr/documents/{renewed.GetProperty("id").GetGuid()}"))
             Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
         Assert.Equal(1, (await Json(await client.GetAsync("/api/v1/fleet/people/expirations"))).GetProperty("dueSoon").GetInt32());
 
@@ -148,7 +148,7 @@ public sealed class FleetPeopleApiTests : IAsyncLifetime
 
         // Correrla de nuevo no duplica ni revive uno borrado en el legajo; la tabla vieja queda entera.
         var other = docs.Single(d => d.GetProperty("documentType").GetString() == "Otro").GetProperty("id").GetGuid();
-        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/v1/hr/documents/{other}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteWithReasonAsync($"/api/v1/hr/documents/{other}")).StatusCode);
         await StartUpAsync();
         Assert.Equal(2, (await Json(await client.GetAsync(documents))).GetArrayLength());
         await using var count = new NpgsqlCommand("""SELECT count(*) FROM fleet."PersonCredentials" WHERE "MovedToHrAtUtc" IS NOT NULL""", db);

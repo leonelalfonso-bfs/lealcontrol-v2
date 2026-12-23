@@ -239,7 +239,7 @@ public sealed class HrDossierApiTests : IAsyncLifetime
         Assert.Equal("Vigente", State(await RequirementsAsync(client, luis), "ManejoDefensivo"));
 
         // El archivo es uno solo: borrar el de una persona no deja sin certificado a la otra.
-        await Json(await client.DeleteAsync($"/api/v1/hr/documents/{after[luis]["ManejoDefensivo"].GetProperty("documentId").GetGuid()}"));
+        await Json(await client.DeleteWithReasonAsync($"/api/v1/hr/documents/{after[luis]["ManejoDefensivo"].GetProperty("documentId").GetGuid()}"));
         Assert.Equal("%PDF-1.4 firmas", await (await client.GetAsync($"/api/v1/hr/documents/{after[eva]["ManejoDefensivo"].GetProperty("documentId").GetGuid()}/file")).Content.ReadAsStringAsync());
     }
 
@@ -275,7 +275,7 @@ public sealed class HrDossierApiTests : IAsyncLifetime
         Assert.Equal("Paz, Luis — Casco", Assert.Single(await Notices()).Title);
         var known = (await Json(await client.GetAsync("/api/v1/hr/epp-items"))).EnumerateArray().Single(i => i.GetProperty("itemName").GetString() == "calzado de seguridad");
         Assert.Equal(12, known.GetProperty("months").GetInt32());
-        await Json(await client.DeleteAsync($"/api/v1/hr/epp/{shoes}"));
+        await Json(await client.DeleteWithReasonAsync($"/api/v1/hr/epp/{shoes}"));
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/hr/epp/{shoes}/file")).StatusCode);
     }
 

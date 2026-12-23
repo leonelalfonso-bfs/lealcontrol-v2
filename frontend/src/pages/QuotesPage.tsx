@@ -5,6 +5,7 @@ import { ExcelToolbar, excelDate, excelNumber } from "../components/ExcelTools";
 import type { CustomerSummary, Quote } from "../api/types";
 import { SearchField } from "../components/ui/SearchField";
 import { matchesSearch, parseSearch } from "../lib/search";
+import { askReason } from "../lib/askReason";
 
 export function QuotesPage() {
   const navigate = useNavigate();
@@ -194,11 +195,10 @@ export function QuotesPage() {
 
   const handleDeleteQuote = async (e: React.MouseEvent, id: string, quoteNumber: string) => {
     e.stopPropagation();
-    if (!confirm(`¿Eliminar el presupuesto ${quoteNumber}? Se borra el documento y no se puede recuperar.`)) {
-      return;
-    }
+    const reason = askReason(`¿Eliminar el presupuesto ${quoteNumber}? Sale del listado.`);
+    if (!reason) return;
     try {
-      await api.deleteQuote(id);
+      await api.deleteQuote(id, reason);
       fetchQuotes();
     } catch (err: unknown) {
       alert(err instanceof Error ? err.message : "Error al eliminar el presupuesto");

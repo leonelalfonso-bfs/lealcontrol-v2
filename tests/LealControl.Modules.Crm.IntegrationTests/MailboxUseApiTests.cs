@@ -101,8 +101,8 @@ public sealed class MailboxUseApiTests : IAsyncLifetime
             ($"{accounts}/{rrhh.Id}/send", new { to = new[] { "x@ejemplo.com" }, subject = "x", htmlBody = "x" }), ($"{accounts}/{rrhh.Id}/sync", new { })
         })
             Assert.True((await sales.PostAsJsonAsync(url, body)).StatusCode == HttpStatusCode.NotFound, url);
-        Assert.Equal(HttpStatusCode.NotFound, (await sales.DeleteAsync(c)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await sales.DeleteAsync($"{messages}/{personal.Message.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await sales.DeleteWithReasonAsync(c)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await sales.DeleteWithReasonAsync($"{messages}/{personal.Message.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await hr.GetAsync(file)).StatusCode);
 
         // Contadores: solo lo que ve; y las facturas que llegan a administración no figuran "sin responder".

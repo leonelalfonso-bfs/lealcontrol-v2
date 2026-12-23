@@ -6,6 +6,7 @@ import { label, provinces, provinceLabel, type Activity, type Contact, type Conv
 import { buildWhatsAppUrl, formatCuitDisplay } from "../lib/arContact";
 import { EmailComposer } from "../components/EmailComposer";
 import { BcraCreditReportModal } from "../components/BcraCreditReportModal";
+import { HistoryButton } from "../components/history/HistoryButton";
 
 type TimelineEntry = {
   id: string;
@@ -248,6 +249,7 @@ export function CustomerDetailPage() {
             🏛️ Informe BCRA
           </button>
           <button type="button" className="btn" onClick={() => setShowEmail(true)}>✉ Email</button>
+          <HistoryButton id={customer.id} title={customer.legalName} />
           {showEmail && <EmailComposer context={{ entityType: "Customer", entityId: customer.id, to: customer.email ?? undefined, subject: `Contacto comercial con ${customer.legalName}`, body: `Hola,\n\n` }} onClose={() => setShowEmail(false)} />}
           <Link to={backUrl} className="btn btn-outline">
             ← Volver a {returnUrl === "/directorio" ? "Directorio" : isPureSupplier ? "Proveedores" : "Clientes"}

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../../api/client";
 import type { MetrologyEquipment, CustomerSummary } from "../../api/types";
 import { CustomerPicker } from "../../components/pickers";
+import { askReason } from "../../lib/askReason";
 
 export function MetrologyEquipmentPage() {
   const [equipments, setEquipments] = useState<MetrologyEquipment[]>([]);
@@ -35,9 +36,10 @@ export function MetrologyEquipmentPage() {
   }, []);
 
   const handleDelete = async (id: string, codeName: string) => {
-    if (!confirm(`¿Confirma eliminar la balanza/instrumento "${codeName}"?`)) return;
+    const reason = askReason(`¿Confirma eliminar la balanza/instrumento "${codeName}"?`);
+    if (!reason) return;
     try {
-      await api.deleteMetrologyEquipment(id);
+      await api.deleteMetrologyEquipment(id, reason);
       await loadData();
     } catch (err: any) {
       alert(err?.message || "Error al eliminar equipo.");

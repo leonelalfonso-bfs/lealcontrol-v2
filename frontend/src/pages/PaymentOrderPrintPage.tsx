@@ -3,6 +3,7 @@ import { businessDate } from "../lib/dates";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import type { PaymentOrder } from "../api/types";
+import { HistoryButton } from "../components/history/HistoryButton";
 
 const money = (n: number, c = "ARS") =>
   new Intl.NumberFormat("es-AR", { style: "currency", currency: c }).format(n);
@@ -60,6 +61,7 @@ export function PaymentOrderPrintPage() {
           <button className="btn primary" onClick={() => window.print()}>
             🖨️ Imprimir Comprobante Oficial
           </button>
+          {id && <HistoryButton id={id} title="Orden de pago" />}
         </div>
       </div>
 

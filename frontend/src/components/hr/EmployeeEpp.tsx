@@ -4,6 +4,7 @@ import type { EppDelivery } from "../../api/types";
 import { useCan } from "../../context/PermissionsContext";
 import { todayAr } from "../../lib/dates";
 import { Modal } from "../ui/Modal";
+import { askReason } from "../../lib/askReason";
 
 /** Legajo → Entrega de EPP: elemento, reposición y constancia firmada. Plan 71, L2.2. */
 
@@ -33,8 +34,9 @@ export function EmployeeEpp({ employeeId }: { employeeId: string }) {
   useEffect(() => { void load(); }, [load]);
 
   const remove = async (d: EppDelivery) => {
-    if (!window.confirm(`¿Borrar la entrega de ${d.itemName} del ${day(d.deliveryDate)}${d.fileName ? " y su constancia firmada" : ""}? No se puede deshacer.`)) return;
-    try { await api.deleteEpp(d.id); await load(); } catch (e) { setError(message(e, "No se pudo borrar.")); }
+    const reason = askReason(`¿Borrar la entrega de ${d.itemName} del ${day(d.deliveryDate)}?`);
+    if (!reason) return;
+    try { await api.deleteEpp(d.id, reason); await load(); } catch (e) { setError(message(e, "No se pudo borrar.")); }
   };
 
   return (

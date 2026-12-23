@@ -278,20 +278,11 @@ public sealed class AccountingPostingGateway(
                 continue;
             }
 
-            var isLocked = await db.Periods.AnyAsync(p =>
-                p.TenantId == tenantId
-                && p.Year == original.Date.Year
-                && p.Month == original.Date.Month
-                && p.Status == "Locked", cancellationToken);
-            if (isLocked)
-            {
-                logger.LogWarning(
-                    "No se revirtió {Module}/{DocId}: período {Month}/{Year} cerrado.",
-                    sourceModule, sourceDocumentId, original.Date.Month, original.Date.Year);
-                row.LastError = $"No se pudo revertir: período {original.Date.Month:D2}/{original.Date.Year} cerrado.";
-                row.UpdatedAtUtc = DateTime.UtcNow;
-                continue;
-            }
+            // El asiento original no se toca, aunque su mes esté cerrado: el contra-asiento lleva la fecha de la anulación.
+            // Si ese mes también está cerrado, va al primer día del siguiente mes abierto: una anulación nunca queda sin asiento.
+            var reversalDate = DateTime.UtcNow;
+            while (await db.IsPeriodLockedAsync(tenantId, reversalDate, cancellationToken))
+                reversalDate = new DateTime(reversalDate.Year, reversalDate.Month, 1, 12, 0, 0, DateTimeKind.Utc).AddMonths(1);
 
             var alreadyReversed = await db.JournalEntries.AnyAsync(
                 e => e.TenantId == tenantId
@@ -314,7 +305,7 @@ public sealed class AccountingPostingGateway(
             {
                 TenantId = tenantId,
                 EntryNumber = lastNumber.Value,
-                Date = DateTime.UtcNow,
+                Date = reversalDate,
                 Concept = string.IsNullOrWhiteSpace(reason)
                     ? $"Reversión asiento {original.EntryNumber}"
                     : $"Reversión asiento {original.EntryNumber}: {reason.Trim()}",

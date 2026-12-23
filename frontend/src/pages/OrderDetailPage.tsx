@@ -6,6 +6,7 @@ import { EmailDeliveries } from "../components/EmailDeliveries";
 import { orderProgress } from "../lib/orderProgress";
 import { OrderServiceOrdersSection } from "../components/sales/OrderServiceOrdersSection";
 import { currencyLabels, label, type CustomerDetail, type Order, type OrderStatus } from "../api/types";
+import { HistoryButton } from "../components/history/HistoryButton";
 
 export function OrderDetailPage() {
   const { id } = useParams();
@@ -129,6 +130,7 @@ export function OrderDetailPage() {
           >
             🖨️ Imprimir / PDF
           </button>
+          <HistoryButton id={order.id} title={`Pedido ${order.orderNumber}`} />
           {order.status !== "Cancelled" && (
             <Link className="btn ghost" to={`/pedidos/${order.id}/editar`}>
               ✏️ Editar

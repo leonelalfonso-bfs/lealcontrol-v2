@@ -34,7 +34,7 @@ export function SalesHelpPage() {
         <ul style={{ margin: 0 }}>
           <li><strong>Ver</strong>: consulta y exporta.</li>
           <li><strong>Cargar</strong>: crea y edita presupuestos, pedidos, órdenes de servicio, remitos y borradores de factura.</li>
-          <li><strong>Aprobar</strong>: además <strong>autoriza en ARCA</strong>, consulta envíos sin confirmar, anula y cancela órdenes de servicio.</li>
+          <li><strong>Aprobar</strong>: además <strong>autoriza en ARCA</strong>, consulta envíos sin confirmar, anula, descarta borradores de factura y cancela órdenes de servicio.</li>
           <li>Quien no tiene Ventas pero sí <strong>Flota o Metrología</strong> (los técnicos) ve en el menú solo la agenda y las órdenes de servicio, para consultar. No llevan importes.</li>
           <li>Sin el permiso <strong>Costos y márgenes</strong> no se ven costos ni precios de compra de los productos.</li>
         </ul>
@@ -79,7 +79,7 @@ export function SalesHelpPage() {
           <li>Elegí la <strong>moneda</strong> (pesos, dólar billete o dólar divisa). La cotización del Banco Nación se trae sola y convierte los precios del catálogo.</li>
           <li>Desde el mismo formulario podés dar de alta un cliente, una planta, un contacto o un producto nuevo (“+ Alta Rápida”, “+ Crear Producto Nuevo”).</li>
           <li>Un renglón <strong>Opcional</strong> no suma al total: sirve para ofrecer alternativas. Al pasar a pedido se usan los obligatorios.</li>
-          <li>“Marcar Enviado” lleva el control de lo enviado; “Anular” lo deja en el listado como anulado; “Eliminar” lo borra.</li>
+          <li>“Marcar Enviado” lleva el control de lo enviado; “Anular” lo deja en el listado como anulado; “Eliminar” lo saca del listado: pide el motivo y queda en el historial con quién lo hizo.</li>
           <li>Cada vez que se guarda con un cambio que ve el cliente (renglones, precios, condiciones, notas) sube la <strong>revisión</strong> (Rev. 2, 3…). Guardar sin cambios no la sube.</li>
           <li>La fecha del presupuesto es la de la revisión vigente, y la validez (por ejemplo, 15 días) se cuenta desde ahí. Los avisos de vencimiento usan esa misma fecha.</li>
           <li>Las revisiones anteriores quedan guardadas tal como se mandaron. En el presupuesto aparece <strong>Revisiones anteriores</strong>: cada una se abre e imprime con la marca "Revisión reemplazada". Son solo de consulta; no se editan ni se envían por email.</li>
@@ -192,7 +192,7 @@ export function SalesHelpPage() {
           <Step title="Si ARCA la rechazó: leé el motivo debajo del estado y tocá “Corregir y reintentar”.">
             Se abre una copia para corregir; al guardarla, el borrador rechazado se anula.
           </Step>
-          <Step title="Si el borrador no va: “Descartar”, con el motivo.">
+          <Step title="Si el borrador no va: “Descartar” (nivel Aprobar), con el motivo.">
             Devuelve el stock que había movido y libera el remito o el pedido para facturarlo de nuevo. Queda en el listado (filtro “Descartadas”) con el motivo y quién lo hizo. Una factura con CAE no se descarta: se hace una nota de crédito.
           </Step>
         </Steps>
