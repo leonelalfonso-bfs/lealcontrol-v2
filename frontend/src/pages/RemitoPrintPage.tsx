@@ -100,7 +100,7 @@ export function RemitoPrintPage() {
   const primaryCol = settings.global.primaryColor;
 
   return (
-    <div style={{ background: "#f1f5f9", minHeight: "100vh", padding: "20px" }}>
+    <div className="remito-print" style={{ background: "#f1f5f9", minHeight: "100vh", padding: "20px" }}>
       {/* Top Action Bar */}
       <div className="no-print" style={{ maxWidth: "210mm", margin: "0 auto 16px auto", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <button

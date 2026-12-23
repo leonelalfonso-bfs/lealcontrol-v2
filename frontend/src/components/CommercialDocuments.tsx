@@ -64,7 +64,8 @@ export function RemitoDocument({ remito, parts, customer, company }: { remito: R
     </tbody></table></CommercialSection>
     {parts && <CommercialSection index="02" title="Repuestos y materiales utilizados" description="Completar en el lugar al terminar el trabajo"><table className="quote-document__items commercial-document__delivery-items"><thead><tr><th>REPUESTO / MATERIAL</th><th>CÓDIGO</th><th>CANT. USADA</th><th>N° DE SERIE</th></tr></thead><tbody>
       {parts.map((part) => <tr key={part.id}><td><strong>{part.description}</strong></td><td>{part.code || "—"}</td><td>&nbsp;</td><td>&nbsp;</td></tr>)}
-      {[1, 2, 3, 4].map((row) => <tr key={row}><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr>)}
+      {/* Renglones vacíos para lo imprevisto: menos cuando hay muchos repuestos, así la hoja sigue siendo una sola. */}
+      {Array.from({ length: Math.min(6, Math.max(2, 9 - parts.length)) }, (_, row) => <tr key={row}><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr>)}
     </tbody></table></CommercialSection>}
     <CommercialSection index={parts ? "03" : "02"} title="Entrega y recepción" description="Destino y datos de traslado"><Conditions entries={[
       { label: "LUGAR DE ENTREGA", value: remito.deliveryAddress || "Domicilio fiscal del cliente" },
