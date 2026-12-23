@@ -687,6 +687,21 @@ export type PermissionOverrides = {
 export type SensitivePermissions = { amounts: boolean; costs: boolean; salaries: boolean };
 
 /** Persona de la empresa: la misma en todos los módulos. Puede tener usuario, legajo, las dos cosas o ninguna. */
+/** Lo que un recibo u orden de pago dejó a cuenta, y lo que ya se aplicó de eso. */
+export type AdvanceDocument = {
+  id: string;
+  side: "payments" | "collections";
+  number: string;
+  date: string;
+  currency: string;
+  amount: number;
+  available: number;
+  exchangeRate: number | null;
+  applied: { imputationId: string; invoiceNumber: string; amount: number; appliedBy: string; atUtc: string }[];
+};
+export type OpenInvoice = { id: string; invoiceType: string; number: string; currency: string; exchangeRate: number; total: number; pending: number };
+export type PartyAdvances = { documents: AdvanceDocument[]; receivables: OpenInvoice[]; payables: OpenInvoice[] };
+
 export type PersonUser = { id: string; email: string; isActive: boolean; lastLoginUtc: string | null };
 export type PersonEmployee = { id: string; fileNumber: string; jobTitle: string; status: string; hireDate: string; terminationDate: string | null };
 export type Person = {

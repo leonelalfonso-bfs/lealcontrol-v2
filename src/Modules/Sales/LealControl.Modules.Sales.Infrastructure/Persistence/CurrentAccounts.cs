@@ -49,7 +49,7 @@ internal static class CurrentAccounts
         decimal? SuggestedAdjustmentArs, DateTime ReceiptDateUtc, string Description, string Status,
         string? VoidReason, DateTime? VoidedAtUtc, DateTime CreatedAtUtc);
 
-    internal sealed record ImputationRow(Guid Id, Guid ReceiptId, Guid InvoiceId, decimal? AmountUsd,
+    internal sealed record ImputationRow(Guid Id, Guid ReceiptId, Guid InvoiceId, decimal AmountImputed, decimal? AmountUsd,
         decimal? InvoiceExchangeRate, decimal? PaymentExchangeRate, decimal? ExchangeDifferenceArs,
         string? DifferenceClosedReason, string? DifferenceClosedBy);
 
@@ -102,7 +102,7 @@ internal static class CurrentAccounts
                 FROM finance."CollectionReceipts" WHERE "TenantId" = {tenantId.Value}
                 """).ToListAsync(ct);
             imputations = await db.Database.SqlQuery<ImputationRow>($"""
-                SELECT "Id", "ReceiptId", "InvoiceId", "AmountUsd", "InvoiceExchangeRate", "PaymentExchangeRate",
+                SELECT "Id", "ReceiptId", "InvoiceId", "AmountImputed", "AmountUsd", "InvoiceExchangeRate", "PaymentExchangeRate",
                        "ExchangeDifferenceArs", "DifferenceClosedReason", "DifferenceClosedBy"
                 FROM finance."CollectionReceiptImputations" WHERE "TenantId" = {tenantId.Value} AND "Status" = 'Active'
                 """).ToListAsync(ct);
@@ -132,8 +132,15 @@ internal static class CurrentAccounts
     private static decimal Signed(string type, decimal total) => IsCredit(type) ? -Math.Abs(total) : Math.Abs(total);
     private static decimal Rate(decimal rate) => rate > 0m ? rate : 1m;
 
-    private static decimal ReceiptArs(ReceiptRow r) =>
-        r.Currency == "USD" ? r.Amount * (r.InvoiceExchangeRate ?? r.PaymentExchangeRate ?? 1m) : r.Amount;
+    /// <summary>Un cobro en dólares cancela cada factura a la cotización de la factura; lo que quedó a cuenta, a la del cobro.</summary>
+    private static decimal ReceiptArs(Snapshot s, ReceiptRow r)
+    {
+        if (r.Currency != "USD") return r.Amount;
+        var known = s.Imputations.Where(i => i.ReceiptId == r.Id && i.InvoiceExchangeRate is > 0m).ToList();
+        if (known.Count == 0) return r.Amount * (r.InvoiceExchangeRate ?? r.PaymentExchangeRate ?? 1m);
+        return known.Sum(i => i.AmountImputed * i.InvoiceExchangeRate!.Value)
+            + (r.Amount - known.Sum(i => i.AmountImputed)) * (r.PaymentExchangeRate ?? r.InvoiceExchangeRate ?? 1m);
+    }
 
     /// <summary>Un pago en dólares cancela cada factura a la cotización de la factura; el anticipo, a la del pago.</summary>
     private static decimal PaymentArs(Snapshot s, PaymentRow p)
@@ -193,7 +200,7 @@ internal static class CurrentAccounts
         var receipts = s.Receipts.Where(r => r.CustomerId == entityId && !Voided(r.Status)).ToList();
         var billedSalesArs = sales.Sum(i => Signed(i.InvoiceType, i.Total) * (i.Currency == "USD" ? Rate(i.ExchangeRate) : 1m));
         var billedSalesUsd = sales.Where(i => i.Currency == "USD").Sum(i => Signed(i.InvoiceType, i.Total));
-        var collectedSalesArs = receipts.Sum(ReceiptArs);
+        var collectedSalesArs = receipts.Sum(r => ReceiptArs(s, r));
         var collectedSalesUsd = receipts.Sum(r =>
         {
             var usd = s.Imputations.Where(i => i.ReceiptId == r.Id).Sum(i => i.AmountUsd ?? 0m);
@@ -286,7 +293,7 @@ internal static class CurrentAccounts
         foreach (var r in s.Receipts.Where(r => r.CustomerId == entityId))
         {
             var usd = r.Currency == "USD";
-            var ars = ReceiptArs(r);
+            var ars = ReceiptArs(s, r);
             var voided = Voided(r.Status);
             Push(Key(r.ReceiptDateUtc, r.CreatedAtUtc), r.ReceiptDateUtc,
                 voided ? $"Recibo de Cobro ANULADO ({r.Currency})" : $"Recibo de Cobro ({r.Currency})", r.ReceiptNumber,

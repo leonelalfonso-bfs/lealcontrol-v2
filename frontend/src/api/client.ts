@@ -394,6 +394,11 @@ export const api = {
   financeTransfer: (body: { fromAccountId: string; toAccountId: string; amount: number; currency: string; operationDateUtc: string; description: string }) => request("/api/v1/finance/transfers", { method: "POST", body: JSON.stringify(body) }),
   depositCheque: (id: string, body: { bankAccountId: string; depositDateUtc: string }) => request(`/api/v1/finance/echeqs/${id}/deposit`, { method: "POST", body: JSON.stringify(body) }),
   undoChequeDeposit: (id: string) => request(`/api/v1/finance/echeqs/${id}/undo-deposit`, { method: "POST" }),
+  getAdvances: (partyId: string) => request<import("./types").PartyAdvances>(`/api/v1/finance/advances/${partyId}`),
+  applyAdvance: (side: "payments" | "collections", id: string, body: { items: { invoiceId: string; amount: number }[]; exchangeRate?: number }) =>
+    request<void>(`/api/v1/finance/advances/${side}/${id}/apply`, { method: "POST", body: JSON.stringify(body) }),
+  removeAppliedAdvance: (side: "payments" | "collections", imputationId: string, reason: string) =>
+    request<void>(`/api/v1/finance/advances/${side}/applied/${imputationId}/remove`, { method: "POST", body: JSON.stringify({ reason }) }),
   linkDifferenceNote: (imputationId: string, noteId: string) => request(`/api/v1/finance/exchange-differences/payments/${imputationId}/note`, { method: "POST", body: JSON.stringify({ noteId }) }),
   closeDifference: (side: "payments" | "collections", imputationId: string, reason: string) => request(`/api/v1/finance/exchange-differences/${side}/${imputationId}/close`, { method: "POST", body: JSON.stringify({ reason }) }),
   reopenDifference: (side: "payments" | "collections", imputationId: string) => request(`/api/v1/finance/exchange-differences/${side}/${imputationId}/reopen`, { method: "POST" }),

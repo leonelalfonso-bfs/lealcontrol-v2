@@ -180,6 +180,13 @@ public static class FinanceSchema
         ALTER TABLE finance.""CollectionReceipts"" ADD COLUMN IF NOT EXISTS ""VoidedBy"" varchar(200);
         ALTER TABLE finance.""PaymentOrderImputations"" ADD COLUMN IF NOT EXISTS ""ExchangeDifferenceArs"" numeric(18,2);
         ALTER TABLE finance.""PaymentOrderImputations"" ADD COLUMN IF NOT EXISTS ""DifferenceNoteId"" uuid;
+        ALTER TABLE finance.""CollectionReceiptImputations"" ADD COLUMN IF NOT EXISTS ""AppliedBy"" varchar(200);
+        ALTER TABLE finance.""PaymentOrderImputations"" ADD COLUMN IF NOT EXISTS ""AppliedBy"" varchar(200);
+        CREATE TABLE IF NOT EXISTS finance.""AdvanceApplications"" (
+            ""Id"" uuid PRIMARY KEY, ""TenantId"" uuid NOT NULL, ""DocumentId"" uuid NOT NULL, ""InvoiceId"" uuid NOT NULL,
+            ""InvoiceNumber"" varchar(100) NOT NULL, ""Amount"" numeric(18,2) NOT NULL, ""Currency"" varchar(3) NOT NULL,
+            ""Action"" varchar(20) NOT NULL, ""Reason"" varchar(300), ""UserName"" varchar(200) NOT NULL, ""AtUtc"" timestamptz NOT NULL);
+        CREATE INDEX IF NOT EXISTS ""IX_AdvanceApplications_Document"" ON finance.""AdvanceApplications"" (""TenantId"", ""DocumentId"");
         ALTER TABLE finance.""CollectionReceiptImputations"" ADD COLUMN IF NOT EXISTS ""DifferenceClosedReason"" varchar(300);
         ALTER TABLE finance.""CollectionReceiptImputations"" ADD COLUMN IF NOT EXISTS ""DifferenceClosedBy"" varchar(200);
         ALTER TABLE finance.""CollectionReceiptImputations"" ADD COLUMN IF NOT EXISTS ""DifferenceClosedAtUtc"" timestamptz;

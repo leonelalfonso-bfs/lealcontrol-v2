@@ -16,5 +16,9 @@ public sealed record InvoiceBalance(Guid Id, Guid PartyId, string InvoiceType, s
 public interface IInvoiceBalances
 {
     Task<IReadOnlyDictionary<Guid, InvoiceBalance>?> ReceivablesAsync(Guid tenantId, IReadOnlyCollection<Guid> invoiceIds, CancellationToken ct);
+    /// <summary>Facturas del cliente o proveedor que todavía tienen saldo, de la más vieja a la más nueva.</summary>
+    Task<IReadOnlyList<InvoiceBalance>> OpenAsync(Guid tenantId, Guid partyId, bool purchases, CancellationToken ct);
+    /// <summary>Si ya se emitió la ND o NC al cliente por la diferencia de cambio de esa imputación.</summary>
+    Task<bool> HasDifferenceNoteAsync(Guid tenantId, Guid imputationId, CancellationToken ct);
     Task<IReadOnlyDictionary<Guid, InvoiceBalance>?> PayablesAsync(Guid tenantId, IReadOnlyCollection<Guid> purchaseInvoiceIds, CancellationToken ct);
 }
