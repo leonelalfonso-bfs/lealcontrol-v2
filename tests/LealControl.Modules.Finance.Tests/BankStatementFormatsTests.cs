@@ -103,6 +103,32 @@ public sealed class BankStatementFormatsTests
         BankChargeClassifier.Classify("Servicio acreditaciones automaticas SERV ACRED AUTOMATIC").Should().Be("COMISION");
     }
 
+    [Theory]
+    [InlineData("-5.816,79", "1.100.000,00", "10-12-2026")]
+    [InlineData("-5816.79", "1100000.00", "10/12/2026")]
+    public void Bbva_csv_reads_like_its_excel(string debit, string credit, string date)
+    {
+        var text = "Empresa: ;EMPRESA INVENTADA(30712345671);;;;;;;;\r\nSaldo: ;177.449,26;;;;;;;;\r\n;;;;;;;;;\r\n"
+            + "Fecha;Fecha Valor;Concepto;Codigo;Número Documento;Oficina;Crédito;Débito;Detalle;                 \r\n"
+            + $"{date};09-12-2026;IMPUESTO LEY 09/12/26 00002;589;;81 - ROSARIO;;{debit};;Saldo Disponible: 177.449,26\r\n"
+            + $"{date};09-12-2026;DNET CREDITO NE1;983;77;587 - DATANET;{credit};;CTE 1       30712345671       CLIENTE;Saldo Disponible: 183.266,05\r\n";
+        var result = BankStatementFormats.TryParse(Encoding.GetEncoding("ISO-8859-1").GetBytes(text), "Frances.csv");
+
+        result!.Bank.Should().Be("BBVA");
+        result.Rows.Should().HaveCount(2).And.OnlyContain(r => r.Error == null && r.OperationDateUtc == new DateTime(2026, 12, 10, 0, 0, 0, DateTimeKind.Utc));
+        (result.Rows[0].Kind, result.Rows[0].Amount, result.Rows[0].BankCode).Should().Be((FinancialMovementKind.Debit, 5816.79m, "589"));
+        (result.Rows[1].Kind, result.Rows[1].Amount, result.Rows[1].ExternalReference).Should().Be((FinancialMovementKind.Credit, 1100000m, "77"));
+        // Misma leyenda que arma el Excel: lo que ya se importó por ahí no se duplica.
+        result.Rows[1].Description.Should().Be("DNET CREDITO NE1 · CTE 1       30712345671       CLIENTE");
+    }
+
+    [Fact]
+    public void A_round_amount_is_the_same_movement_whatever_its_decimals()
+    {
+        string Fingerprint(decimal amount) => FinanceImport.BuildFingerprint(Guid.Empty, new DateTime(2026, 12, 9), amount, FinancialMovementKind.Credit, null, "DNET CREDITO");
+        Fingerprint(1100000m).Should().Be(Fingerprint(1100000.00m)).And.NotBe(Fingerprint(1100000.01m));
+    }
+
     [Fact]
     public void An_unknown_file_falls_back_to_the_generic_importer()
     {

@@ -47,6 +47,9 @@ internal static partial class BankStatementFormats
             return new("Santander", Santander(lines));
         if (lines.Length > 0 && lines[0].TrimStart('\uFEFF').StartsWith("Fecha,Concepto,Nro.Cpbte.,", StringComparison.OrdinalIgnoreCase))
             return new("Credicoop", Credicoop(text));
+        // El BBVA baja la misma tabla en Excel o en CSV.
+        if (lines.FirstOrDefault(l => BbvaCsvHeader().IsMatch(l)) is { } bbva)
+            return Bbva(FinanceImport.ReadCsvRecords(text, bbva.Contains(';') ? ';' : ',').Select(r => r.Select(c => c.Trim()).ToArray()).ToList(), ArgentineAmount);
         return null;
     }
 
@@ -157,7 +160,10 @@ internal static partial class BankStatementFormats
     [GeneratedRegex(@"Ord\.:\s*(\d{11})-(.+)$", RegexOptions.IgnoreCase)]
     private static partial Regex CredicoopOrdering();
 
-    // BBVA (.xls): títulos (Empresa, Cuenta, Saldo...) y la tabla "Fecha, Fecha Valor, Concepto, Codigo, Número Documento,
+    [GeneratedRegex(@"^\uFEFF?""?Fecha""?[;,]""?Fecha Valor""?[;,]""?Concepto""?[;,]""?C[oó]digo", RegexOptions.IgnoreCase)]
+    private static partial Regex BbvaCsvHeader();
+
+    // BBVA (.xls o .csv): títulos (Empresa, Cuenta, Saldo...) y la tabla "Fecha, Fecha Valor, Concepto, Codigo, Número Documento,
     // Oficina, Crédito, Débito, Detalle"; los débitos vienen en negativo.
     private static Result? TryParseExcel(byte[] bytes)
     {
@@ -166,19 +172,24 @@ internal static partial class BankStatementFormats
         var table = new List<string[]>();
         while (reader.Read())
             table.Add(Enumerable.Range(0, reader.FieldCount).Select(i => Convert.ToString(reader.GetValue(i), CultureInfo.InvariantCulture)?.Trim() ?? "").ToArray());
-        var headerIndex = table.FindIndex(r => r.Length >= 9 && r[0] == "Fecha" && r[1] == "Fecha Valor" && r[3] == "Codigo");
+        return Bbva(table, Invariant);
+    }
+
+    private static Result? Bbva(List<string[]> table, Func<string, decimal> amount)
+    {
+        var headerIndex = table.FindIndex(r => r.Length >= 9 && r[0].TrimStart('\uFEFF') == "Fecha" && r[1] == "Fecha Valor" && (r[3] is "Codigo" or "Código"));
         if (headerIndex < 0) return null;
         var rows = new List<BankImportRow>();
         foreach (var r in table.Skip(headerIndex + 1))
         {
             if (r.All(string.IsNullOrWhiteSpace)) continue;
-            if (!DateTime.TryParseExact(r[0], "dd-MM-yyyy", Ar, DateTimeStyles.None, out var d))
+            if (r.Length < 8 || !DateTime.TryParseExact(r[0], ["dd-MM-yyyy", "d-M-yyyy", "dd/MM/yyyy", "d/M/yyyy"], Ar, DateTimeStyles.None, out var d))
             {
                 rows.Add(new(default, 0, FinancialMovementKind.Debit, string.Join(" | ", r), null, null, "Fecha inválida."));
                 continue;
             }
-            var credit = Invariant(r[6]);
-            var debit = Math.Abs(Invariant(r[7]));
+            var credit = amount(r[6]);
+            var debit = Math.Abs(amount(r[7]));
             var detail = r.Length > 8 ? r[8].Trim().TrimEnd('-').Trim() : "";
             var description = string.Join(" · ", new[] { r[2], detail }.Where(x => x.Length > 0));
             var taxId = CuitRegex().Match(description) is { Success: true } m ? m.Value : null;
@@ -209,6 +220,11 @@ internal static partial class BankStatementFormats
 
     private static decimal? AmountOrNull(string value) =>
         decimal.TryParse(value.Replace("$", "").Trim(), NumberStyles.Number, Ar, out var v) ? v : null;
+
+    /// <summary>"1.100.000,00" o, si el archivo se volvió a guardar con otra configuración, "1100000.00".</summary>
+    private static decimal ArgentineAmount(string value) =>
+        Regex.IsMatch(value, @"^-?\d+\.\d{1,2}$") ? Invariant(value)
+        : decimal.TryParse(value.Replace("$", "").Trim(), NumberStyles.Number, Ar, out var v) ? v : 0m;
 
     private static decimal Invariant(string value) =>
         decimal.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0m;
