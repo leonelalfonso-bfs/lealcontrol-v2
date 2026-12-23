@@ -144,7 +144,7 @@ public static class ChangeLog
                     ('sales.order_lines', 'OrderId'), ('sales.quote_lines', 'quote_id'), ('sales.invoice_items', 'InvoiceId'), ('sales.remito_items', 'RemitoId'),
                     ('sales.remito_returns', 'RemitoId'), ('sales.StockTransferItems', 'StockTransferId'), ('sales.ProductionBomLines', 'ProductionBomId'),
                     ('purchases.purchase_invoice_items', 'PurchaseInvoiceId'), ('purchases.purchase_order_items', 'PurchaseOrderId'),
-                    ('purchases.purchase_reception_items', 'PurchaseReceptionId'), ('purchases.purchase_request_items', 'PurchaseRequestId'),
+                    ('purchases.purchase_reception_items', 'PurchaseReceptionId'), ('purchases.purchase_invoice_receptions', 'PurchaseInvoiceId'), ('purchases.purchase_request_items', 'PurchaseRequestId'),
                     ('finance.CollectionReceiptLines', 'ReceiptId'), ('finance.CollectionReceiptImputations', 'ReceiptId'),
                     ('finance.PaymentOrderLines', 'PaymentOrderId'), ('finance.PaymentOrderImputations', 'PaymentOrderId'),
                     ('finance.PaymentBatchItems', 'BatchId'), ('finance.ExpenseReportLines', 'ReportId'),

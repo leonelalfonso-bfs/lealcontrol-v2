@@ -455,6 +455,34 @@ public sealed class SalesDbContext : DbContext, ISalesUnitOfWork
             schemaError = ex;
         }
 
+        // Una factura de compra puede tener varias recepciones: el vínculo que estaba en la factura pasa a esta tabla.
+        await Database.ExecuteSqlRawAsync(
+            """
+            DO $$
+            BEGIN
+                IF to_regclass('purchases.purchase_invoices') IS NOT NULL AND to_regclass('purchases.purchase_reception_items') IS NOT NULL THEN
+                    ALTER TABLE purchases.purchase_invoices ADD COLUMN IF NOT EXISTS "ReceptionClosed" boolean NOT NULL DEFAULT false;
+                    ALTER TABLE purchases.purchase_reception_items ADD COLUMN IF NOT EXISTS "PurchaseOrderItemId" uuid;
+                    CREATE TABLE IF NOT EXISTS purchases.purchase_invoice_receptions (
+                        "Id" uuid PRIMARY KEY,
+                        "TenantId" uuid NOT NULL,
+                        "PurchaseInvoiceId" uuid NOT NULL,
+                        "ReceptionId" uuid NOT NULL,
+                        "CreatedAtUtc" timestamp with time zone NOT NULL DEFAULT now()
+                    );
+                    CREATE UNIQUE INDEX IF NOT EXISTS "IX_purchase_invoice_receptions_PurchaseInvoiceId_ReceptionId"
+                        ON purchases.purchase_invoice_receptions ("PurchaseInvoiceId", "ReceptionId");
+                    CREATE INDEX IF NOT EXISTS "IX_purchase_invoice_receptions_ReceptionId" ON purchases.purchase_invoice_receptions ("ReceptionId");
+                    INSERT INTO purchases.purchase_invoice_receptions ("Id", "TenantId", "PurchaseInvoiceId", "ReceptionId", "CreatedAtUtc")
+                    SELECT gen_random_uuid(), i."TenantId", i."Id", i."PurchaseReceptionId", i."CreatedAtUtc"
+                      FROM purchases.purchase_invoices i
+                      JOIN purchases.purchase_receptions r ON r."Id" = i."PurchaseReceptionId"
+                    ON CONFLICT DO NOTHING;
+                END IF;
+            END $$;
+            """,
+            cancellationToken);
+
         // Aparte del script grande: sin esta columna, guardar un presupuesto responde 500.
         await Database.ExecuteSqlRawAsync(
             """

@@ -217,6 +217,16 @@ public static class PurchaseEndpoints
             return result.ToHttp();
         }).RequireAuthorization("RequirePurchases");
 
+        purchases.MapPost("/receptions/{id:guid}/unlink-invoice", async (Guid id, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new UnlinkPurchaseReceptionCommand(id), ct)).ToHttp()).RequireAuthorization("RequirePurchases");
+
+        // No va a llegar más mercadería de esta factura (o sí: se reabre).
+        purchases.MapPost("/invoices/{id:guid}/close-reception", async (Guid id, CloseReceptionBody body, HttpContext http, ISender sender, CancellationToken ct) =>
+        {
+            var user = http.User.FindFirst("name")?.Value ?? http.User.FindFirst("email")?.Value ?? "Usuario";
+            return (await sender.Send(new ClosePurchaseInvoiceReceptionCommand(id, body.Closed, body.Reason, user), ct)).ToHttp();
+        }).RequireAuthorization("RequirePurchases");
+
         // ARCA Mis Comprobantes Recibidos
         purchases.MapGet("/arca/vouchers", async (string? status, string? search, ISender sender, CancellationToken ct) =>
         {
@@ -310,6 +320,7 @@ public static class PurchaseEndpoints
     public sealed record RejectRequest(string Reason);
     public sealed record CancelPurchaseBody(string? Reason, bool VoidPaymentOrders = false);
     public sealed record LinkReceptionBody(Guid ReceptionId);
+    public sealed record CloseReceptionBody(bool Closed, string? Reason);
 
     private static async Task<IResult?> ValidateCategoryAsync(ExpenseCategoryRequest body, Guid? id, SalesDbContext db, ITenantContext tenant, CancellationToken ct)
     {

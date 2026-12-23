@@ -55,7 +55,7 @@ public static class PurchasesOperationalReset
             // La anulación de cada recepción ya baja el stock y deja el movimiento inverso en el kardex.
             foreach (var id in await scope.Receptions.Where(x => x.Status != "Cancelled").Select(x => x.Id).ToListAsync(ct))
             {
-                var cancelled = await sender.Send(new CancelPurchaseReceptionCommand(id, "Reinicio de Compras"), ct);
+                var cancelled = await sender.Send(new CancelPurchaseReceptionCommand(id, "Reinicio de Compras", EvenIfInvoiced: true), ct);
                 if (cancelled.IsFailure) return Results.Problem($"No se pudo anular una recepción: {cancelled.Error.Message}");
             }
             db.ChangeTracker.Clear();
@@ -64,6 +64,7 @@ public static class PurchasesOperationalReset
             await db.Database.ExecuteSqlInterpolatedAsync($@"DELETE FROM purchases.purchase_invoice_arca_checks
                 WHERE tenant_id = {t.Value} AND outcome <> 'Approved'", ct);
             await scope.ArcaVouchers.ExecuteDeleteAsync(ct);
+            await db.Set<PurchaseInvoiceReception>().Where(l => l.TenantId == t && purchaseInvoices.Contains(l.PurchaseInvoiceId)).ExecuteDeleteAsync(ct);
             await db.Set<PurchaseInvoiceItem>().Where(i => purchaseInvoices.Contains(i.PurchaseInvoiceId)).ExecuteDeleteAsync(ct);
             await scope.PurchaseInvoices.ExecuteDeleteAsync(ct);
             var receptions = scope.Receptions.Select(x => x.Id);
@@ -130,7 +131,8 @@ public static class PurchasesOperationalReset
         var purchaseInvoices = db.PurchaseInvoices.Where(i => i.TenantId == t);
         var protectedPurchases = purchaseInvoices.Where(i => approved.Contains(i.Id));
         var receptions = db.PurchaseReceptions.Where(r => r.TenantId == t);
-        var protectedReceptions = receptions.Where(r => protectedPurchases.Any(i => i.PurchaseReceptionId == r.Id));
+        var links = db.Set<PurchaseInvoiceReception>().Where(l => l.TenantId == t);
+        var protectedReceptions = receptions.Where(r => links.Any(l => l.ReceptionId == r.Id && approved.Contains(l.PurchaseInvoiceId)));
         var orders = db.PurchaseOrders.Where(o => o.TenantId == t);
         var vouchers = db.PurchaseArcaVouchers.Where(v => v.TenantId == t);
         var unresolvedOrConfirmed = db.FiscalAuthorizationAttempts.Where(a =>
@@ -140,7 +142,7 @@ public static class PurchasesOperationalReset
             purchaseInvoices.Where(i => !approved.Contains(i.Id)),
             orders.Where(o => !protectedPurchases.Any(i => i.PurchaseOrderId == o.Id)
                 && !protectedReceptions.Any(r => r.PurchaseOrderId == o.Id)),
-            receptions.Where(r => !protectedPurchases.Any(i => i.PurchaseReceptionId == r.Id)),
+            receptions.Where(r => !links.Any(l => l.ReceptionId == r.Id && approved.Contains(l.PurchaseInvoiceId))),
             vouchers.Where(v => !v.PurchaseInvoiceId.HasValue || !approved.Contains(v.PurchaseInvoiceId.Value)),
             db.Invoices.Where(i => i.TenantId == t && i.Cae == null && i.Status != "Authorized"
                 && !unresolvedOrConfirmed.Any(a => a.InvoiceId == i.Id)));

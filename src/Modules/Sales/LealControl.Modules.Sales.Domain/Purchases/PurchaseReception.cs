@@ -96,7 +96,8 @@ public sealed class PurchaseReception : Entity<Guid>
         string description,
         decimal quantity,
         string unitMeasure = "u",
-        string? serialNumber = null)
+        string? serialNumber = null,
+        Guid? purchaseOrderItemId = null)
     {
         var item = new PurchaseReceptionItem(
             Guid.NewGuid(),
@@ -106,7 +107,8 @@ public sealed class PurchaseReception : Entity<Guid>
             description,
             quantity,
             unitMeasure,
-            serialNumber);
+            serialNumber,
+            purchaseOrderItemId);
 
         _items.Add(item);
     }
@@ -139,7 +141,8 @@ public sealed class PurchaseReceptionItem : Entity<Guid>
         string description,
         decimal quantity,
         string unitMeasure,
-        string? serialNumber)
+        string? serialNumber,
+        Guid? purchaseOrderItemId = null)
         : base(id)
     {
         PurchaseReceptionId = purchaseReceptionId;
@@ -149,6 +152,7 @@ public sealed class PurchaseReceptionItem : Entity<Guid>
         Quantity = quantity;
         UnitMeasure = unitMeasure;
         SerialNumber = serialNumber;
+        PurchaseOrderItemId = purchaseOrderItemId;
     }
 
     public Guid PurchaseReceptionId { get; private set; }
@@ -158,4 +162,6 @@ public sealed class PurchaseReceptionItem : Entity<Guid>
     public decimal Quantity { get; private set; }
     public string UnitMeasure { get; private set; } = "u";
     public string? SerialNumber { get; private set; }
+    /// <summary>El renglón de la orden de compra que se recibió.</summary>
+    public Guid? PurchaseOrderItemId { get; private set; }
 }

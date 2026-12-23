@@ -68,13 +68,22 @@ export function PurchaseHelpPage() {
           <Step title="Cada renglón tiene que tener un producto del catálogo: sin producto no se genera stock.">Podés cargar número de serie o lote.</Step>
           <Step title="Guardá: el stock del depósito sube y queda en el Kardex como recepción." />
         </Steps>
-        <Tip>Si la orden se recibe en partes, la orden queda en <em>Recepción Parcial</em> hasta completarse.</Tip>
+        <p className="t-strong">Cuando llega en partes</p>
+        <Steps>
+          <Step title="Cargá solo lo que llegó.">Desde la orden (“📦 Recibir”) o la factura (“📦 Recibir Mercadería”) aparecen los renglones que faltan, con cuánto falta de cada uno. Si algo no llegó, sacalo con ✕.</Step>
+          <Step title="La próxima entrega: “📦 Recibir Saldo”.">Trae solo lo pendiente. La orden queda en <em>Recepción Parcial</em> hasta que llegue <strong>cada renglón</strong>; los servicios no se esperan.</Step>
+          <Step title="¿No va a llegar más?">En la orden, “Cerrar saldo”. En la factura, “No llega más”, con el motivo.</Step>
+        </Steps>
+        <p className="t-strong">Si llega de más o algo que no se pidió</p>
+        <p>El sistema avisa qué producto y cuánto sobra, y pregunta antes de ingresarlo.</p>
+        <p className="t-strong">Si la recepción está mal cargada</p>
+        <p>En Recepciones, “Anular” (devuelve el stock). Si ya está en una factura, primero “Desvincular” y después “Anular”. Una orden con mercadería recibida no se puede anular.</p>
       </ManualPart>
 
       <ManualPart id="factura" title="5. Factura del proveedor">
         <Steps>
           <Step title="Desde la recepción (“🧾 Facturar”), la factura se vincula sola y no vuelve a sumar stock." />
-          <Step title="Si cargás la factura por otro lado (“＋ Cargar Factura Manual”) y la mercadería ya entró, elegí la recepción en “Recepción ya ingresada (evita duplicar stock)”, o después en el listado con “Vincular recepción…”." />
+          <Step title="Si cargás la factura por otro lado (“＋ Cargar Factura Manual”) y la mercadería ya entró, marcá en “Recepciones de esta factura” todas las entregas que cubre (puede ser más de una), o después en el listado con “Vincular recepción…”." />
           <Step title="Completá tipo, punto de venta y número (sin valores por defecto), fechas, CAE, renglones con su IVA y percepciones." />
           <Step title="Rubro de cada renglón (Producto/Gasto del Libro IVA Compras).">
             Elegí el rubro en la columna “Rubro”; el ⚙ abre la lista para dar de alta los rubros con los mismos códigos que usa el estudio
@@ -182,7 +191,8 @@ export function PurchaseHelpPage() {
           [<>“La solicitud debe estar aprobada antes de cargar cotizaciones”</>, <>Aprobá la solicitud primero.</>],
           [<>“Cada línea debe tener un producto del catálogo…” (recepción)</>, <>Elegí el producto en cada renglón o crealo en el catálogo.</>],
           [<>“El proveedor de la factura no coincide con el de la recepción / la orden”</>, <>Revisá que sea el mismo proveedor, o vinculá la recepción correcta.</>],
-          [<>“Esa recepción ya está vinculada a otra factura” / “La factura ya tiene una recepción vinculada”</>, <>Cada recepción va con una sola factura: revisá cuál corresponde.</>],
+          [<>“La recepción … ya está vinculada a la factura …”</>, <>Cada recepción va en una sola factura (una factura sí puede tener varias). Si está en la equivocada, en Recepciones usá “Desvincular”.</>],
+          [<>“La recepción … está en la factura …” al anular</>, <>Desvinculala primero y después anulala.</>],
           [<>“La orden de compra vinculada se encuentra anulada”</>, <>Usá otra orden o cargá la factura sin vincular.</>],
           [<>“La factura está en la orden de pago …: anulá primero la orden…”</>, <>Anulá la orden de pago desde Finanzas, o confirmá anularla junto con la factura.</>],
           [<>“La factura … está anulada: no se puede pagar”</>, <>Alguien la anuló: mirá el motivo en Facturas de Compra → Ver anuladas.</>],
@@ -222,7 +232,7 @@ export function PurchaseHelpPage() {
           <li><strong>Solicitudes:</strong> Pendiente de Aprobación, Aprobada, En Orden de Compra, Rechazada.</li>
           <li><strong>Órdenes de compra:</strong> Borrador, Enviada a Proveedor, Recepción Parcial, Recibida Completa, Anulada.</li>
           <li><strong>Recepciones:</strong> Sin factura, Facturada, Anulada.</li>
-          <li><strong>Facturas de compra:</strong> Pendiente, Pago Parcial, Pagada, Anulada; y en stock: Stock Recibido, Recepción Pendiente (tiene renglones de productos que llevan stock) o Sin recepción (servicio o gasto).</li>
+          <li><strong>Facturas de compra:</strong> Pendiente, Pago Parcial, Pagada, Anulada; y en stock: Stock Recibido, Recibida en parte, Recepción Pendiente (tiene renglones de productos que llevan stock) o Sin recepción (servicio o gasto).</li>
         </ul>
       </ManualPart>
     </HelpManual>

@@ -94,8 +94,10 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   if (!response.ok) {
     const errorText = await errorBody(response);
     let message = `Error (${response.status})`;
+    let code: string | undefined;
     try {
       const parsed = JSON.parse(errorText);
+      code = parsed?.title;
       if (typeof parsed === "string") {
         message = parsed;
       } else {
@@ -104,7 +106,8 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     } catch {
       message = errorText || message;
     }
-    throw new Error(message);
+    // El código del error, para las pantallas que ofrecen confirmar y seguir.
+    throw Object.assign(new Error(message), { code });
   }
 
   if (response.status === 204) {
@@ -1109,6 +1112,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ reason, voidPaymentOrders })
     }),
+  unlinkPurchaseReception: (id: string) =>
+    request<import("./types").PurchaseReception>(`/api/v1/purchases/receptions/${id}/unlink-invoice`, { method: "POST" }),
+  closePurchaseInvoiceReception: (invoiceId: string, closed: boolean, reason?: string) =>
+    request<import("./types").PurchaseInvoice>(`/api/v1/purchases/invoices/${invoiceId}/close-reception`, { method: "POST", body: JSON.stringify({ closed, reason }) }),
   linkPurchaseInvoiceReception: (invoiceId: string, receptionId: string) =>
     request<import("./types").PurchaseInvoice>(`/api/v1/purchases/invoices/${invoiceId}/link-reception`, {
       method: "POST",

@@ -44,6 +44,33 @@ const ARCA_CODE_TYPES: Record<number, string> = {
 const money = (n: number, c = "ARS") =>
   new Intl.NumberFormat("es-AR", { style: "currency", currency: c }).format(n);
 
+type PriceRow = Pick<InvoiceRow, "productId" | "code" | "unitPrice" | "vatRate" | "expenseCategoryId">;
+
+const netPrice = (it: { unitPrice: number; discountPercent: number }) =>
+  Math.round(it.unitPrice * (1 - (it.discountPercent || 0) / 100) * 10000) / 10000;
+
+const pricesOf = (order: PurchaseOrder | null): PriceRow[] =>
+  (order?.items ?? []).map((it) => ({ productId: it.productId || undefined, code: it.code, unitPrice: netPrice(it), vatRate: it.taxRate ?? 21 }));
+
+/** Un renglón por producto con todo lo recibido, y el precio que ya se conozca. */
+function rowsOf(receptions: PurchaseReception[], prices: PriceRow[] = []): InvoiceRow[] {
+  const rows: InvoiceRow[] = [];
+  for (const it of receptions.flatMap((r) => r.items)) {
+    const same = (x: { productId?: string; code: string }) => (it.productId && x.productId ? x.productId === it.productId : x.code === it.code);
+    const row = rows.find(same);
+    if (row) {
+      row.quantity += it.quantity;
+      continue;
+    }
+    const known = prices.find(same);
+    rows.push({
+      productId: it.productId || undefined, code: it.code, description: it.description, quantity: it.quantity,
+      unitPrice: known?.unitPrice ?? 0, vatRate: known?.vatRate ?? 21, expenseCategoryId: known?.expenseCategoryId
+    });
+  }
+  return rows;
+}
+
 export function PurchaseInvoiceFormPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -91,7 +118,9 @@ export function PurchaseInvoiceFormPage() {
   const [notes, setNotes] = useState("");
   const [arcaVoucherId, setArcaVoucherId] = useState<string | null>(arcaIdParam);
   const [purchaseOrderId, setPurchaseOrderId] = useState<string | null>(orderIdParam);
-  const [purchaseReceptionId, setPurchaseReceptionId] = useState<string | null>(receptionIdParam);
+  /** Precios de la orden: no se pierden al marcar y desmarcar entregas. */
+  const [orderPrices, setOrderPrices] = useState<PriceRow[]>([]);
+  const [receptionIds, setReceptionIds] = useState<string[]>(receptionIdParam ? [receptionIdParam] : []);
 
   const [items, setItems] = useState<InvoiceRow[]>([
     { code: "COMPRA", description: "Insumos / Servicios Generales", quantity: 1, unitPrice: 0, vatRate: 21 }
@@ -101,25 +130,17 @@ export function PurchaseInvoiceFormPage() {
     async function loadData() {
       try {
         setLoading(true);
-        const [sups, prods, receptions, invoices, cats] = await Promise.all([
+        const [sups, prods, receptions, cats] = await Promise.all([
           api.listSuppliers().catch(() => []),
           api.listProducts().catch(() => []),
           api.listPurchaseReceptions().catch(() => []),
-          api.listPurchaseInvoices().catch(() => []),
           api.listExpenseCategories().catch(() => [])
         ]);
         setCategories(cats);
         setSuppliers(sups);
         setProducts(prods);
 
-        const linkedReceptionIds = new Set(
-          invoices
-            .filter((inv) => inv.status !== "Cancelled" && inv.purchaseReceptionId)
-            .map((inv) => inv.purchaseReceptionId as string)
-        );
-        const openReceptions = receptions.filter(
-          (r) => r.status !== "Cancelled" && !linkedReceptionIds.has(r.id)
-        );
+        const openReceptions = receptions.filter((r) => r.status !== "Cancelled" && !r.invoices?.length);
         setAvailableReceptions(openReceptions);
 
         // Pre-fill from ARCA Voucher
@@ -167,7 +188,7 @@ export function PurchaseInvoiceFormPage() {
             openReceptions.find((r) => r.id === receptionIdParam) ||
             receptions.find((r) => r.id === receptionIdParam);
           if (rec) {
-            setPurchaseReceptionId(rec.id);
+            setReceptionIds([rec.id]);
             setSelectedSupplierId(rec.supplierId);
             setSupplierName(rec.supplierName);
             const matchedSup = sups.find((s) => s.id === rec.supplierId);
@@ -176,18 +197,14 @@ export function PurchaseInvoiceFormPage() {
               setSupplierTaxCondition(matchedSup.taxCondition || "ResponsableInscripto");
             }
             if (rec.purchaseOrderId) setPurchaseOrderId(rec.purchaseOrderId);
-            if (rec.items && rec.items.length > 0) {
-              setItems(
-                rec.items.map((it) => ({
-                  productId: it.productId || undefined,
-                  code: it.code,
-                  description: it.description,
-                  quantity: it.quantity,
-                  unitPrice: 0,
-                  vatRate: 21
-                }))
-              );
+            // El precio, de la orden de compra si vino de una.
+            const ord = rec.purchaseOrderId ? await api.getPurchaseOrder(rec.purchaseOrderId).catch(() => null) : null;
+            if (ord) {
+              setCurrency(ord.currency);
+              setExchangeRate(ord.exchangeRate);
             }
+            setOrderPrices(pricesOf(ord));
+            if (rec.items?.length) setItems(rowsOf([rec], pricesOf(ord)));
           }
         } else if (orderIdParam) {
           try {
@@ -205,13 +222,18 @@ export function PurchaseInvoiceFormPage() {
                   code: it.code,
                   description: it.description,
                   quantity: it.quantity,
-                  unitPrice: it.unitPrice,
-                  vatRate: it.taxRate || 21
+                  unitPrice: netPrice(it),
+                  vatRate: it.taxRate ?? 21
                 }))
               );
             }
-            const openForOrder = openReceptions.find((r) => r.purchaseOrderId === orderIdParam);
-            if (openForOrder) setPurchaseReceptionId(openForOrder.id);
+            setOrderPrices(pricesOf(ord));
+            // Si ya entró mercadería sin facturar, se factura esa; si no, la orden completa.
+            const openForOrder = openReceptions.filter((r) => r.purchaseOrderId === orderIdParam);
+            if (openForOrder.length > 0) {
+              setReceptionIds(openForOrder.map((r) => r.id));
+              setItems(rowsOf(openForOrder, pricesOf(ord)));
+            }
           } catch {
             // ignore
           }
@@ -230,38 +252,26 @@ export function PurchaseInvoiceFormPage() {
     (r) => !selectedSupplierId || r.supplierId === selectedSupplierId
   );
 
-  const handleReceptionChange = (recId: string) => {
-    if (!recId) {
-      setPurchaseReceptionId(null);
-      return;
+  const toggleReception = (rec: PurchaseReception, checked: boolean) => {
+    const ids = checked ? [...receptionIds, rec.id] : receptionIds.filter((id) => id !== rec.id);
+    setReceptionIds(ids);
+    if (checked) {
+      setSelectedSupplierId(rec.supplierId);
+      setSupplierName(rec.supplierName);
+      const matchedSup = suppliers.find((s) => s.id === rec.supplierId);
+      if (matchedSup) {
+        setSupplierDocument(matchedSup.documentNumber || "");
+        setSupplierTaxCondition(matchedSup.taxCondition || "ResponsableInscripto");
+      }
+      if (rec.purchaseOrderId && !purchaseOrderId) setPurchaseOrderId(rec.purchaseOrderId);
     }
-    const rec = availableReceptions.find((r) => r.id === recId);
-    if (!rec) return;
-    setPurchaseReceptionId(rec.id);
-    setSelectedSupplierId(rec.supplierId);
-    setSupplierName(rec.supplierName);
-    const matchedSup = suppliers.find((s) => s.id === rec.supplierId);
-    if (matchedSup) {
-      setSupplierDocument(matchedSup.documentNumber || "");
-      setSupplierTaxCondition(matchedSup.taxCondition || "ResponsableInscripto");
-    }
-    if (rec.purchaseOrderId) setPurchaseOrderId(rec.purchaseOrderId);
-    const isDefaultCompraRow =
-      items.length === 1 &&
-      items[0].code === "COMPRA" &&
-      Number(items[0].unitPrice) === 0;
-    if (isDefaultCompraRow && rec.items && rec.items.length > 0) {
-      setItems(
-        rec.items.map((it) => ({
-          productId: it.productId || undefined,
-          code: it.code,
-          description: it.description,
-          quantity: it.quantity,
-          unitPrice: 0,
-          vatRate: 21
-        }))
-      );
-    }
+    // Los renglones siguen a las recepciones elegidas, sin tocar lo que se cargó a mano.
+    const before = rowsOf(availableReceptions.filter((r) => receptionIds.includes(r.id)));
+    const blank = items.length === 1 && items[0].code === "COMPRA" && Number(items[0].unitPrice) === 0;
+    const untouched = blank || (items.length === before.length && items.every((it, i) =>
+      it.code === before[i].code && Number(it.quantity) === before[i].quantity));
+    const chosen = availableReceptions.filter((r) => ids.includes(r.id));
+    if (untouched && chosen.length > 0) setItems(rowsOf(chosen, [...items, ...orderPrices]));
   };
 
   const handleSupplierChange = (supId: string) => {
@@ -272,12 +282,8 @@ export function PurchaseInvoiceFormPage() {
       setSupplierDocument(sup.documentNumber || "");
       setSupplierTaxCondition(sup.taxCondition || "ResponsableInscripto");
     }
-    if (purchaseReceptionId) {
-      const rec = availableReceptions.find((r) => r.id === purchaseReceptionId);
-      if (rec && rec.supplierId !== supId) {
-        setPurchaseReceptionId(null);
-      }
-    }
+    // Las recepciones de otro proveedor no van en esta factura.
+    setReceptionIds((ids) => ids.filter((id) => availableReceptions.find((r) => r.id === id)?.supplierId === supId));
   };
 
   const handleProductSelect = (index: number, prodId: string) => {
@@ -365,7 +371,7 @@ export function PurchaseInvoiceFormPage() {
         pointOfSale: Number.isFinite(pos) ? pos : 0,
         invoiceNumber: Number.isFinite(invNum) ? invNum : 0,
         purchaseOrderId: purchaseOrderId || null,
-        purchaseReceptionId: purchaseReceptionId || null,
+        purchaseReceptionIds: receptionIds,
         supplierId: selectedSupplierId || "00000000-0000-0000-0000-000000000000",
         supplierName,
         supplierDocument,
@@ -536,24 +542,31 @@ export function PurchaseInvoiceFormPage() {
 
             <div style={{ marginBottom: "16px" }}>
               <label>
-                Recepción ya ingresada (evita duplicar stock)
+                Recepciones de esta factura (evita duplicar stock)
               </label>
-              <select
-                value={purchaseReceptionId || ""}
-                onChange={(e) => handleReceptionChange(e.target.value)}
-                style={{ width: "100%" }}
-              >
-                <option value="">— Sin vincular —</option>
-                {receptionsForSupplier.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.receptionNumber}
-                    {r.supplierRemitoNumber ? ` · Remito ${r.supplierRemitoNumber}` : ""}
-                    {` · ${businessDate(r.receptionDate)}`}
-                  </option>
-                ))}
-              </select>
+              {receptionsForSupplier.length === 0 ? (
+                <p className="muted t-small" style={{ margin: 0 }}>
+                  {selectedSupplierId ? "Este proveedor no tiene recepciones sin factura." : "No hay recepciones sin factura."}
+                </p>
+              ) : (
+                <div style={{ maxHeight: 180, overflowY: "auto", display: "grid", gap: 4 }}>
+                  {receptionsForSupplier.map((r) => (
+                    <label key={r.id} style={{ display: "flex", flexDirection: "row", gap: 8, alignItems: "center", margin: 0, cursor: "pointer" }}>
+                      <input type="checkbox" style={{ width: 18, height: 18, flex: "none" }} checked={receptionIds.includes(r.id)}
+                        onChange={(e) => toggleReception(r, e.target.checked)} />
+                      <span className="t-small">
+                        <strong className="t-mono">{r.receptionNumber}</strong>
+                        {r.supplierRemitoNumber ? ` · Remito ${r.supplierRemitoNumber}` : ""}
+                        {` · ${businessDate(r.receptionDate)}`}
+                        {!selectedSupplierId && ` · ${r.supplierName}`}
+                        {` · ${r.items.map((i) => `${i.quantity.toLocaleString("es-AR", { maximumFractionDigits: 3 })} ${i.code}`).join(", ")}`}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
               <p className="muted t-small" style={{ marginTop: "4px", marginBottom: 0 }}>
-                Si la mercadería ya entró por remito, vinculá esa recepción. No vuelvas a recibir.
+                Marcá todas las entregas que cubre la factura. Lo que ya entró no se vuelve a recibir.
               </p>
             </div>
 
@@ -689,7 +702,7 @@ export function PurchaseInvoiceFormPage() {
                           // Vacío mientras se escribe (antes volvía solo a 1 y no se podía borrar); admite decimales.
                           value={it.quantity === 0 ? "" : it.quantity}
                           onChange={(e) => handleItemChange(idx, "quantity", e.target.value === "" ? 0 : parseFloat(e.target.value) || 0)}
-                         style={{ width: "100%" }}/>
+                         style={{ width: "100%", minWidth: 84 }}/>
                       </td>
                       <td>
                         <input className="t-right t-mono t-small"
@@ -807,10 +820,10 @@ export function PurchaseInvoiceFormPage() {
                 </span>
               </div>
 
-              {purchaseReceptionId && (
+              {receptionIds.length > 0 && (
                 <div className="t-ok t-small t-strong"
                  style={{ marginBottom: "12px", padding: "10px 12px", borderRadius: "8px", background: "rgba(16, 185, 129, 0.12)", border: "1px solid #6ee7b7" }}>
-                  Stock ya vinculado a recepción — no se pedirá recibir de nuevo
+                  Lo de {receptionIds.length === 1 ? "esa recepción" : `esas ${receptionIds.length} recepciones`} ya está en stock: no se vuelve a ingresar
                 </div>
               )}
 
