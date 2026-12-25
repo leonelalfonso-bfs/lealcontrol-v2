@@ -542,6 +542,7 @@ export const ProductsPage: React.FC = () => {
                       <td className="t-right">
                         <div style={{ display: "flex", gap: "6px", justifyContent: "flex-end" }}>
                           {item.type !== "Service" && item.trackStock && (
+                            <>
                             <button
                               type="button"
                               title="Cargar o corregir el stock"
@@ -553,6 +554,19 @@ export const ProductsPage: React.FC = () => {
                             >
                               ⚖️ Recuento
                             </button>
+                            <button
+                              type="button"
+                              title="¿Dónde se usó?"
+                              aria-label="¿Dónde se usó?"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigate(`/inventario?usos=${item.id}`);
+                              }}
+                              className="btn ghost compact"
+                            >
+                              📜
+                            </button>
+                            </>
                           )}
                           <button
                             type="button"

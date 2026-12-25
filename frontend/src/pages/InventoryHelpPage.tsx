@@ -8,7 +8,7 @@ const SECTIONS = [
   { id: "movimientos", title: "De dónde salen los movimientos de stock" },
   { id: "recuento", title: "Recuento y ajuste" },
   { id: "transferencias", title: "Transferencias entre depósitos" },
-  { id: "kardex", title: "Kardex y trazabilidad" },
+  { id: "kardex", title: "¿Dónde se usó cada producto?" },
   { id: "reposicion", title: "Stock mínimo y reabastecimiento" },
   { id: "problemas", title: "Cuando el sistema no te deja" }
 ];
@@ -69,21 +69,21 @@ export function InventoryHelpPage() {
           <li><strong>⚖️ Ajuste Conteo Físico</strong>: recuentos (ver punto 5).</li>
         </ul>
         <p style={{ margin: 0 }}>
-          El stock de un producto es siempre la <strong>suma de sus depósitos</strong>: lo que ves en el catálogo, en el depósito y en el Kardex coincide.
+          El stock de un producto es siempre la <strong>suma de sus depósitos</strong>: lo que ves en el catálogo, en el depósito y en “¿Dónde se usó?” coincide.
           Las ventas salen del almacén principal. Los servicios no llevan stock ni aparecen acá.
         </p>
         <p style={{ margin: 0 }}>
           <strong>Si falta mercadería</strong>, el remito y la factura directa avisan cuánto sale y cuánto hay, y vos decidís si seguís. Si seguís, el stock queda en negativo:
           es lo que falta cargar. Se corrige con la recepción de compra, una transferencia o un recuento.
         </p>
-        <Tip>Cada movimiento queda en el Kardex con su comprobante de origen: así siempre se puede explicar por qué cambió el stock.</Tip>
+        <Tip>Cada movimiento queda en “📜 ¿Dónde se usó?” con su comprobante de origen: así siempre se puede explicar por qué cambió el stock.</Tip>
       </ManualPart>
 
       <ManualPart id="recuento" title="5. Recuento y ajuste">
         <Steps>
           <Step title="Tocá “⚖️ Recuento” en el artículo, desde Stock y depósitos o desde el Catálogo.">Así se carga también el stock inicial: poné lo que contaste, no lo que se suma.</Step>
           <Step title="Cargá la cantidad física contada y el motivo. Si el producto lo pide, número de serie o lote." />
-          <Step title="Guardá: el stock pasa a ser el contado y la diferencia queda en el Kardex como ajuste.">El recuento es del depósito elegido: los demás no cambian.</Step>
+          <Step title="Guardá: el stock pasa a ser el contado y la diferencia queda registrada como recuento.">El recuento es del depósito elegido: los demás no cambian.</Step>
         </Steps>
       </ManualPart>
 
@@ -94,11 +94,21 @@ export function InventoryHelpPage() {
         </Steps>
       </ManualPart>
 
-      <ManualPart id="kardex" title="7. Kardex y trazabilidad">
-        <p style={{ margin: 0 }}>
-          “📜 Kardex & Trazabilidad” muestra todos los movimientos, con filtros por depósito, artículo y tipo de operación: cantidad, stock anterior y nuevo,
-          comprobante de origen, números de serie y lote, y quién lo hizo.
+      <ManualPart id="kardex" title="7. ¿Dónde se usó cada producto?">
+        <Steps>
+          <Step title="En “Stock y depósitos” o en el catálogo, tocá 📜 en el producto.">
+            Se ve cada entrada y salida: la fecha, para quién fue, los comprobantes (se abren con un clic) y cuántos quedaban.
+          </Step>
+          <Step title="Arriba están los totales por motivo.">Compra, venta, servicio, garantía, cortesía, uso interno y recuento. Tocá uno para ver solo esos.</Step>
+          <Step title="Filtrá por cliente, número de serie, depósito o fechas.">“Año …” elige el año completo. “↓ Exportar Excel” baja lo que se ve.</Step>
+        </Steps>
+        <p>Lo mismo desde el cliente: en su ficha, <strong>“📦 Productos entregados”</strong> muestra todo lo que se le vendió o se le puso.</p>
+        <p>
+          <strong>La fecha es la del comprobante, no la de carga.</strong> Un remito del 30/12 cargado el 3/1 cuenta en diciembre. Al pie de cada renglón se ve quién lo cargó y cuándo.
+          Una anulación lleva la fecha del comprobante anulado, así el año cierra bien.
         </p>
+        <p>“Quedan” puede dar negativo en fechas anteriores al stock inicial: el sistema todavía no sabía cuántos había.</p>
+        <Tip>El número de serie aparece si se cargó al recibir la mercadería o al cerrar la orden de servicio.</Tip>
       </ManualPart>
 
       <ManualPart id="reposicion" title="8. Stock mínimo y reabastecimiento">
@@ -115,7 +125,7 @@ export function InventoryHelpPage() {
           [<>“El código SKU y el nombre del producto son obligatorios”</>, <>Completá ambos campos en la pestaña General.</>],
           [<>“En … hay …: no se pueden transferir …”</>, <>Una transferencia no puede sacar más de lo que hay en el origen. Hacé primero el recuento de ese depósito.</>],
           [<>El stock está en negativo</>, <>Salió más de lo que había cargado. Cargá la recepción que falta o hacé un recuento.</>],
-          [<>El stock no coincide con el estante</>, <>Mirá el Kardex del artículo para ver qué movimiento lo cambió; si hace falta, hacé un recuento.</>]
+          [<>El stock no coincide con el estante</>, <>Mirá “📜 ¿Dónde se usó?” del artículo para ver qué movimiento lo cambió; si hace falta, hacé un recuento.</>]
         ]} />
       </ManualPart>
     </HelpManual>

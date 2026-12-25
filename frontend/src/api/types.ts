@@ -859,27 +859,41 @@ export type StockTransfer = {
   createdAtUtc: string;
 };
 
-export type StockMovement = {
+export type StockTraceKind = "Purchase" | "Sale" | "Service" | "Warranty" | "Courtesy" | "Internal" | "Count" | "Transfer" | "Other";
+
+/** Un movimiento de stock con la fecha de su comprobante, para quién fue y lo que quedó después. */
+export type StockTraceRow = {
   id: string;
+  day: string;
+  loadedAtUtc: string;
   productId: string;
   productCode: string;
   productName: string;
-  warehouseId?: string | null;
-  warehouseName: string;
+  kind: StockTraceKind;
   movementType: string;
   quantity: number;
-  previousPhysicalStock: number;
-  newPhysicalStock: number;
-  unitCostArs?: number | null;
-  unitCostUsd?: number | null;
+  balance: number;
+  isFirst: boolean;
+  partyKind?: "Customer" | "Supplier" | null;
+  partyId?: string | null;
+  partyName?: string | null;
+  warehouseName: string;
+  documentType?: string | null;
+  documentId?: string | null;
+  documentNumber?: string | null;
+  serviceOrderId?: string | null;
+  serviceOrderNumber?: number | null;
+  remitoId?: string | null;
+  remitoNumber?: string | null;
+  invoiceId?: string | null;
+  invoiceNumber?: string | null;
   serialNumbers?: string | null;
   lotNumber?: string | null;
-  referenceType?: string | null;
-  referenceNumber?: string | null;
   operatorName?: string | null;
   notes?: string | null;
-  createdAtUtc: string;
 };
+
+export type StockTraceResult = { rows: StockTraceRow[]; totals: { kind: StockTraceKind; quantity: number }[]; truncated: boolean };
 
 export type ProductSupplier = {
   id: string;
