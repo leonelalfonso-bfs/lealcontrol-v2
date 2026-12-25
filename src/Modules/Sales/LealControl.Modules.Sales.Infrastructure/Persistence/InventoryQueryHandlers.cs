@@ -208,6 +208,11 @@ internal sealed class InventoryQueryHandlers
         // El recuento es de un depósito: los demás no cambian.
         var prevStock = await StockLedger.OnHandAsync(_dbContext, tenantId, request.ProductId, request.WarehouseId, cancellationToken);
         var diff = request.NewPhysicalStock - prevStock;
+        var reason = request.Reason ?? StockAdjustReasons.Count;
+        if (StockAdjustReasons.OnlyOut.Contains(reason) && diff >= 0)
+            return Result<StockItemDto>.Failure(Error.Validation("Sales.Stock.ReasonOut", $"Con ese motivo el stock tiene que bajar: hay {prevStock:0.###} y pusiste {request.NewPhysicalStock:0.###}. Poné cuántos quedan."));
+        if (StockAdjustReasons.NeedsDetail.Contains(reason) && string.IsNullOrWhiteSpace(request.ReasonNotes))
+            return Result<StockItemDto>.Failure(Error.Validation("Sales.Stock.ReasonDetail", reason == StockAdjustReasons.Internal ? "Escribí dónde o para qué se usó." : "Escribí qué pasó."));
 
         var isCostUsd = product.PurchaseCurrency is CurrencyCode.USD_BILLETE or CurrencyCode.USD_DIVISA;
         var isPriceUsd = product.SaleCurrency is CurrencyCode.USD_BILLETE or CurrencyCode.USD_DIVISA;
@@ -216,9 +221,9 @@ internal sealed class InventoryQueryHandlers
         var priceArs = product.SaleCurrency == CurrencyCode.ARS ? product.BasePrice : 0;
         var priceUsd = isPriceUsd ? product.BasePrice : 0;
 
-        var stock = await StockLedger.MoveAsync(_dbContext, tenantId, new StockChange(request.ProductId, "PhysicalCountAdjustment", diff, request.WarehouseId, request.WarehouseName,
+        var stock = await StockLedger.MoveAsync(_dbContext, tenantId, new StockChange(request.ProductId, "Adjust" + reason, diff, request.WarehouseId, request.WarehouseName,
             null, "PhysicalCount", $"Ajuste Conteo Físico ({product.Code})", request.OperatorName ?? "Operador Logística",
-            request.ReasonNotes ?? (diff >= 0 ? $"Sobrante de {diff} u. por recuento físico" : $"Faltante de {Math.Abs(diff)} u. por recuento físico"),
+            !string.IsNullOrWhiteSpace(request.ReasonNotes) ? request.ReasonNotes.Trim() : (diff >= 0 ? $"Sobrante de {diff} u. por recuento físico" : $"Faltante de {Math.Abs(diff)} u. por recuento físico"),
             request.SerialNumbers, request.LotNumber, costArs, costUsd), cancellationToken);
         if (stock is null) return Result<StockItemDto>.Failure(Error.Validation("Sales.Stock.NotTracked", $"\"{product.Name}\" no lleva control de stock."));
         stock.SetMinimum(request.MinimumStock, request.WarehouseLocation);

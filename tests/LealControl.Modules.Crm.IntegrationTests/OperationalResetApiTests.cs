@@ -33,7 +33,7 @@ public sealed class OperationalResetApiTests : IAsyncLifetime
             code = "RST-1", name = "Producto reinicio", type = "Product", saleCurrency = "ARS", basePrice = 100m, purchaseCurrency = "ARS",
             costPrice = 50m, taxRate = 21m, trackStock = true, minStock = 0m, baseUnit = "UN", hasSerialNumber = false, trackLot = false
         }))).GetProperty("id").GetGuid();
-        await Json(await client.PostAsJsonAsync("/api/v1/sales/inventory/adjust", new { productId, newPhysicalStock = 10m, minimumStock = 0m }));
+        await Json(await client.PostAsJsonAsync("/api/v1/sales/inventory/adjust", new { productId, newPhysicalStock = 10m, minimumStock = 0m, reason = "Count" }));
 
         var supplierId = Guid.NewGuid();
         await Json(await client.PostAsJsonAsync("/api/v1/purchases/receptions", new

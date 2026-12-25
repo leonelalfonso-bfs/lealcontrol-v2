@@ -941,6 +941,7 @@ export const api = {
     warehouseId?: string;
     warehouseName?: string;
     warehouseLocation?: string;
+    reason: string;
     reasonNotes?: string;
     operatorName?: string;
     serialNumbers?: string;
@@ -967,6 +968,8 @@ export const api = {
   receiveStockTransfer: (id: string, operatorName?: string) =>
     request<import("./types").StockTransfer>(`/api/v1/sales/inventory/transfers/${id}/receive`, { method: "POST", body: JSON.stringify({ operatorName }) }),
 
+  stockAnnualReport: (from: string, to: string, usdRate?: number) =>
+    request<import("./types").StockReport>(`/api/v1/sales/inventory/annual-report?from=${from}&to=${to}${usdRate ? `&usdRate=${usdRate}` : ""}`),
   stockTrace: (filter: Record<string, string | number | undefined>) => {
     const q = new URLSearchParams(Object.entries(filter).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)]));
     return request<import("./types").StockTraceResult>(`/api/v1/sales/inventory/trace?${q}`);

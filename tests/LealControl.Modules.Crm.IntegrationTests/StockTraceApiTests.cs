@@ -71,7 +71,7 @@ public sealed class StockTraceApiTests : IAsyncLifetime
             legalName = "Molinos del Sur SA", documentType = "Cuit", documentNumber = "20123456786",
             taxCondition = "ResponsableInscripto", iibbRegime = "Local", isCustomer = true, isSupplier = false
         }));
-        await Post("/api/v1/sales/inventory/adjust", new { productId = cell, newPhysicalStock = 10m, minimumStock = 0m });
+        await Post("/api/v1/sales/inventory/adjust", new { productId = cell, newPhysicalStock = 10m, minimumStock = 0m, reason = "Initial" });
         var supplier = Guid.NewGuid();
         await Post("/api/v1/purchases/receptions", new
         {
@@ -89,7 +89,7 @@ public sealed class StockTraceApiTests : IAsyncLifetime
             false, new { productId = cell, quantity = 1m });
 
         var (rows, totals) = await Trace($"productId={cell}");
-        Assert.Equal(new Dictionary<string, decimal> { ["Count"] = 10m, ["Purchase"] = 5m, ["Sale"] = -2m, ["Service"] = -3m, ["Courtesy"] = -1m, ["Internal"] = -1m }, totals);
+        Assert.Equal(new Dictionary<string, decimal> { ["Initial"] = 10m, ["Purchase"] = 5m, ["Sale"] = -2m, ["Service"] = -3m, ["Courtesy"] = -1m, ["Internal"] = -1m }, totals);
         Assert.Equal(8m, totals.Values.Sum());
         Assert.Equal(6, rows.Count);
 
@@ -100,7 +100,6 @@ public sealed class StockTraceApiTests : IAsyncLifetime
         Assert.Equal(visit, Id(service, "serviceOrderId"));
         Assert.NotNull(Text(service, "remitoNumber"));
         Assert.Equal(("Supplier", "Proveedor Ficticio"), (Text(rows.Single(r => Text(r, "kind") == "Purchase"), "partyKind"), Text(rows.Single(r => Text(r, "kind") == "Purchase"), "partyName")));
-        Assert.True(rows.Single(r => Text(r, "kind") == "Count").GetProperty("isFirst").GetBoolean());
         // Lo que quedó después de cada uno cierra con el stock de hoy.
         Assert.Equal(8m, rows[0].GetProperty("balance").GetDecimal());
 
@@ -115,7 +114,7 @@ public sealed class StockTraceApiTests : IAsyncLifetime
     public async Task What_is_undone_nets_to_zero_on_the_day_of_its_document()
     {
         var cell = await Product("CELDA");
-        await Post("/api/v1/sales/inventory/adjust", new { productId = cell, newPhysicalStock = 5m, minimumStock = 0m });
+        await Post("/api/v1/sales/inventory/adjust", new { productId = cell, newPhysicalStock = 5m, minimumStock = 0m, reason = "Initial" });
         var remito = Id(await Remito(Guid.NewGuid(), cell, 2m, "2026-10-30"));
         // Prevista para el año que viene, pero ya salió: cuenta el día en que se cargó.
         await Remito(Guid.NewGuid(), cell, 1m, "2099-01-10");
@@ -127,6 +126,68 @@ public sealed class StockTraceApiTests : IAsyncLifetime
         var all = await Trace($"productId={cell}");
         Assert.Equal(-1m, all.Totals["Sale"]);
         Assert.DoesNotContain(all.Rows, r => Text(r, "day")!.StartsWith("2099"));
-        Assert.Single((await Trace($"productId={cell}&kind=Count")).Rows);
+        Assert.Single((await Trace($"productId={cell}&kind=Initial")).Rows);
+    }
+
+    private Task<HttpResponseMessage> Adjust(Guid product, decimal stock, string? reason, string? detail = null) =>
+        _client.PostAsJsonAsync("/api/v1/sales/inventory/adjust", new { productId = product, newPhysicalStock = stock, minimumStock = 0m, reason, reasonNotes = detail });
+
+    [Fact]
+    public async Task A_manual_adjustment_always_says_why()
+    {
+        var cell = await Product("CELDA");
+        async Task Rejected(decimal stock, string? reason, string? detail, string says)
+        {
+            var response = await Adjust(cell, stock, reason, detail);
+            Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Contains(says, await response.Content.ReadAsStringAsync());
+        }
+        await Rejected(5m, null, null, "motivo");
+        await Rejected(5m, "Production", null, "motivo");
+        await Json(await Adjust(cell, 5m, "Initial"));
+        await Rejected(4m, "Internal", " ", "para qu");
+        await Rejected(6m, "Breakage", "se cayó", "tiene que bajar");
+        await Json(await Adjust(cell, 4m, "Internal", "Banco de pruebas"));
+        await Json(await Adjust(cell, 3m, "Breakage", "Se cayó"));
+
+        var (rows, totals) = await Trace($"productId={cell}");
+        Assert.Equal(new Dictionary<string, decimal> { ["Initial"] = 5m, ["Internal"] = -1m, ["Breakage"] = -1m }, totals);
+        Assert.Equal("Banco de pruebas", Text(rows.Single(r => Text(r, "kind") == "Internal"), "notes"));
+    }
+
+    [Fact]
+    public async Task The_annual_report_closes_in_units_and_pesos_and_matches_accounting()
+    {
+        var cell = await Product("CELDA");
+        await Json(await Adjust(cell, 10m, "Initial"));                 // 2/10/2026 a $500 (costo del producto)
+        await Remito(Guid.NewGuid(), cell, 2m, "2025-12-30");           // cargado en 2026, pero es de 2025
+        await Remito(Guid.NewGuid(), cell, 3m, "2026-09-10");
+        await Post("/api/v1/purchases/invoices", new
+        {
+            invoiceType = "A", pointOfSale = 9, invoiceNumber = 77L, supplierId = Guid.NewGuid(), supplierName = "Proveedor",
+            supplierDocument = "30111222333", supplierTaxCondition = "ResponsableInscripto", issueDate = "2026-09-15", dueDate = "2026-09-30",
+            currency = "ARS", exchangeRate = 1m, iibbPerception = 0m, ivaPerception = 0m, otherTaxes = 0m,
+            items = new[] { new { productId = cell, code = "CELDA", description = "Celda", quantity = 1m, unitPrice = 800m, vatRate = 21m } }
+        });
+
+        var report = await Json(await _client.GetAsync("/api/v1/sales/inventory/annual-report?from=2026-01-01&to=2026-12-31"));
+        var line = Assert.Single(report.GetProperty("products").EnumerateArray().ToList());
+        decimal N(string name) => line.GetProperty(name).GetDecimal();
+        var moves = line.GetProperty("moves").EnumerateArray().ToDictionary(m => m.GetProperty("kind").GetString()!, m => (m.GetProperty("quantity").GetDecimal(), m.GetProperty("value").GetDecimal()));
+        Assert.Equal(-2m, N("openingQuantity"));
+        Assert.Equal(0m, N("openingValue"));                            // un faltante no vale en negativo
+        Assert.Equal((10m, 8000m), moves["Initial"]);                   // ya después de la factura de $800
+        Assert.Equal((-3m, -1500m), moves["Sale"]);                     // antes de la factura: $500
+        Assert.Equal(N("closingQuantity"), N("openingQuantity") + moves.Values.Sum(m => m.Item1));
+        Assert.Equal(N("closingValue"), N("openingValue") + moves.Values.Sum(m => m.Item2) + N("priceDifference"));
+        Assert.DoesNotContain(report.GetProperty("movements").EnumerateArray(), m => Text(m.GetProperty("row"), "day")!.StartsWith("2025"));
+
+        var valued = await Post("/api/v1/accounting/inventory-valuation/preview", new { date = "2026-12-31" });
+        Assert.Equal(valued.GetProperty("inventoryValue").GetDecimal(), N("closingValue"));
+
+        // En 2025 solo está el remito de diciembre.
+        var before = await Json(await _client.GetAsync("/api/v1/sales/inventory/annual-report?from=2025-01-01&to=2025-12-31"));
+        Assert.Equal(-2m, before.GetProperty("products")[0].GetProperty("closingQuantity").GetDecimal());
+        Assert.Single(before.GetProperty("movements").EnumerateArray());
     }
 }

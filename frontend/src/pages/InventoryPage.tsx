@@ -4,11 +4,21 @@ import { useAuth } from "../context/AuthContext";
 import { api } from "../api/client";
 import { ExcelToolbar } from "../components/ExcelTools";
 import { type StockItem, type Warehouse, type StockTransfer, type Product } from "../api/types";
+import { StockAnnualReport } from "../components/StockAnnualReport";
 import { StockTrace } from "../components/StockTrace";
 import { SearchField } from "../components/ui/SearchField";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 
-type TabMode = "stock" | "transfers" | "kardex" | "warehouses";
+type TabMode = "stock" | "transfers" | "kardex" | "report" | "warehouses";
+
+const ADJUST_REASONS: { value: string; label: string; ask?: string; example?: string }[] = [
+  { value: "Initial", label: "🏁 Stock inicial (primera carga)" },
+  { value: "Count", label: "⚖️ Recuento (conté y había otra cantidad)" },
+  { value: "Internal", label: "🏠 Uso interno", ask: "¿Dónde o para qué se usó?", example: "Balanza del taller, banco de pruebas…" },
+  { value: "Breakage", label: "💥 Rotura", ask: "¿Qué pasó?", example: "Se golpeó en el traslado…" },
+  { value: "Loss", label: "❓ Pérdida o faltante", ask: "¿Qué pasó?", example: "No aparece desde el servicio de…" },
+  { value: "LoadError", label: "✏️ Error de carga", ask: "¿Qué estaba mal?", example: "Se cargaron 10 y eran 1…" }
+];
 
 export function InventoryPage() {
   const [activeTab, setActiveTab] = useState<TabMode>("stock");
@@ -51,6 +61,7 @@ export function InventoryPage() {
   const [operatorName, setOperatorName] = useState("");
   const [serialNumbers, setSerialNumbers] = useState("");
   const [lotNumber, setLotNumber] = useState("");
+  const [reason, setReason] = useState("");
   const [reasonNotes, setReasonNotes] = useState("");
   const [stockOf, setStockOf] = useState<StockItem[]>([]);
   const [adjusting, setAdjusting] = useState(false);
@@ -143,6 +154,7 @@ export function InventoryPage() {
     setOperatorName(user?.fullName ?? "");
     setSerialNumbers("");
     setLotNumber("");
+    setReason("");
     setReasonNotes("");
     setShowAdjustModal(true);
   };
@@ -184,6 +196,8 @@ export function InventoryPage() {
       .catch((e: unknown) => setError(e instanceof Error ? e.message : "No se pudo abrir el recuento."));
   }, [countProductId, warehouses]);
 
+  const adjustReason = ADJUST_REASONS.find((r) => r.value === reason);
+
   const handleAdjustSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!selectedStock) return;
@@ -198,7 +212,8 @@ export function InventoryPage() {
         warehouseId: adjustWarehouseId || undefined,
         warehouseName: wh?.name || selectedStock.warehouseName,
         warehouseLocation: location,
-        reasonNotes,
+        reason,
+        reasonNotes: reasonNotes.trim() || undefined,
         operatorName,
         serialNumbers: serialNumbers.trim() || undefined,
         lotNumber: lotNumber.trim() || undefined
@@ -534,7 +549,7 @@ export function InventoryPage() {
             Cuánto hay en cada depósito, dónde se usó cada producto y las transferencias entre depósitos
           </p>
         </div>
-        <div className="row" style={{ gap: 10 }}>{activeTab !== "kardex" && <ExcelToolbar fileName="stock" rows={items} columns={[{ key: "productCode", header: "Código" }, { key: "productName", header: "Producto" }, { key: "warehouseName", header: "Depósito" }, { key: "physicalStock", header: "Stock físico" }, { key: "availableStock", header: "Disponible" }, { key: "status", header: "Estado" }]} />}
+        <div className="row" style={{ gap: 10 }}>{(activeTab === "stock" || activeTab === "transfers" || activeTab === "warehouses") && <ExcelToolbar fileName="stock" rows={items} columns={[{ key: "productCode", header: "Código" }, { key: "productName", header: "Producto" }, { key: "warehouseName", header: "Depósito" }, { key: "physicalStock", header: "Stock físico" }, { key: "availableStock", header: "Disponible" }, { key: "status", header: "Estado" }]} />}
           {activeTab === "stock" && (
             <button
               type="button"
@@ -587,6 +602,13 @@ export function InventoryPage() {
           onClick={() => setActiveTab("kardex")}
         >
           📜 ¿Dónde se usó?
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${activeTab === "report" ? "active" : ""}`}
+          onClick={() => setActiveTab("report")}
+        >
+          📑 Informe anual
         </button>
         <button
           type="button"
@@ -1098,6 +1120,8 @@ export function InventoryPage() {
         <StockTrace productId={kardexProductFilter} onProductChange={setKardexProductFilter} products={products} warehouses={warehouses} />
       )}
 
+      {activeTab === "report" && <StockAnnualReport />}
+
       {/* TAB 4: WAREHOUSES & MOBILE UNITS */}
       {activeTab === "warehouses" && (
         <>
@@ -1240,14 +1264,30 @@ export function InventoryPage() {
               </div>
 
               <label>
-                Justificación / Motivo del Ajuste *
+                ¿Por qué cambia? *
+                <select value={reason} onChange={(e) => setReason(e.target.value)} required>
+                  <option value="">Elegí el motivo…</option>
+                  {ADJUST_REASONS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+                </select>
+              </label>
+
+              <label>
+                {adjustReason?.ask ? `${adjustReason.ask} *` : "Detalle (opcional)"}
                 <input
                   value={reasonNotes}
                   onChange={(e) => setReasonNotes(e.target.value)}
-                  placeholder="Recuento físico mensual, rotura, merma, calibración..."
-                  required
+                  placeholder={adjustReason?.example ?? ""}
+                  required={!!adjustReason?.ask}
                 />
               </label>
+
+              {newPhysicalStock !== selectedStock.physicalStock && (
+                <p className="t-small" style={{ margin: 0 }}>
+                  {newPhysicalStock < selectedStock.physicalStock ? "Salen" : "Entran"}{" "}
+                  <strong>{Math.abs(Number((newPhysicalStock - selectedStock.physicalStock).toFixed(3))).toLocaleString("es-AR")}</strong> y quedan{" "}
+                  <strong>{newPhysicalStock.toLocaleString("es-AR")}</strong> en este depósito.
+                </p>
+              )}
 
               <div className="row" style={{ justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
                 <button type="button" className="btn ghost" onClick={() => setShowAdjustModal(false)}>

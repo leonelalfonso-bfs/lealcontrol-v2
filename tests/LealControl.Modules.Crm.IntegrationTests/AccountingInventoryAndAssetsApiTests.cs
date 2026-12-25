@@ -38,7 +38,7 @@ public sealed class AccountingInventoryAndAssetsApiTests : IAsyncLifetime
             costPrice = cost, taxRate = 21m, trackStock = true, minStock = 0m, baseUnit = "UN", hasSerialNumber = false, trackLot = false
         }));
         var id = product.GetProperty("id").GetGuid();
-        await Json(await client.PostAsJsonAsync("/api/v1/sales/inventory/adjust", new { productId = id, newPhysicalStock = stock, minimumStock = 0m }));
+        await Json(await client.PostAsJsonAsync("/api/v1/sales/inventory/adjust", new { productId = id, newPhysicalStock = stock, minimumStock = 0m, reason = "Count" }));
         return id;
     }
 
@@ -82,7 +82,7 @@ public sealed class AccountingInventoryAndAssetsApiTests : IAsyncLifetime
         Assert.Contains("ya tiene ajuste", await Rejected(await client.PostAsJsonAsync("/api/v1/accounting/inventory-valuation", request)));
 
         // Se venden 4 de A: al mes siguiente las existencias bajan y el CMV sube.
-        await Json(await client.PostAsJsonAsync("/api/v1/sales/inventory/adjust", new { productId = withCost, newPhysicalStock = 6m, minimumStock = 0m }));
+        await Json(await client.PostAsJsonAsync("/api/v1/sales/inventory/adjust", new { productId = withCost, newPhysicalStock = 6m, minimumStock = 0m, reason = "Count" }));
         var second = await EntryAsync(client, await Json(await client.PostAsJsonAsync("/api/v1/accounting/inventory-valuation", new { date = "2031-01-31" })));
         Assert.Equal(200m, Side(second, "5.1.01", "debit"));
         Assert.Equal(200m, Side(second, "1.1.04.001", "credit"));

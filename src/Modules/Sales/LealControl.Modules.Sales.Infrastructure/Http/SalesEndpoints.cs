@@ -494,7 +494,7 @@ public static class SalesEndpoints
             var currentStock = stock?.PhysicalStock ?? 0m; var newStock = currentStock + sign * body.Quantity;
             if (newStock < 0) return Results.BadRequest(new { detail = "Stock insuficiente para registrar el consumo o la merma." });
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            var stockResult = await sender.Send(new AdjustStockCommand(body.ProductId, newStock, stock?.MinimumStock ?? 0, stock?.WarehouseId, stock?.WarehouseName, stock?.WarehouseLocation, $"Producción {body.Type} · Orden {order.Number}", "Producción", body.SerialNumbers, body.LotNumber), ct);
+            var stockResult = await sender.Send(new AdjustStockCommand(body.ProductId, newStock, stock?.MinimumStock ?? 0, stock?.WarehouseId, stock?.WarehouseName, stock?.WarehouseLocation, $"Producción {body.Type} · Orden {order.Number}", "Producción", body.SerialNumbers, body.LotNumber, StockAdjustReasons.Production), ct);
             if (!stockResult.IsSuccess) return Results.BadRequest(stockResult.Error);
             var entry = ProductionExecutionEntry.Create(tenant.TenantId.Value, id, body.ProductId, body.Quantity, body.Unit, body.Type, body.LotNumber, body.SerialNumbers, body.Notes, DateTime.UtcNow); db.Add(entry); await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); return Results.Created($"/api/v1/sales/production/orders/{id}/executions/{entry.Id}", entry);
         });
