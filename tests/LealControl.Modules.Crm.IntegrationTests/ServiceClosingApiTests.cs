@@ -31,7 +31,7 @@ public sealed class ServiceClosingApiTests : IAsyncLifetime
             trackStock, minStock = 0m, baseUnit = "UN", hasSerialNumber = false, trackLot = false
         }))).GetProperty("id").GetGuid();
         if (trackStock)
-            await Json(await client.PostAsJsonAsync("/api/v1/sales/inventory/adjust", new { productId = id, newPhysicalStock = stock, minimumStock = 0m }));
+            await Json(await client.PostAsJsonAsync("/api/v1/sales/inventory/adjust", new { productId = id, newPhysicalStock = stock, minimumStock = 0m, reason = "Count" }));
         return id;
     }
 

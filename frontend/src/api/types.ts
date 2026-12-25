@@ -859,7 +859,8 @@ export type StockTransfer = {
   createdAtUtc: string;
 };
 
-export type StockTraceKind = "Purchase" | "Sale" | "Service" | "Warranty" | "Courtesy" | "Internal" | "Count" | "Transfer" | "Other";
+export type StockTraceKind = "Purchase" | "Sale" | "Service" | "Warranty" | "Courtesy" | "Internal"
+  | "Initial" | "Count" | "Breakage" | "Loss" | "LoadError" | "Production" | "Transfer" | "Other";
 
 /** Un movimiento de stock con la fecha de su comprobante, para quién fue y lo que quedó después. */
 export type StockTraceRow = {
@@ -873,7 +874,6 @@ export type StockTraceRow = {
   movementType: string;
   quantity: number;
   balance: number;
-  isFirst: boolean;
   partyKind?: "Customer" | "Supplier" | null;
   partyId?: string | null;
   partyName?: string | null;
@@ -892,6 +892,24 @@ export type StockTraceRow = {
   operatorName?: string | null;
   notes?: string | null;
 };
+
+export type StockReportProduct = {
+  productId: string;
+  code: string;
+  name: string;
+  unit: string;
+  openingQuantity: number;
+  openingValue: number;
+  moves: { kind: StockTraceKind; quantity: number; value: number }[];
+  priceDifference: number;
+  closingQuantity: number;
+  closingUnitCost: number;
+  closingValue: number;
+  costSource: "LastPurchase" | "ProductCost" | "Missing";
+};
+
+/** Informe anual de stock para la contadora. */
+export type StockReport = { from: string; to: string; products: StockReportProduct[]; movements: { row: StockTraceRow; unitCost: number; value: number }[] };
 
 export type StockTraceResult = { rows: StockTraceRow[]; totals: { kind: StockTraceKind; quantity: number }[]; truncated: boolean };
 

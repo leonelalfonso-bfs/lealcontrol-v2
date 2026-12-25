@@ -9,6 +9,7 @@ const SECTIONS = [
   { id: "recuento", title: "Recuento y ajuste" },
   { id: "transferencias", title: "Transferencias entre depósitos" },
   { id: "kardex", title: "¿Dónde se usó cada producto?" },
+  { id: "informe", title: "Informe anual para la contadora" },
   { id: "reposicion", title: "Stock mínimo y reabastecimiento" },
   { id: "problemas", title: "Cuando el sistema no te deja" }
 ];
@@ -82,8 +83,10 @@ export function InventoryHelpPage() {
       <ManualPart id="recuento" title="5. Recuento y ajuste">
         <Steps>
           <Step title="Tocá “⚖️ Recuento” en el artículo, desde Stock y depósitos o desde el Catálogo.">Así se carga también el stock inicial: poné lo que contaste, no lo que se suma.</Step>
-          <Step title="Cargá la cantidad física contada y el motivo. Si el producto lo pide, número de serie o lote." />
-          <Step title="Guardá: el stock pasa a ser el contado y la diferencia queda registrada como recuento.">El recuento es del depósito elegido: los demás no cambian.</Step>
+          <Step title="Cargá cuántos hay ahora (no la diferencia) y elegí el motivo.">
+            Stock inicial, recuento, uso interno, rotura, pérdida o error de carga. En uso interno hay que decir dónde se usó; en rotura, pérdida y error de carga, qué pasó.
+          </Step>
+          <Step title="Guardá: el stock pasa a ser el contado y la diferencia queda registrada con su motivo.">El recuento es del depósito elegido: los demás no cambian.</Step>
         </Steps>
       </ManualPart>
 
@@ -111,14 +114,28 @@ export function InventoryHelpPage() {
         <Tip>El número de serie aparece si se cargó al recibir la mercadería o al cerrar la orden de servicio.</Tip>
       </ManualPart>
 
-      <ManualPart id="reposicion" title="8. Stock mínimo y reabastecimiento">
+      <ManualPart id="informe" title="8. Informe anual para la contadora">
+        <Steps>
+          <Step title="“Stock y depósitos” → “📑 Informe anual” → elegí el año.">
+            Por producto: con cuánto se empezó, compras, ventas, servicios, garantías, uso interno, ajustes y con cuánto se terminó.
+          </Step>
+          <Step title="“↓ Bajar Excel”.">Trae las unidades, los pesos, cada movimiento con su cliente y comprobante, y una hoja que explica cómo se calcula.</Step>
+        </Steps>
+        <p>
+          Las compras van al precio pagado; lo demás, al último precio de compra a esa fecha. El stock final es el mismo número que “Existencias y costo de ventas” de Contabilidad.
+          Si un producto solo tiene costo en dólares, completá la cotización.
+        </p>
+        <Tip>Antes de mandarlo, revisá los avisos: productos sin costo (valen cero) o con stock negativo (falta cargar una compra o un recuento).</Tip>
+      </ManualPart>
+
+      <ManualPart id="reposicion" title="9. Stock mínimo y reabastecimiento">
         <p style={{ margin: 0 }}>
           Los artículos por debajo de su stock mínimo aparecen como <em>Reposición Mínima</em> o <em>Quiebre / Sin Stock</em>.
           “⚡ Reabastecimiento Automático” genera una solicitud de compra con todos ellos, que sigue su circuito en Compras.
         </p>
       </ManualPart>
 
-      <ManualPart id="problemas" title="9. Cuando el sistema no te deja">
+      <ManualPart id="problemas" title="10. Cuando el sistema no te deja">
         <Troubleshooting rows={[
           [<>“Se requieren al menos 2 depósitos para realizar una transferencia interna”</>, <>Creá el segundo depósito con “➕ Nuevo Depósito / Móvil”.</>],
           [<>“El depósito de origen y el depósito de destino no pueden ser el mismo”</>, <>Elegí otro destino.</>],

@@ -49,6 +49,37 @@ export async function exportToExcel<T>(fileName: string, rows: T[], columns: Exc
   downloadWorkbook(await book.xlsx.writeBuffer() as ArrayBuffer, `${fileName}.xlsx`);
 }
 
+export type ExcelSheet = {
+  name: string;
+  columns: { header: string; width?: number; format?: string; total?: boolean }[];
+  rows: (string | number | Date | null)[][];
+};
+
+/** Un libro con varias hojas: encabezado fijo, filtros y, donde se pida, una fila de totales que se recalcula sola. */
+export async function exportWorkbook(fileName: string, sheets: ExcelSheet[]) {
+  const ExcelJS = await loadExcelJS();
+  const book = new ExcelJS.Workbook();
+  for (const { name, columns, rows } of sheets) {
+    const sheet = book.addWorksheet(name, { views: [{ state: "frozen", ySplit: 1 }] });
+    sheet.columns = columns.map((c) => ({ header: c.header, width: c.width ?? Math.max(c.header.length + 2, 12), style: c.format ? { numFmt: c.format } : {} }));
+    sheet.getRow(1).font = { bold: true };
+    sheet.getRow(1).alignment = { wrapText: true, vertical: "middle" };
+    sheet.addRows(rows);
+    if (rows.length > 0 && columns.length > 1) sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: rows.length + 1, column: columns.length } };
+    if (rows.length > 0 && columns.some((c) => c.total)) {
+      const total = sheet.getRow(rows.length + 2);
+      total.getCell(1).value = "TOTAL";
+      columns.forEach((c, i) => {
+        if (!c.total) return;
+        const letter = sheet.getColumn(i + 1).letter;
+        total.getCell(i + 1).value = { formula: `SUM(${letter}2:${letter}${rows.length + 1})`, result: rows.reduce((sum, r) => sum + Number(r[i] ?? 0), 0) };
+      });
+      total.font = { bold: true };
+    }
+  }
+  downloadWorkbook(await book.xlsx.writeBuffer() as ArrayBuffer, `${fileName}.xlsx`);
+}
+
 export async function downloadExcelTemplate(fileName: string, columns: string[]) {
   const ExcelJS = await loadExcelJS();
   const book = new ExcelJS.Workbook();

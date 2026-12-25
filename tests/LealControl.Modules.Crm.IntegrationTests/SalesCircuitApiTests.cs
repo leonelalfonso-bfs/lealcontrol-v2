@@ -36,7 +36,7 @@ public sealed class SalesCircuitApiTests : IAsyncLifetime
             code, name = "Producto " + code, type = "Product", saleCurrency = "ARS", basePrice = 1000m, purchaseCurrency = "ARS", costPrice = 500m,
             taxRate = 21m, trackStock = true, minStock = 0m, baseUnit = "UN", hasSerialNumber = false, trackLot = false
         }))).GetProperty("id").GetGuid();
-        await Json(await client.PostAsJsonAsync("/api/v1/sales/inventory/adjust", new { productId = id, newPhysicalStock = stock, minimumStock = 0m }));
+        await Json(await client.PostAsJsonAsync("/api/v1/sales/inventory/adjust", new { productId = id, newPhysicalStock = stock, minimumStock = 0m, reason = "Count" }));
         return id;
     }
 

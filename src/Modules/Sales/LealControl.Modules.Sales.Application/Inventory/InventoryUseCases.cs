@@ -67,7 +67,21 @@ public sealed record AdjustStockCommand(
     string? ReasonNotes,
     string? OperatorName,
     string? SerialNumbers,
-    string? LotNumber) : IRequest<Result<StockItemDto>>;
+    string? LotNumber,
+    string? Reason = null) : IRequest<Result<StockItemDto>>;
+
+/// <summary>Por qué se corrige el stock a mano. Queda en el tipo del movimiento ("Adjust" + motivo).</summary>
+public static class StockAdjustReasons
+{
+    public const string Count = "Count", Initial = "Initial", Breakage = "Breakage", Loss = "Loss", LoadError = "LoadError", Internal = "Internal", Production = "Production";
+
+    /// <summary>Los que elige una persona.</summary>
+    public static readonly IReadOnlySet<string> Manual = new HashSet<string> { Count, Initial, Breakage, Loss, LoadError, Internal };
+    /// <summary>Solo pueden sacar.</summary>
+    public static readonly IReadOnlySet<string> OnlyOut = new HashSet<string> { Breakage, Loss, Internal };
+    /// <summary>Hay que contar qué pasó o dónde se usó.</summary>
+    public static readonly IReadOnlySet<string> NeedsDetail = new HashSet<string> { Breakage, Loss, LoadError, Internal };
+}
 
 public sealed record ProductSupplierDto(
     Guid Id,

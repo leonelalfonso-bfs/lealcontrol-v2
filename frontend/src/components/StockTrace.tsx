@@ -7,14 +7,19 @@ import { businessDate, todayAr } from "../lib/dates";
 import { ExcelToolbar } from "./ExcelTools";
 import { CustomerPicker, ProductPicker } from "./pickers";
 
-const KINDS: { kind: StockTraceKind; label: string; icon: string }[] = [
+export const KINDS: { kind: StockTraceKind; label: string; icon: string }[] = [
   { kind: "Purchase", label: "Compra", icon: "📥" },
   { kind: "Sale", label: "Venta", icon: "📦" },
   { kind: "Service", label: "Servicio", icon: "🔧" },
   { kind: "Warranty", label: "Garantía", icon: "🛡️" },
   { kind: "Courtesy", label: "Cortesía", icon: "🎁" },
   { kind: "Internal", label: "Uso interno", icon: "🏠" },
+  { kind: "Initial", label: "Stock inicial", icon: "🏁" },
   { kind: "Count", label: "Recuento", icon: "⚖️" },
+  { kind: "Breakage", label: "Rotura", icon: "💥" },
+  { kind: "Loss", label: "Pérdida", icon: "❓" },
+  { kind: "LoadError", label: "Error de carga", icon: "✏️" },
+  { kind: "Production", label: "Producción", icon: "🏭" },
   { kind: "Transfer", label: "Transferencia", icon: "🚚" },
   { kind: "Other", label: "Otro", icon: "•" }
 ];
@@ -24,8 +29,7 @@ const signed = (n: number) => (n > 0 ? `+${qty(n)}` : qty(n));
 const serviceOrder = (r: StockTraceRow) => (r.serviceOrderNumber ? `OS-${String(r.serviceOrderNumber).padStart(5, "0")}` : "");
 
 /** Los que deshacen a otro llevan el mismo motivo, con la aclaración. */
-function what(r: StockTraceRow): string {
-  if (r.kind === "Count" && r.isFirst) return "Stock inicial";
+export function what(r: StockTraceRow): string {
   if (r.kind === "Transfer") return r.quantity < 0 ? "Transferencia (sale)" : "Transferencia (entra)";
   const label = KINDS.find((k) => k.kind === r.kind)?.label ?? r.kind;
   if (r.movementType === "SaleDeliveryReturn" || r.movementType === "CreditNoteReturn") return `Devolución (${label.toLowerCase()})`;
@@ -33,12 +37,12 @@ function what(r: StockTraceRow): string {
   return label;
 }
 
-function where(r: StockTraceRow): string {
+export function where(r: StockTraceRow): string {
   if (r.partyName) return r.partyName;
   return r.kind === "Internal" ? "Uso interno" : "—";
 }
 
-const documents = (r: StockTraceRow) => [
+export const documents = (r: StockTraceRow) => [
   r.serviceOrderId && { to: `/ventas/ordenes-servicio/${r.serviceOrderId}`, text: serviceOrder(r) },
   r.remitoId && { to: `/remitos/${r.remitoId}/imprimir`, text: `Remito ${r.remitoNumber}` },
   r.invoiceId && { to: `/facturas/${r.invoiceId}/imprimir`, text: `Factura ${r.invoiceNumber}` },
@@ -189,7 +193,7 @@ export function StockTrace({ productId = "", customerId, products, warehouses = 
                     {!productId && <td><strong>{r.productCode}</strong><div className="muted t-small">{r.productName}</div></td>}
                     <td>
                       {KINDS.find((k) => k.kind === r.kind)?.icon} {what(r)}
-                      {(r.kind === "Count" || r.kind === "Other") && r.notes && <div className="muted t-small">{r.notes}</div>}
+                      {r.movementType !== "Consumption" && (r.movementType.startsWith("Adjust") || r.movementType === "PhysicalCountAdjustment" || r.kind === "Other") && r.notes && <div className="muted t-small">{r.notes}</div>}
                     </td>
                     <td className={`t-right t-strong ${customerId ? "" : r.quantity > 0 ? "t-ok" : "t-danger"}`}>{shown(r.quantity)}</td>
                     {!customerId && (

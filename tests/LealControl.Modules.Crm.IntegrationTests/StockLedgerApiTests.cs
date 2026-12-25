@@ -27,7 +27,7 @@ public sealed class StockLedgerApiTests : IAsyncLifetime
         }))).GetProperty("id").GetGuid();
 
     private static Task<HttpResponseMessage> Count(HttpClient client, Guid product, decimal quantity, Guid? warehouse = null) =>
-        client.PostAsJsonAsync("/api/v1/sales/inventory/adjust", new { productId = product, newPhysicalStock = quantity, minimumStock = 0m, warehouseId = warehouse });
+        client.PostAsJsonAsync("/api/v1/sales/inventory/adjust", new { productId = product, newPhysicalStock = quantity, minimumStock = 0m, warehouseId = warehouse, reason = "Count" });
 
     private static Task<HttpResponseMessage> Remito(HttpClient client, Guid product, decimal quantity) => client.PostAsJsonAsync("/api/v1/sales/remitos", new
     {

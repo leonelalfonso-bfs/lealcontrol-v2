@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using LealControl.BuildingBlocks.Results;
 using LealControl.BuildingBlocks.Security;
 using LealControl.BuildingBlocks.Tenancy;
 using LealControl.Modules.Sales.Application.Inventory;
@@ -29,6 +30,9 @@ public static class InventoryEndpoints
         // Stock Adjustment (Physical Count)
         group.MapPost("/adjust", async ([FromBody] AdjustStockCommand cmd, ISender sender, CancellationToken cancellationToken) =>
         {
+            // A mano, siempre con el motivo elegido: así después se sabe por qué faltaba.
+            if (!StockAdjustReasons.Manual.Contains(cmd.Reason ?? ""))
+                return Results.BadRequest(Error.Validation("Sales.Stock.Reason", "Elegí el motivo del ajuste."));
             var res = await sender.Send(cmd, cancellationToken);
             return res.IsSuccess ? Results.Ok(res.Value) : Results.BadRequest(res.Error);
         });
@@ -89,6 +93,12 @@ public static class InventoryEndpoints
         group.MapGet("/trace", async (Guid? productId, Guid? warehouseId, Guid? customerId, string? kind, string? serial, DateOnly? from, DateOnly? to, int? limit,
             SalesDbContext db, ITenantContext tenant, CancellationToken cancellationToken) =>
             Results.Ok(await StockTrace.QueryAsync(db, tenant.TenantId, new StockTraceFilter(productId, warehouseId, customerId, kind, serial, from, to, limit ?? 300), cancellationToken)));
+
+        // Informe anual para la contadora: unidades y pesos por producto, y cada movimiento.
+        group.MapGet("/annual-report", async (DateOnly from, DateOnly to, decimal? usdRate, SalesDbContext db, ITenantContext tenant, CancellationToken cancellationToken) =>
+            to < from || from.Year < 2000 || to.Year > 2100
+                ? Results.BadRequest(Error.Validation("Sales.Stock.Period", "Revisá las fechas del informe."))
+                : Results.Ok(await StockAnnualReport.BuildAsync(db, tenant.TenantId, from, to, usdRate, cancellationToken)));
 
         // Automated Reorder -> Purchase Request
         group.MapPost("/reorder-to-purchase-request", async ([FromBody] ReorderBody? body, ISender sender, CancellationToken cancellationToken) =>

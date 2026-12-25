@@ -223,6 +223,7 @@ export function AccountingHelpPage() {
           <Step title="“Registrar ajuste”: una vez por mes, antes de cerrarlo con candado." />
         </Steps>
         <Tip>
+          Cada movimiento cuenta el día de su comprobante, no el de carga. El detalle por producto está en Inventario → “📑 Informe anual”.
           Si un producto solo tiene costo en dólares (sin compras), completá la cotización del dólar para valuarlo. Solo entran los productos
           con control de stock.
         </Tip>
