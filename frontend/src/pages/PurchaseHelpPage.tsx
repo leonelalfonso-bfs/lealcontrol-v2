@@ -66,7 +66,7 @@ export function PurchaseHelpPage() {
         <Steps>
           <Step title="Elegí proveedor, depósito de ingreso y fecha. Cargá el N° de remito del proveedor (o desmarcalo si es una recepción directa)." />
           <Step title="Cada renglón tiene que tener un producto del catálogo: sin producto no se genera stock.">Podés cargar número de serie o lote.</Step>
-          <Step title="Guardá: el stock del depósito sube y queda en el Kardex como recepción." />
+          <Step title="Guardá: el stock del depósito sube y queda registrado en “¿Dónde se usó?” como compra." />
         </Steps>
         <p className="t-strong">Cuando llega en partes</p>
         <Steps>

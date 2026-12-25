@@ -2,7 +2,9 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using LealControl.BuildingBlocks.Security;
+using LealControl.BuildingBlocks.Tenancy;
 using LealControl.Modules.Sales.Application.Inventory;
+using LealControl.Modules.Sales.Infrastructure.Persistence;
 using MediatR;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -82,6 +84,11 @@ public static class InventoryEndpoints
             var res = await sender.Send(new ListKardexQuery(productId, warehouseId, movementType, search, limit ?? 100), cancellationToken);
             return res.IsSuccess ? Results.Ok(res.Value) : Results.BadRequest(res.Error);
         });
+
+        // ¿Dónde se usó? Cada movimiento con su fecha real, su cliente o proveedor y sus comprobantes.
+        group.MapGet("/trace", async (Guid? productId, Guid? warehouseId, Guid? customerId, string? kind, string? serial, DateOnly? from, DateOnly? to, int? limit,
+            SalesDbContext db, ITenantContext tenant, CancellationToken cancellationToken) =>
+            Results.Ok(await StockTrace.QueryAsync(db, tenant.TenantId, new StockTraceFilter(productId, warehouseId, customerId, kind, serial, from, to, limit ?? 300), cancellationToken)));
 
         // Automated Reorder -> Purchase Request
         group.MapPost("/reorder-to-purchase-request", async ([FromBody] ReorderBody? body, ISender sender, CancellationToken cancellationToken) =>

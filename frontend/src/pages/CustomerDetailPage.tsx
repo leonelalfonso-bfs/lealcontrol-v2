@@ -1,3 +1,4 @@
+import { StockTrace } from "../components/StockTrace";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api/client";
@@ -30,7 +31,7 @@ export function CustomerDetailPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const [customer, setCustomer] = useState<CustomerDetail | null>(null);
-  const [tab, setTab] = useState<"ficha" | "plantas" | "contactos" | "equipos" | "fiscal" | "timeline">("ficha");
+  const [tab, setTab] = useState<"ficha" | "plantas" | "contactos" | "equipos" | "entregado" | "fiscal" | "timeline">("ficha");
   const [customerConversations, setCustomerConversations] = useState<Conversation[]>([]);
   const [timeline, setTimeline] = useState<Activity[]>([]);
   const [opps, setOpps] = useState<Opportunity[]>([]);
@@ -369,6 +370,11 @@ export function CustomerDetailPage() {
             ⚖️ Parque de Equipos ({(customer.equipments || []).length})
           </button>
         )}
+        {!isPureSupplier && (
+          <button type="button" className={`tab-btn ${tab === "entregado" ? "active" : ""}`} onClick={() => setTab("entregado")}>
+            📦 Productos entregados
+          </button>
+        )}
         <button
           type="button"
           className={`tab-btn ${tab === "fiscal" ? "active" : ""}`}
@@ -675,6 +681,8 @@ export function CustomerDetailPage() {
           <EquipmentForm customerId={customer.id} locations={customer.locations} onCreated={refresh} />
         </section>
       )}
+
+      {!isPureSupplier && tab === "entregado" && <StockTrace customerId={customer.id} />}
 
       {/* Tab 5: Fiscal */}
       {tab === "fiscal" && (

@@ -967,15 +967,9 @@ export const api = {
   receiveStockTransfer: (id: string, operatorName?: string) =>
     request<import("./types").StockTransfer>(`/api/v1/sales/inventory/transfers/${id}/receive`, { method: "POST", body: JSON.stringify({ operatorName }) }),
 
-  listKardex: (params?: { productId?: string; warehouseId?: string; movementType?: string; search?: string; limit?: number }) => {
-    const p = new URLSearchParams();
-    if (params?.productId) p.append("productId", params.productId);
-    if (params?.warehouseId) p.append("warehouseId", params.warehouseId);
-    if (params?.movementType) p.append("movementType", params.movementType);
-    if (params?.search) p.append("search", params.search);
-    if (params?.limit) p.append("limit", params.limit.toString());
-    const q = p.toString();
-    return request<import("./types").StockMovement[]>(`/api/v1/sales/inventory/kardex${q ? `?${q}` : ""}`);
+  stockTrace: (filter: Record<string, string | number | undefined>) => {
+    const q = new URLSearchParams(Object.entries(filter).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)]));
+    return request<import("./types").StockTraceResult>(`/api/v1/sales/inventory/trace?${q}`);
   },
 
   generatePurchaseRequestFromStock: (notes?: string) =>

@@ -3,7 +3,8 @@ import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../api/client";
 import { ExcelToolbar } from "../components/ExcelTools";
-import { type StockItem, type Warehouse, type StockTransfer, type StockMovement } from "../api/types";
+import { type StockItem, type Warehouse, type StockTransfer, type Product } from "../api/types";
+import { StockTrace } from "../components/StockTrace";
 import { SearchField } from "../components/ui/SearchField";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 
@@ -33,10 +34,9 @@ export function InventoryPage() {
   const [transfers, setTransfers] = useState<StockTransfer[]>([]);
   const [transferFilter, setTransferFilter] = useState("All");
 
-  // Kardex State
-  const [movements, setMovements] = useState<StockMovement[]>([]);
+  // ¿Dónde se usó?
   const [kardexProductFilter, setKardexProductFilter] = useState<string>("");
-  const [kardexTypeFilter, setKardexTypeFilter] = useState<string>("");
+  const [products, setProducts] = useState<Product[]>([]);
 
   // Reorder State
   const [reordering, setReordering] = useState(false);
@@ -112,23 +112,6 @@ export function InventoryPage() {
     }
   };
 
-  const loadKardex = async () => {
-    setLoading(true);
-    try {
-      const data = await api.listKardex({
-        productId: kardexProductFilter || undefined,
-        warehouseId: selectedWarehouseId || undefined,
-        movementType: kardexTypeFilter || undefined,
-        limit: 100
-      });
-      setMovements(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Error al cargar kardex");
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
     loadWarehouses();
   }, []);
@@ -139,11 +122,11 @@ export function InventoryPage() {
     } else if (activeTab === "transfers") {
       loadTransfers();
     } else if (activeTab === "kardex") {
-      loadKardex();
+      if (products.length === 0) api.listProducts().then(setProducts).catch(() => setError("No se pudo cargar la lista de productos."));
     } else if (activeTab === "warehouses") {
       loadWarehouses();
     }
-  }, [activeTab, debouncedSearch, statusFilter, selectedWarehouseId, transferFilter, kardexProductFilter, kardexTypeFilter]);
+  }, [activeTab, debouncedSearch, statusFilter, selectedWarehouseId, transferFilter]);
 
   const mainWarehouseId = (warehouses.find((w) => w.type === "MainWarehouse" && w.isActive) ?? warehouses[0])?.id ?? "";
 
@@ -175,6 +158,15 @@ export function InventoryPage() {
     setMinimumStock(there?.minimumStock ?? 0);
     setLocation(there?.warehouseLocation ?? "");
   };
+
+  // Desde el catálogo: "¿Dónde se usó?" abre los movimientos de ese producto.
+  const usesProductId = params.get("usos");
+  useEffect(() => {
+    if (!usesProductId) return;
+    setParams({}, { replace: true });
+    setKardexProductFilter(usesProductId);
+    setActiveTab("kardex");
+  }, [usesProductId]);
 
   // Desde el catálogo: "Recuento" abre directamente el de ese producto.
   const countProductId = params.get("recuento");
@@ -212,7 +204,7 @@ export function InventoryPage() {
         lotNumber: lotNumber.trim() || undefined
       });
       setShowAdjustModal(false);
-      setSuccessMsg("¡Ajuste de inventario físico y movimiento Kardex registrado exitosamente!");
+      setSuccessMsg("Recuento registrado.");
       setTimeout(() => setSuccessMsg(null), 4000);
       loadStock();
     } catch (err) {
@@ -539,10 +531,10 @@ export function InventoryPage() {
         <div>
           <h1>📦 Control de Stock & Depósitos</h1>
           <p className="muted">
-            Gestión multi-depósito (Central, Taller, Furgones Sprinter), trazabilidad 4D (Físico, Reservado, Disponible, Entrante), Kardex y Remitos de Transferencia
+            Cuánto hay en cada depósito, dónde se usó cada producto y las transferencias entre depósitos
           </p>
         </div>
-        <div className="row" style={{ gap: 10 }}><ExcelToolbar fileName="stock" rows={items} columns={[{ key: "productCode", header: "Código" }, { key: "productName", header: "Producto" }, { key: "warehouseName", header: "Depósito" }, { key: "physicalStock", header: "Stock físico" }, { key: "availableStock", header: "Disponible" }, { key: "status", header: "Estado" }]} />
+        <div className="row" style={{ gap: 10 }}>{activeTab !== "kardex" && <ExcelToolbar fileName="stock" rows={items} columns={[{ key: "productCode", header: "Código" }, { key: "productName", header: "Producto" }, { key: "warehouseName", header: "Depósito" }, { key: "physicalStock", header: "Stock físico" }, { key: "availableStock", header: "Disponible" }, { key: "status", header: "Estado" }]} />}
           {activeTab === "stock" && (
             <button
               type="button"
@@ -594,7 +586,7 @@ export function InventoryPage() {
           className={`tab-btn ${activeTab === "kardex" ? "active" : ""}`}
           onClick={() => setActiveTab("kardex")}
         >
-          📜 Kardex & Trazabilidad
+          📜 ¿Dónde se usó?
         </button>
         <button
           type="button"
@@ -882,8 +874,8 @@ export function InventoryPage() {
                               <button
                                 type="button"
                                 className="btn ghost compact"
-                                title="Ver Kardex"
-                                aria-label="Ver Kardex"
+                                title="¿Dónde se usó?"
+                                aria-label="¿Dónde se usó?"
                                 onClick={() => {
                                   setKardexProductFilter(p.productId);
                                   setActiveTab("kardex");
@@ -987,8 +979,8 @@ export function InventoryPage() {
                               <button
                                 type="button"
                                 className="btn ghost compact"
-                                title="Ver Kardex"
-                                aria-label="Ver Kardex"
+                                title="¿Dónde se usó?"
+                                aria-label="¿Dónde se usó?"
                                 onClick={() => {
                                   setKardexProductFilter(item.productId);
                                   setActiveTab("kardex");
@@ -1103,136 +1095,7 @@ export function InventoryPage() {
 
       {/* TAB 3: KARDEX */}
       {activeTab === "kardex" && (
-        <>
-          <div className="card pad toolbar" style={{ marginBottom: 20, justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
-            <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
-              <select
-                value={kardexProductFilter}
-                onChange={(e) => setKardexProductFilter(e.target.value)}
-                style={{ width: 280 }}
-              >
-                <option value="">📦 Todos los Artículos</option>
-                {items.map((it) => (
-                  <option key={it.productId} value={it.productId}>
-                    {it.productCode} - {it.productName}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                value={selectedWarehouseId}
-                onChange={(e) => setSelectedWarehouseId(e.target.value)}
-                style={{ width: 220 }}
-              >
-                <option value="">🏢 Todos los Depósitos</option>
-                {warehouses.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.name}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                value={kardexTypeFilter}
-                onChange={(e) => setKardexTypeFilter(e.target.value)}
-                style={{ width: 220 }}
-              >
-                <option value="">🔄 Todas las Operaciones</option>
-                <option value="PhysicalCountAdjustment">⚖️ Ajuste Conteo Físico</option>
-                <option value="PurchaseReception">📥 Recepción Proveedor</option>
-                <option value="TransferOut">📤 Transferencia Salida</option>
-                <option value="TransferIn">📥 Transferencia Entrada</option>
-                <option value="SaleDelivery">📦 Remito de Venta</option>
-                <option value="SaleDeliveryReturn">↩ Devolución de Remito</option>
-                <option value="ServiceParts">🔧 Repuesto usado en servicio</option>
-                <option value="RemitoReverted">↩ Remito anulado o reabierto</option>
-                <option value="Consumption">🔧 Consumo interno</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="card">
-            {loading ? (
-              <p className="pad muted">Cargando libro Kardex y movimientos…</p>
-            ) : movements.length === 0 ? (
-              <p className="pad muted t-center">No hay movimientos registrados para el filtro seleccionado.</p>
-            ) : (
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Fecha & Hora</th>
-                      <th>Artículo</th>
-                      <th>Depósito</th>
-                      <th>Operación</th>
-                      <th>Operador</th>
-                      <th className="t-right">Cantidad</th>
-                      <th className="t-right">Saldo Resultante</th>
-                      <th>N° Serie / Lote</th>
-                      <th>Referencia & Motivo</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {movements.map((m) => {
-                      const isPositive = m.quantity > 0;
-                      return (
-                        <tr key={m.id}>
-                          <td>{new Date(m.createdAtUtc).toLocaleString("es-AR")}</td>
-                          <td>
-                            <strong>📦 {m.productCode}</strong>
-                            <div className="muted t-small">{m.productName}</div>
-                          </td>
-                          <td>🏢 {m.warehouseName}</td>
-                          <td>
-                            <span className="badge t-small">
-                              {m.movementType === "PhysicalCountAdjustment"
-                                ? "⚖️ Ajuste Conteo"
-                                : m.movementType === "PurchaseReception"
-                                ? "📥 Recepción Compra"
-                                : m.movementType === "TransferOut"
-                                ? "📤 Salida Transferencia"
-                                : m.movementType === "TransferIn"
-                                ? "📥 Entrada Transferencia"
-                                : m.movementType === "SaleDelivery"
-                                ? "📦 Remito de Venta"
-                                : m.movementType === "SaleDeliveryReturn"
-                                ? "↩ Devolución de Remito"
-                                : m.movementType === "ServiceParts"
-                                ? "🔧 Repuesto usado en servicio"
-                                : m.movementType === "RemitoReverted"
-                                ? "↩ Remito anulado o reabierto"
-                                : m.movementType === "Consumption"
-                                ? "🔧 Consumo interno"
-                                : m.movementType}
-                            </span>
-                          </td>
-                          <td>👤 {m.operatorName || "Sistema"}</td>
-                          <td className="t-right">
-                            <strong style={{ color: isPositive ? "var(--lc-ok)" : "var(--lc-danger)" }}>
-                              {isPositive ? `+${m.quantity}` : m.quantity} u.
-                            </strong>
-                          </td>
-                          <td className="t-right">
-                            <strong>{m.newPhysicalStock} u.</strong>
-                          </td>
-                          <td>
-                            {m.serialNumbers && <div>S/N: {m.serialNumbers}</div>}
-                            {m.lotNumber && <div>Lote: {m.lotNumber}</div>}
-                            {!m.serialNumbers && !m.lotNumber && <span className="muted">—</span>}
-                          </td>
-                          <td>
-                            <div style={{ fontWeight: 500 }}>{m.referenceNumber || m.referenceType}</div>
-                            <div className="muted t-small">{m.notes}</div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </>
+        <StockTrace productId={kardexProductFilter} onProductChange={setKardexProductFilter} products={products} warehouses={warehouses} />
       )}
 
       {/* TAB 4: WAREHOUSES & MOBILE UNITS */}
@@ -1391,7 +1254,7 @@ export function InventoryPage() {
                   Cancelar
                 </button>
                 <button className="btn" disabled={adjusting}>
-                  {adjusting ? "Guardando..." : "Confirmar Ajuste y Kardex"}
+                  {adjusting ? "Guardando..." : "Confirmar recuento"}
                 </button>
               </div>
             </form>
