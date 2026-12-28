@@ -57,6 +57,9 @@ export function CommercialDocument({ id, company, title, eyebrow, number, badge,
   );
 }
 
+/** Imprimir sin la hora, el nombre del sistema ni la dirección web: el navegador los escribe en el margen de la página, y así no tiene. */
+export const CleanPrint = () => <style>{"@media print { @page { margin: 0 } }"}</style>;
+
 export function CommercialSection({ index, title, description, children }: { index: string; title: string; description?: string; children: ReactNode }) {
   return <section className="quote-document__section">
     <div className="quote-document__section-heading quote-document__keep"><span className="quote-document__section-index">{index}</span><div><h2>{title}</h2>{description && <p>{description}</p>}</div></div>

@@ -232,13 +232,17 @@
 .qs-foot { display: flex; justify-content: space-between; gap: 18px; margin-top: 12px; padding-top: 8px; border-top: 1px solid #e6ebf1; color: #8b939c; font-size: 10px; line-height: 1.4; }
 .qs-legal { max-width: 460px; text-align: right; }
 
+/* Orden de pago: el membrete ya identifica la hoja; sin pie ni relleno entra en una sola. */
+#payment-order-sheet { padding-bottom: 0; }
+#payment-order-sheet .quote-document__footer { display: none; }
 @media print {
   .quote-document { width: 100%; max-width: none; padding: 0 11mm 12mm; box-shadow: none !important; }
   .remito-print { min-height: 0 !important; padding: 0 !important; }
   #remito-pdf-sheet { padding: 0 6px; }
-  /* Orden de pago: el membrete ya identifica la hoja; sin pie ni relleno entra en una sola. */
-  #payment-order-sheet { padding-bottom: 0; }
-  #payment-order-sheet .quote-document__footer { display: none; }
-  .page-wide:has(#payment-order-sheet) { padding-bottom: 0 !important; }
+  /* Con CleanPrint el margen lo pone la hoja, y se repite en cada página. */
+  #payment-order-sheet, #purchase-order-pdf-sheet { padding: 12mm; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  #purchase-order-pdf-sheet .quote-document__footer { display: none; }
+  .page-wide:has(#payment-order-sheet), .purchase-order-print { margin: 0 !important; padding: 0 !important; min-height: 0 !important; max-width: none !important; background: #fff !important; }
+  div:has(> #payment-order-sheet), div:has(> #purchase-order-pdf-sheet) { width: 100% !important; box-shadow: none !important; }
   .quote-document__keep, .quote-document__items tr, .qs-items tr { break-inside: avoid; page-break-inside: avoid; }
 }
