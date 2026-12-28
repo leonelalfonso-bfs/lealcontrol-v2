@@ -218,7 +218,7 @@ export function FinanceHelpPage() {
             si da menos que la retención mínima, no se retiene (y el pago igual acumula). No inscripto: alícuota sobre el pago, sin mínimo.
             Ajustá la transferencia por el neto. Al guardar, el sistema la vuelve a calcular: si no coincide, avisa cuánto corresponde.
           </Step>
-          <Step title="Retenciones de Ganancias → “Certificado” en cada retención: imprimilo y entregalo al proveedor con la orden de pago." />
+          <Step title="Retenciones de Ganancias → “Certificado” en cada retención: bajalo con “📥 Descargar PDF” y mandáselo al proveedor con la orden de pago." />
           <Step title="Para presentar: elegí el período (quincena o mes) → “⬇️ Archivo SICORE” → en SICORE, importá el archivo con el formato estándar.">
             Lleva una retención por renglón: orden de pago, impuesto 217, régimen, base, fecha, condición, importe retenido y CUIT. Si a
             un proveedor le falta el CUIT, el sistema avisa antes de generar el archivo. El total a depositar figura al pie del listado.
@@ -317,7 +317,7 @@ export function FinanceHelpPage() {
           <Step title="“✓ Aprobar”: los gastos salen de la billetera (uno por comprobante, con el concepto de su categoría) y se guarda el dólar usado para los topes.">
             Si algún gasto supera el tope, el sistema pregunta antes de aprobar. “Reabrir” devuelve los gastos a la billetera y anula los pagos de las facturas A.
           </Step>
-          <Step title="“🖨️ Planilla” imprime la FS 7.1 901 R2: días por categoría, total rendido, anticipos de la semana, saldo, comprobantes y firmas." />
+          <Step title="“🖨️ Planilla” abre, para descargar en PDF o imprimir, la FS 7.1 901 R2: días por categoría, total rendido, anticipos de la semana, saldo, comprobantes y firmas." />
         </Steps>
       </ManualPart>
 

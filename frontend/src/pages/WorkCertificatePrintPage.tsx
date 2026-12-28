@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api/client";
+import { PdfActions } from "../components/PdfActions";
 import type { CompanySettings, WorkCertificate } from "../api/types";
 import { TERMINATION_CAUSES } from "../lib/payrollLabels";
 
@@ -33,8 +34,9 @@ export function WorkCertificatePrintPage() {
     <div className="page-wide" style={{ maxWidth: 900, margin: "0 auto", paddingBottom: 60 }}>
       <div className="no-print toolbar" style={{ justifyContent: "space-between", marginBottom: 16 }}>
         <Link className="btn ghost" to={`/rrhh/liquidaciones/${id}`}>← Volver a la liquidación</Link>
-        <button type="button" className="btn" onClick={() => window.print()}>🖨️ Imprimir</button>
+        <div className="toolbar" style={{ gap: 10 }}><PdfActions sheetId="work-certificate-sheet" fileName={`Certificado_de_trabajo_${e.name}`} /></div>
       </div>
+      <div id="work-certificate-sheet" className="pdf-sheet">
       <div style={{ border: "1px solid #333", padding: 24, fontSize: "0.85rem", color: "#111", background: "#fff" }}>
         <div style={{ textAlign: "center", fontWeight: 800, fontSize: "1.05rem", marginBottom: 14 }}>CERTIFICADO DE TRABAJO (art. 80 LCT)</div>
         <p style={{ margin: "0 0 10px" }}>
@@ -76,10 +78,11 @@ export function WorkCertificatePrintPage() {
           Los períodos anteriores a los liquidados en este sistema y la constancia de ingreso de los aportes pueden consultarse en
           ARCA (Mis Aportes) y ANSES. Se entrega dentro del plazo de 45 días hábiles del art. 80 de la LCT.
         </p>
-        <div style={{ display: "flex", justifyContent: "space-between", marginTop: 50, gap: 40 }}>
+        <div className="quote-document__keep" style={{ display: "flex", justifyContent: "space-between", marginTop: 50, gap: 40 }}>
           <div style={{ flex: 1, borderTop: "1px solid #333", textAlign: "center", paddingTop: 3 }}>Firma y aclaración del empleador</div>
           <div style={{ flex: 1, borderTop: "1px solid #333", textAlign: "center", paddingTop: 3 }}>Recibí: firma del trabajador y fecha</div>
         </div>
+      </div>
       </div>
     </div>
   );

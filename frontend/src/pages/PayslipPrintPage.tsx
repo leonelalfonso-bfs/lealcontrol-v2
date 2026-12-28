@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api/client";
+import { PdfActions } from "../components/PdfActions";
 import type { CompanySettings, PayslipDetail } from "../api/types";
 import { amountInWords } from "../lib/numberWords";
 import { todayAr } from "../lib/dates";
@@ -40,6 +41,7 @@ export function PayslipPrintPage() {
   };
 
   const copy = (label: string) => (
+    <div className="quote-document__keep" style={{ paddingTop: 4 }}>
     <div style={{ border: "1px solid #333", padding: 14, fontSize: "0.78rem", color: "#111", background: "#fff", breakInside: "avoid", marginBottom: 18 }}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
         <div>
@@ -113,6 +115,7 @@ export function PayslipPrintPage() {
       </div>
       {p.contentHash && <div style={{ marginTop: 8, fontSize: "0.62rem", color: "#666", wordBreak: "break-all" }}>Huella del recibo (SHA-256): {p.contentHash}</div>}
     </div>
+    </div>
   );
 
   return (
@@ -120,7 +123,7 @@ export function PayslipPrintPage() {
       <div className="no-print stack" style={{ gap: 10, marginBottom: 16 }}>
         <div className="toolbar" style={{ justifyContent: "space-between" }}>
           <Link className="btn ghost" to={`/rrhh/liquidaciones/${id}`}>← Volver a la liquidación</Link>
-          <button type="button" className="btn" onClick={() => window.print()}>🖨️ Imprimir</button>
+          <div className="toolbar" style={{ gap: 10 }}><PdfActions sheetId="payslip-sheet" fileName={`Recibo_${run.year}-${String(run.month).padStart(2, "0")}_${p.employeeName}`} /></div>
         </div>
         {error && <div className="alert">{error}</div>}
         {msg && <div className="alert ok">{msg}</div>}
@@ -135,8 +138,10 @@ export function PayslipPrintPage() {
           </div>
         ))}
       </div>
-      {copy("ORIGINAL")}
-      {copy("DUPLICADO")}
+      <div id="payslip-sheet" className="pdf-sheet">
+        {copy("ORIGINAL")}
+        {copy("DUPLICADO")}
+      </div>
     </div>
   );
 }

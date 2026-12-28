@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api/client";
+import { PdfActions } from "../components/PdfActions";
 import type { CompanySettings } from "../api/types";
 import type { ExpenseCategory, ExpenseReport } from "../api/types/finance";
 import { EXPENSE_CATEGORIES, EXPENSE_VOUCHERS } from "../lib/expenses";
@@ -32,8 +33,9 @@ export function FinanceExpenseReportPrintPage() {
     <div className="page-wide" style={{ maxWidth: 980, margin: "0 auto", paddingBottom: 60 }}>
       <div className="no-print toolbar" style={{ justifyContent: "space-between", marginBottom: 16 }}>
         <Link className="btn ghost" to={`/finanzas/rendiciones/${r.id}`}>← Rendición</Link>
-        <button type="button" className="btn" onClick={() => window.print()}>🖨️ Imprimir</button>
+        <div className="toolbar" style={{ gap: 10 }}><PdfActions sheetId="expense-report-sheet" fileName={`Rendicion_${r.number}`} /></div>
       </div>
+      <div id="expense-report-sheet" className="pdf-sheet pdf-sheet--dense">
       <div style={{ border: "1px solid #333", padding: 20, background: "#fff", color: "#111", fontSize: "0.8rem" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
           <div style={{ fontWeight: 800, fontSize: "1.1rem" }}>RENDICIÓN DE GASTOS</div>
@@ -78,11 +80,12 @@ export function FinanceExpenseReportPrintPage() {
             ))}
           </tbody>
         </table>
-        <div style={{ display: "flex", justifyContent: "space-around", marginTop: 50 }}>
+        <div className="quote-document__keep" style={{ display: "flex", justifyContent: "space-around", marginTop: 50 }}>
           <div style={{ width: 260, borderTop: "1px solid #333", textAlign: "center", paddingTop: 3 }}>Firma y aclaración de quien rinde</div>
           <div style={{ width: 260, borderTop: "1px solid #333", textAlign: "center", paddingTop: 3 }}>Aprobación{r.approvedBy ? ` · ${r.approvedBy}` : ""}</div>
         </div>
         <div style={{ textAlign: "right", marginTop: 14, fontSize: "0.7rem", color: "#555" }}>FS 7.1 901 R2 Rendición de Gastos</div>
+      </div>
       </div>
     </div>
   );

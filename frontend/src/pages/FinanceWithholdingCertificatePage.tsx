@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api/client";
+import { PdfActions } from "../components/PdfActions";
 import type { CompanySettings } from "../api/types";
 import type { Withholding } from "../api/types/finance";
 
@@ -24,8 +25,9 @@ export function FinanceWithholdingCertificatePage() {
     <div className="page-wide" style={{ maxWidth: 820, margin: "0 auto", paddingBottom: 60 }}>
       <div className="no-print toolbar" style={{ justifyContent: "space-between", marginBottom: 16 }}>
         <Link className="btn ghost" to="/finanzas/retenciones">← Retenciones</Link>
-        <button type="button" className="btn" onClick={() => window.print()}>🖨️ Imprimir</button>
+        <div className="toolbar" style={{ gap: 10 }}><PdfActions sheetId="withholding-sheet" fileName={`Certificado_retencion_${w.certificateNumber}`} /></div>
       </div>
+      <div id="withholding-sheet" className="pdf-sheet">
       <div style={{ border: "1px solid #333", padding: 24, background: "#fff", color: "#111", fontSize: "0.88rem" }}>
         <div style={{ textAlign: "center", fontWeight: 800, fontSize: "1.05rem" }}>CERTIFICADO DE RETENCIÓN · IMPUESTO A LAS GANANCIAS</div>
         <div style={{ textAlign: "center", marginBottom: 14 }}>RG (AFIP) 830 · N.º {w.certificateNumber}{w.status !== "Active" ? " · ANULADO" : ""}</div>
@@ -52,9 +54,10 @@ export function FinanceWithholdingCertificatePage() {
             <tr style={{ fontWeight: 800 }}><td style={cell}>IMPORTE RETENIDO</td><td style={{ ...cell, textAlign: "right" }}>$ {money(w.amount)}</td></tr>
           </tbody>
         </table>
-        <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 50 }}>
+        <div className="quote-document__keep" style={{ display: "flex", justifyContent: "flex-end", marginTop: 50 }}>
           <div style={{ width: 260, borderTop: "1px solid #333", textAlign: "center", paddingTop: 3 }}>Firma y aclaración del agente de retención</div>
         </div>
+      </div>
       </div>
     </div>
   );
