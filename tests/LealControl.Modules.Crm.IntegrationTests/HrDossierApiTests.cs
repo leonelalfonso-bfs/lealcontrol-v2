@@ -346,5 +346,18 @@ public sealed class HrDossierApiTests : IAsyncLifetime
         // El estado mandado a mano se ignora, y el tablero cuenta los vencidos calculados.
         var summary = await Json(await client.GetAsync("/api/v1/hr/dashboard-summary"));
         Assert.Equal(1, summary.GetProperty("expiringDocsCount").GetInt32());
+
+        // Y dice cuál es: primero lo vencido. Lo cargado con vencimiento cuenta aunque nadie lo pida.
+        await DocumentAsync(client, employee, "AptoMedico", expiry: "2026-10-12");
+        summary = await Json(await client.GetAsync("/api/v1/hr/dashboard-summary"));
+        Assert.Equal(2, summary.GetProperty("expiringDocsCount").GetInt32());
+        var due = summary.GetProperty("due").EnumerateArray().ToList();
+        Assert.Equal(("Gómez, Juan", "Licencia de conducir", "Vencido", -31),
+            (due[0].GetProperty("employeeName").GetString()!, due[0].GetProperty("name").GetString()!, due[0].GetProperty("state").GetString()!, due[0].GetProperty("daysRemaining").GetInt32()));
+        var medical = Assert.Single(due, d => d.GetProperty("state").GetString() == "PorVencer");
+        Assert.Equal(("AptoMedico", "2026-10-12"), (medical.GetProperty("code").GetString()!, medical.GetProperty("expiryDate").GetString()!));
+        // El CV falta, pero no es de los que vencen; el DNI está vigente y no figura.
+        Assert.False(due.Single(d => d.GetProperty("code").GetString() == "CV").GetProperty("expires").GetBoolean());
+        Assert.DoesNotContain(due, d => d.GetProperty("code").GetString() == "DNI");
     }
 }

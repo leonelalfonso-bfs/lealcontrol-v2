@@ -1085,7 +1085,7 @@ public static class HumanResourcesModule
             var current = employees.Where(x => x.Status != EmployeeStatus.Terminated).ToList();
             var snapshot = await HrDossier.LoadAsync(db, tenantId, current.Select(x => x.Id).ToList(), ct);
             var today = HrDossier.Today(clock);
-            var expiringDocsCount = current.Sum(e => { var d = HrDossier.Build(e, snapshot, today); return d.Expired + d.DueSoon; });
+            var due = HrDossier.Due(current, snapshot, today);
 
             return Results.Ok(new
             {
@@ -1096,7 +1096,8 @@ public static class HumanResourcesModule
                 positionsCount = positions.Count,
                 coveredPositions = positions.Count(p => p.AssignedEmployeeId.HasValue),
                 manualsCount = manuals.Count,
-                expiringDocsCount,
+                expiringDocsCount = due.Count(d => d.State is "Vencido" or "PorVencer"),
+                due,
                 departmentDistribution = depts
             });
         });

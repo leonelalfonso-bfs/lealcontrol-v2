@@ -1856,6 +1856,19 @@ export type ProcedureManual = {
   createdAtUtc: string;
 };
 
+/** Un documento del legajo que hay que atender. expires: es de los que vencen; los otros solo pueden faltar. */
+export type HrDueItem = {
+  employeeId: string;
+  employeeName: string;
+  code: string;
+  name: string;
+  expires: boolean;
+  monthly: boolean;
+  state: Exclude<DossierState, "Vigente">;
+  expiryDate?: string | null;
+  daysRemaining?: number | null;
+};
+
 export type HrDashboardSummary = {
   totalEmployees: number;
   activeEmployees: number;
@@ -1865,6 +1878,7 @@ export type HrDashboardSummary = {
   coveredPositions: number;
   manualsCount: number;
   expiringDocsCount: number;
+  due: HrDueItem[];
   departmentDistribution: Array<{ department: string; count: number }>;
 };
 
