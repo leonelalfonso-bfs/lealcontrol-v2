@@ -236,5 +236,9 @@
   .quote-document { width: 100%; max-width: none; padding: 0 11mm 12mm; box-shadow: none !important; }
   .remito-print { min-height: 0 !important; padding: 0 !important; }
   #remito-pdf-sheet { padding: 0 6px; }
+  /* Orden de pago: el membrete ya identifica la hoja; sin pie ni relleno entra en una sola. */
+  #payment-order-sheet { padding-bottom: 0; }
+  #payment-order-sheet .quote-document__footer { display: none; }
+  .page-wide:has(#payment-order-sheet) { padding-bottom: 0 !important; }
   .quote-document__keep, .quote-document__items tr, .qs-items tr { break-inside: avoid; page-break-inside: avoid; }
 }
