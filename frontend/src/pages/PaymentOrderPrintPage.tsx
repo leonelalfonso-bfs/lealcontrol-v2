@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { businessDate } from "../lib/dates";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api/client";
-import type { PaymentOrder } from "../api/types";
+import type { CompanySettings, PaymentOrder } from "../api/types";
+import { CommercialDocument } from "../components/CommercialDocumentParts";
 import { HistoryButton } from "../components/history/HistoryButton";
 
 const money = (n: number, c = "ARS") =>
@@ -19,14 +20,17 @@ const methodNames: Record<string, string> = {
 export function PaymentOrderPrintPage() {
   const { id } = useParams<{ id: string }>();
   const [order, setOrder] = useState<PaymentOrder | null>(null);
+  const [company, setCompany] = useState<CompanySettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!id) return;
-    api
-      .getPaymentOrder(id)
-      .then(setOrder)
+    Promise.all([api.getPaymentOrder(id), api.getCompanySettings().catch(() => null)])
+      .then(([o, c]) => {
+        setCompany(c);
+        setOrder(o);
+      })
       .catch((e) => setError(e instanceof Error ? e.message : "Error al cargar la orden de pago."))
       .finally(() => setLoading(false));
   }, [id]);
@@ -66,49 +70,23 @@ export function PaymentOrderPrintPage() {
       </div>
 
       {/* Printable Sheet */}
-      <div
-        className="card pad print-sheet"
-        style={{
-          border: "2px solid #0f172a",
-          padding: 32,
-          backgroundColor: "#ffffff",
-          color: "#0f172a"
-        }}
+      <div style={{ width: 720, maxWidth: "100%", margin: "0 auto" }}>
+      <CommercialDocument
+        id="payment-order-sheet"
+        company={company}
+        title="Orden de pago"
+        eyebrow="COMPROBANTE DE PAGO A PROVEEDOR"
+        number={order.orderNumber}
+        badge={order.status === "Voided" ? "ANULADA" : undefined}
       >
-        {/* Document Header */}
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "flex-start",
-            borderBottom: "2px solid #0f172a",
-            paddingBottom: 16
-          }}
-        >
-          <div>
-            <h1 style={{ margin: 0, fontSize: "1.6rem", fontWeight: 800 }}>ORDEN DE PAGO</h1>
-            <p style={{ margin: "4px 0 0 0", fontWeight: 700, color: "#475569" }}>
-              COMPROBANTE OFICIAL DE PAGO A PROVEEDOR
-            </p>
-          </div>
-          <div style={{ textAlign: "right" }}>
-            <h2 style={{ margin: 0, fontSize: "1.3rem", color: "#2563eb" }}>
-              N° {order.orderNumber}
-            </h2>
-            <p style={{ margin: "4px 0 0 0", fontSize: "0.95rem" }}>
-              <strong>Fecha:</strong> {businessDate(order.paymentDateUtc)}
-            </p>
-            {!!order.paymentExchangeRate && (
-              <p style={{ margin: "4px 0 0 0", fontSize: "0.9rem" }}>
-                <strong>Cotización:</strong> $ {order.paymentExchangeRate.toLocaleString("es-AR")}
-              </p>
-            )}
-            {order.status === "Voided" && (
-              <p style={{ margin: "4px 0 0 0", fontWeight: 800, color: "#b91c1c" }}>
-                ANULADA{order.voidReason ? `: ${order.voidReason}` : ""}
-              </p>
-            )}
-          </div>
+        <div style={{ display: "flex", justifyContent: "flex-end", flexWrap: "wrap", gap: "4px 20px", marginTop: 14, fontSize: "0.95rem" }}>
+          {order.status === "Voided" && order.voidReason && (
+            <span style={{ marginRight: "auto", fontWeight: 700, color: "#b91c1c" }}>Anulada: {order.voidReason}</span>
+          )}
+          {!!order.paymentExchangeRate && (
+            <span><strong>Cotización:</strong> $ {order.paymentExchangeRate.toLocaleString("es-AR")}</span>
+          )}
+          <span><strong>Fecha:</strong> {businessDate(order.paymentDateUtc)}</span>
         </div>
 
         {/* Supplier & Payee Info */}
@@ -149,7 +127,7 @@ export function PaymentOrderPrintPage() {
         </div>
 
         {/* Section 1: Invoices Cancelled */}
-        <div style={{ marginTop: 24 }}>
+        <div style={{ marginTop: 24, overflowX: "auto" }}>
           <h3 style={{ margin: "0 0 8px 0", fontSize: "1rem", borderBottom: "1px solid #cbd5e1", paddingBottom: 4 }}>
             1. FACTURAS Y COMPROBANTES CANCELADOS
           </h3>
@@ -199,7 +177,7 @@ export function PaymentOrderPrintPage() {
         </div>
 
         {/* Section 2: Payment Breakdown */}
-        <div style={{ marginTop: 24 }}>
+        <div style={{ marginTop: 24, overflowX: "auto" }}>
           <h3 style={{ margin: "0 0 8px 0", fontSize: "1rem", borderBottom: "1px solid #cbd5e1", paddingBottom: 4 }}>
             2. DETALLE DE VALORES Y MEDIOS DE PAGO ENTREGADOS
           </h3>
@@ -259,24 +237,26 @@ export function PaymentOrderPrintPage() {
         </div>
 
         {/* Section 3: Signatures Block */}
-        <div
+        <div className="quote-document__keep"
           style={{
             marginTop: 48,
             display: "grid",
             gridTemplateColumns: "1fr 1fr",
             gap: 40,
+            marginBottom: 20,
             paddingTop: 20
           }}
         >
           <div style={{ textAlign: "center", borderTop: "1px dashed #64748b", paddingTop: 8 }}>
             <p style={{ margin: 0, fontWeight: 700 }}>EMITIDO POR / TESORERÍA</p>
-            <small style={{ color: "#64748b" }}>Leal Control ERP</small>
+            <small style={{ color: "#64748b" }}>{company?.legalName || company?.tradeName || "Firma y aclaración"}</small>
           </div>
           <div style={{ textAlign: "center", borderTop: "1px dashed #64748b", paddingTop: 8 }}>
             <p style={{ margin: 0, fontWeight: 700 }}>RECIBÍ CONFORME (PROVEEDOR)</p>
             <small style={{ color: "#64748b" }}>Firma, Aclaración y DNI/CUIT</small>
           </div>
         </div>
+      </CommercialDocument>
       </div>
     </div>
   );
