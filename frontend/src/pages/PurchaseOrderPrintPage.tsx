@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { loadHtml2Pdf } from "../utils/loadHtml2Pdf";
 import { PurchaseOrderDocument } from "../components/CommercialDocuments";
+import { CleanPrint } from "../components/CommercialDocumentParts";
 import { api } from "../api/client";
 import { useDocumentTemplate } from "../context/DocumentTemplateContext";
 import { type CompanySettings, type PurchaseOrder, type Supplier } from "../api/types";
@@ -80,7 +81,8 @@ export function PurchaseOrderPrintPage() {
 
 
   return (
-    <div style={{ background: "#f1f5f9", minHeight: "100vh", padding: "20px" }}>
+    <div className="purchase-order-print" style={{ background: "#f1f5f9", minHeight: "100vh", padding: "20px" }}>
+      <CleanPrint />
       {/* Top Action Bar */}
       <div className="no-print" style={{ maxWidth: "210mm", margin: "0 auto 16px auto", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <button

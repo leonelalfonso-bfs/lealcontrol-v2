@@ -3,7 +3,8 @@ import { businessDate } from "../lib/dates";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import type { CompanySettings, PaymentOrder } from "../api/types";
-import { CommercialDocument } from "../components/CommercialDocumentParts";
+import { CleanPrint, CommercialDocument } from "../components/CommercialDocumentParts";
+import { loadHtml2Pdf } from "../utils/loadHtml2Pdf";
 import { HistoryButton } from "../components/history/HistoryButton";
 
 const money = (n: number, c = "ARS") =>
@@ -22,6 +23,8 @@ export function PaymentOrderPrintPage() {
   const [order, setOrder] = useState<PaymentOrder | null>(null);
   const [company, setCompany] = useState<CompanySettings | null>(null);
   const [loading, setLoading] = useState(true);
+  const [downloading, setDownloading] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -54,6 +57,28 @@ export function PaymentOrderPrintPage() {
     );
   }
 
+  const download = async () => {
+    const element = document.getElementById("payment-order-sheet");
+    if (!element) return;
+    setDownloading(true);
+    setPdfError(null);
+    try {
+      const html2pdf = await loadHtml2Pdf();
+      await html2pdf().set({
+        margin: [10, 10, 10, 10] as [number, number, number, number],
+        filename: `OrdenPago_${order.orderNumber}.pdf`,
+        image: { type: "jpeg" as const, quality: 0.92 },
+        html2canvas: { scale: 2, useCORS: true, logging: false, backgroundColor: "#ffffff", windowWidth: 794 },
+        jsPDF: { unit: "mm" as const, format: "a4", orientation: "portrait" as const },
+        pagebreak: { mode: ["css", "legacy"], avoid: ["tr", ".quote-document__keep"] }
+      }).from(element).save();
+    } catch {
+      setPdfError("No se pudo generar el PDF. Probá de nuevo.");
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   return (
     <div className="page-wide" style={{ maxWidth: 900, margin: "0 auto", paddingBottom: 60 }}>
       {/* Top Bar for Print / Navigation */}
@@ -62,13 +87,16 @@ export function PaymentOrderPrintPage() {
           ← Volver al Listado
         </Link>
         <div className="toolbar" style={{ gap: 10 }}>
-          <button className="btn primary" onClick={() => window.print()}>
-            🖨️ Imprimir Comprobante Oficial
+          <button type="button" className="btn primary" disabled={downloading} onClick={() => void download()}>
+            {downloading ? "Generando PDF…" : "📥 Descargar PDF"}
           </button>
+          <button type="button" className="btn btn-outline" onClick={() => window.print()}>🖨️ Imprimir</button>
           {id && <HistoryButton id={id} title="Orden de pago" />}
         </div>
       </div>
 
+      {pdfError && <div className="alert no-print">{pdfError}</div>}
+      <CleanPrint />
       {/* Printable Sheet */}
       <div style={{ width: 720, maxWidth: "100%", margin: "0 auto" }}>
       <CommercialDocument

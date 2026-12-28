@@ -84,7 +84,7 @@ export function FinanceHelpPage() {
           <Step title="3. Medios de pago: “+ Transferencia”, “+ Cheque Propio”, “+ Cheque Cartera” (endosar uno recibido), “+ Efectivo” o “+ Retención” (Ganancias, IIBB, SUSS).">
             Cada transferencia necesita su cuenta y su cartera (concepto de egreso).
           </Step>
-          <Step title="4. Resumen: los medios tienen que sumar lo mismo que lo imputado. Guardá e imprimí la orden de pago (“🖨️ Imprimir OP”)." />
+          <Step title="4. Resumen: los medios tienen que sumar lo mismo que lo imputado. Guardá, tocá “🖨️ Imprimir OP” y bajala con “📥 Descargar PDF” para mandársela al proveedor." />
         </Steps>
         <h3>Facturas en dólares</h3>
         <ul style={{ margin: 0, display: "grid", gap: 6 }}>
