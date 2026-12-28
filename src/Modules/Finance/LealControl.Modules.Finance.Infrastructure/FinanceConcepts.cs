@@ -288,6 +288,9 @@ public static class FinanceConcepts
                 movement.ConceptId = body.FinancialConceptId; movement.ConceptRuleId = null; movement.ClassificationStatus = body.Confirm ? FinancialClassificationStatus.Confirmed : FinancialClassificationStatus.Identified; movement.ClassificationNote = body.Note?.Trim(); movement.ClassifiedAtUtc = DateTime.UtcNow;
                 if (body.Confirm && concept.UsableIn == FinancialConceptUsableIn.MovementOnly && movement.ReconciliationStatus != FinancialReconciliationStatus.Reconciled)
                     movement.ReconciliationStatus = FinancialReconciliationStatus.Excluded;
+                // Se había cerrado como gasto y era el pago o cobro de una factura: vuelve a esperar su orden o recibo.
+                else if (movement.ReconciliationStatus == FinancialReconciliationStatus.Excluded && concept.UsableIn is FinancialConceptUsableIn.Receipt or FinancialConceptUsableIn.PaymentOrder)
+                    movement.ReconciliationStatus = FinancialReconciliationStatus.Available;
             }
             await db.SaveChangesAsync(ct); return Results.Ok(new { movement.Id, movement.ConceptId, movement.ClassificationStatus, movement.ClassificationNote });
         });

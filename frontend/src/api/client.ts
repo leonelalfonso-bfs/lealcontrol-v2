@@ -295,7 +295,7 @@ export const api = {
   /** Saca un renglón del extracto que entró dos veces. */
   removeBankDuplicate: (movementId: string, reason: string) => remove(`/api/v1/finance/movements/${movementId}/bank-duplicate`, reason),
   unlinkChequeFromBank: (chequeId: string) => request<unknown>(`/api/v1/finance/echeqs/${chequeId}/unlink-movement`, { method: "POST" }),
-  listFinanceMovementDetails: (accountId: string) => request<{ id: string; operationDateUtc: string; description: string; externalReference?: string; kind: string; amount: number; currency: string; reportedBalance?: number; systemBalance: number; difference?: number; reconciliationStatus: string; stage?: string; origin?: string; linkedEntityId?: string | null; transferId?: string | null }[]>(`/api/v1/finance/accounts/${accountId}/movements-detail`),
+  listFinanceMovementDetails: (accountId: string) => request<{ id: string; operationDateUtc: string; description: string; externalReference?: string; kind: string; amount: number; currency: string; reportedBalance?: number; systemBalance: number; difference?: number; reconciliationStatus: string; stage?: string; origin?: string; linkedEntityId?: string | null; transferId?: string | null; links: import("./types").MovementLink[] }[]>(`/api/v1/finance/accounts/${accountId}/movements-detail`),
   reconcileFinanceMovement: (movementId: string, body: { entityType: string; entityId: string }) => request(`/api/v1/finance/movements/${movementId}/reconcile`, { method: "POST", body: JSON.stringify(body) }),
   getWithholdingSettings: () => request<import("./types/finance").WithholdingSettings>("/api/v1/finance/withholdings/settings"),
   saveWithholdingSettings: (body: { isAgent: boolean; agentSince?: string | null }) =>

@@ -1869,6 +1869,18 @@ export type HrDueItem = {
   daysRemaining?: number | null;
 };
 
+/** Con qué está vinculado un movimiento del banco. onAccount: lo que ese pago o cobro no aplicó a ninguna factura. */
+export type MovementLink = {
+  type: "PaymentOrder" | "CollectionReceipt" | "Cheque" | "Transfer" | "ExpenseReport" | "Missing";
+  id?: string | null;
+  number: string;
+  partyId?: string | null;
+  partyName?: string | null;
+  currency: string;
+  onAccount: number;
+  invoices: { id: string; number: string; amount: number }[];
+};
+
 export type HrDashboardSummary = {
   totalEmployees: number;
   activeEmployees: number;

@@ -179,6 +179,15 @@ export function FinanceHelpPage() {
             En “Todos” abarca todas las sugerencias seleccionables de la cuenta. Las selecciones de otros filtros se conservan y se incluyen al confirmar.
           </Step>
           <Step title="Revisá las sugerencias tildadas (podés destildar las que no correspondan) y tocá “✓ Confirmar”: se concilian todas juntas." />
+          <Step title="¿A qué corresponde un movimiento? Está en la cuenta, en la columna “Estado / Vinculado a”.">
+            Muestra la orden de pago o el recibo, el cliente o proveedor, cada factura con su importe y el cheque o la otra cuenta; todo se abre con
+            un clic. “A cuenta” es la parte que no se aplicó a ninguna factura: se aplica desde Cuentas corrientes. El buscador también encuentra
+            por número de factura, orden, recibo o nombre.
+          </Step>
+          <Step title="El movimiento dice “Cerrado sin pago ni cobro” y la factura sigue impaga: se confirmó como gasto.">
+            Tocá <strong>“✏️ Cambiar”</strong>, elegí “Pago a proveedor” (o “Cobro de cliente”) y registrá la orden o el recibo con esa factura. El
+            filtro “Cerrados sin pago ni cobro” los muestra todos juntos.
+          </Step>
           <Step title="“Pendiente banco” registrado después de importar el extracto: se une solo con su renglón.">
             Un cobro, un pago o un depósito de cheque queda “Pendiente banco” hasta que aparece en el extracto. Si el renglón del
             banco ya estaba importado (aunque lo hayas clasificado a mano), al registrar el documento se unen solos y queda un solo
