@@ -12,6 +12,8 @@ import { useAuth } from "../context/AuthContext";
 import { exportToExcel, type ExcelColumn } from "../components/ExcelTools";
 
 import { askReason } from "../lib/askReason";
+import { MovementLinks, linkText } from "../components/finance/MovementLinks";
+import type { MovementLink } from "../api/types";
 import { todayAr, addDaysAr, monthRangeAr, businessDate } from "../lib/dates";
 type Account = {
   id: string;
@@ -50,6 +52,7 @@ type Movement = {
   origin?: string;
   linkedEntityId?: string | null;
   transferId?: string | null;
+  links: MovementLink[];
 };
 
 const money = (n: number, c = "ARS") =>
@@ -72,6 +75,8 @@ const isReconciledStatus = (s?: string | number) =>
   s === "Reconciled" || s === 2 || String(s) === "2";
 const isExcludedStatus = (s?: string | number) =>
   s === "Excluded" || s === 3 || String(s) === "3";
+/** Confirmado con un concepto que no lleva recibo ni orden de pago (gasto, impuesto…): no canceló ninguna factura. */
+const isClosedAlone = (m: Movement) => isExcludedStatus(m.reconciliationStatus) && m.links.length === 0;
 const isCreditKind = (k?: string | number) =>
   k === "Credit" || k === 0 || String(k) === "0";
 
@@ -645,6 +650,7 @@ export function FinanceAccountsPage() {
       // Classification filter
       if (statusFilter === "Pending" && (isConfirmedStatus(m.classificationStatus) || isExcludedStatus(m.reconciliationStatus))) return false;
       if (statusFilter === "Suggested" && !isSuggestedStatus(m.classificationStatus)) return false;
+      if (statusFilter === "ClosedAlone" && !isClosedAlone(m)) return false;
       if (statusFilter === "Confirmed" && !(isConfirmedStatus(m.classificationStatus) || isExcludedStatus(m.reconciliationStatus))) return false;
 
       // Concept filter
@@ -660,13 +666,14 @@ export function FinanceAccountsPage() {
         if (mDate > endDate) return false;
       }
 
-      // Search query (matches description, titular, cuit, externalReference)
+      // Search query (leyenda, comprobante, concepto y a qué está vinculado)
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         const descMatch = m.description?.toLowerCase().includes(q);
         const refMatch = m.externalReference?.toLowerCase().includes(q);
         const concMatch = m.conceptName?.toLowerCase().includes(q);
-        if (!descMatch && !refMatch && !concMatch) return false;
+        const linkMatch = m.links.some((l) => linkText(l).toLowerCase().includes(q));
+        if (!descMatch && !refMatch && !concMatch && !linkMatch) return false;
       }
 
       return true;
@@ -720,6 +727,11 @@ export function FinanceAccountsPage() {
         key: "classificationStatus",
         header: "Estado",
         value: (row) => statusLabel[row.classificationStatus || "Imported"] || row.classificationStatus || "Pendiente"
+      },
+      {
+        key: "links",
+        header: "Vinculado a",
+        value: (row) => row.links.map(linkText).join(" · ")
       },
       {
         key: "kind",
@@ -962,7 +974,7 @@ export function FinanceAccountsPage() {
           <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "flex-end" }}>
             {/* Search Input */}
             <label style={{ flex: "1 1 260px" }}>
-              Buscar titular, CUIT, concepto o referencia
+              Buscar titular, CUIT, factura, orden o recibo
               <input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -983,6 +995,7 @@ export function FinanceAccountsPage() {
                 <option value="Pending">⏳ Pendientes ({totalPending})</option>
                 <option value="Suggested">🟡 Sugeridos ({totalSuggested})</option>
                 <option value="Confirmed">✓ Confirmados ({totalConfirmed})</option>
+                <option value="ClosedAlone">🚫 Cerrados sin pago ni cobro ({movements.filter(isClosedAlone).length})</option>
               </select>
             </label>
 
@@ -1086,7 +1099,7 @@ export function FinanceAccountsPage() {
                   <th>Movimiento / Leyenda</th>
                   <th>Titular / Contraparte</th>
                   <th>Concepto Tesorería</th>
-                  <th>Estado</th>
+                  <th>Estado / Vinculado a</th>
                   <th>Tipo</th>
                   <th className="t-right">Importe</th>
                   <th className="t-right">Saldo sistema</th>
@@ -1216,6 +1229,7 @@ export function FinanceAccountsPage() {
                               ⏳ Pendiente
                             </span>
                           )}
+                          <MovementLinks movement={x} closedAlone={isClosedAlone(x)} />
                         </td>
                         <td>
                           <span className="t-strong t-small"
@@ -1225,7 +1239,7 @@ export function FinanceAccountsPage() {
                           </span>
                         </td>
                         <td className="t-right t-mono t-strong"
-                          style={{ color: x.kind === "Credit" ? "#059669" : "#dc2626" }}
+                          style={{ color: x.kind === "Credit" ? "#059669" : "#dc2626", whiteSpace: "nowrap" }}
                         >
                           {x.kind === "Credit" ? "+" : "−"}
                           {money(x.amount, x.currency)}
@@ -1314,6 +1328,12 @@ export function FinanceAccountsPage() {
                                 ✏️
                               </button>
                             </div>
+                          )}
+                          {isClosedAlone(x) && !isPending && (
+                            <button type="button" className="btn ghost compact" style={{ marginLeft: 4 }} onClick={() => openClassifyModal(x)}
+                              title="¿Era el pago o el cobro de una factura? Cambiá el concepto (por ejemplo, Pago a proveedor) y registralo">
+                              ✏️ Cambiar
+                            </button>
                           )}
                           {canApprove && linkedCheque && (
                             <button type="button" className="btn ghost compact" style={{ marginLeft: 4 }} onClick={() => void unlinkCheque(linkedCheque)}

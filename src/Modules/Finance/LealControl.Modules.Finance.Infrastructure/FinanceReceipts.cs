@@ -187,6 +187,7 @@ public static class FinanceReceipts
                 .ToListAsync(ct));
             var conceptIds = rows.Where(x => x.ConceptId.HasValue).Select(x => x.ConceptId!.Value).Distinct().ToList();
             var concepts = await db.FinancialConcepts.AsNoTracking().Where(x => x.TenantId == tenantId && conceptIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, ct);
+            var links = await FinanceMovementLinks.LoadAsync(db, tenantId, rows, ct);
             var running = account.OpeningBalance;
             var result = rows.Select(x =>
             {
@@ -208,6 +209,7 @@ public static class FinanceReceipts
                     Origin = x.Origin.ToString(),
                     x.LinkedEntityId,
                     x.TransferId,
+                    Links = links[x.Id],
                     x.ConceptId,
                     ConceptName = x.ConceptId.HasValue && concepts.TryGetValue(x.ConceptId.Value, out var name) ? name : null,
                     x.ClassificationStatus
