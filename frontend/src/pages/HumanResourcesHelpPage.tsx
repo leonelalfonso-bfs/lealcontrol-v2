@@ -109,7 +109,8 @@ export function HumanResourcesHelpPage() {
           <Step title="“+ Pedirle otro documento” o “Eximir de un requisito” para los casos especiales de una persona." />
         </Steps>
         <Tip>
-          En RRHH → Colaboradores, cada tarjeta muestra el porcentaje del legajo y cuántos faltan o vencen. “Solo con faltantes o
+          El Tablero de RRHH tiene el cuadro “Vencimientos”: qué venció, qué falta y qué está por vencer, de quién y cuándo. Tocá un renglón para
+          abrir ese legajo. En RRHH → Colaboradores, cada tarjeta muestra el porcentaje del legajo y cuántos faltan o vencen. “Solo con faltantes o
           vencimientos” deja a la vista a quién hay que pedirle algo. Los vencidos y por vencer llegan a “Mis avisos” como
           “Vencimientos del legajo”.
         </Tip>

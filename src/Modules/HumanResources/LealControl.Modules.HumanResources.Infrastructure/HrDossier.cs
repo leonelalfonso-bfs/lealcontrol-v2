@@ -142,6 +142,10 @@ public sealed record DossierView(
 
 public sealed record DossierSummaryView(Guid EmployeeId, int Completion, int Required, int Missing, int Expired, int DueSoon);
 
+/// <summary>Un renglón del cuadro de vencimientos. Expires: si es de los que vencen (los otros solo pueden faltar).</summary>
+public sealed record DossierDueView(
+    Guid EmployeeId, string EmployeeName, string Code, string Name, bool Expires, bool Monthly, string State, string? ExpiryDate, int? DaysRemaining);
+
 public sealed record SaveDocumentTypeRequest(
     string? Name, string? Description, string? Category, bool Expires, int? ValidityMonths, int? WarnDays,
     bool RequiresFile, bool RequiredForAll, string? AppliesTo, bool? IsActive, int? MonthlyDueDay = null);
@@ -415,6 +419,34 @@ public static class HrDossier
         string? positionTitle = e.PositionId is { } p && s.PositionTitles.TryGetValue(p, out var title) ? title : null;
         return new DossierView(e.Id, Engagements.Normalize(e.EngagementType), e.AlsoSelfEmployed, e.PositionId, positionTitle,
             completion, requirements.Count, missing, expired, dueSoon, requirements, overrides, documents);
+    }
+
+    /// <summary>Los que nadie le pide pero están cargados con vencimiento (un apto, otra credencial), salvo si se lo eximió.</summary>
+    public static List<(string Code, string Name, DossierState State, DateOnly? Expiry)> NotAsked(DossierView dossier, Snapshot s, DateOnly today)
+    {
+        var asked = dossier.Requirements.Select(r => r.Code).Concat(dossier.Overrides.Where(o => o.Mode == OverrideModes.Exempt).Select(o => o.Code)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return s.Documents[dossier.EmployeeId].Where(d => d.ExpiryDate is not null && !asked.Contains(d.DocumentType) && s.Types.TryGetValue(d.DocumentType, out var t) && t.IsActive && t.Category != DocumentCategories.Leaving)
+            .GroupBy(d => (d.DocumentType, Detail: d.DocumentType == "Otro" ? d.Detail ?? d.Notes : null))
+            .Select(g => (Type: s.Types[g.Key.DocumentType], g.Key.Detail, Current: Current(g, s.Types[g.Key.DocumentType], today)))
+            .Select(x => (x.Type.Code, x.Detail is null ? x.Type.Name : $"{x.Type.Name} ({x.Detail})", x.Current.State, x.Current.Expiry)).ToList();
+    }
+
+    /// <summary>Todo lo que hay que atender de los legajos: lo vencido, lo que falta y lo que está por vencer, en ese orden.</summary>
+    public static List<DossierDueView> Due(IEnumerable<Employee> employees, Snapshot s, DateOnly today)
+    {
+        var rows = new List<DossierDueView>();
+        foreach (var e in employees)
+        {
+            var name = $"{e.LastName}, {e.FirstName}".Trim(' ', ',');
+            var dossier = Build(e, s, today);
+            rows.AddRange(dossier.Requirements.Select(r => new DossierDueView(e.Id, name, r.Code, r.Name,
+                s.Types[r.Code].Expires || s.Types[r.Code].MonthlyDueDay is not null || r.Source == "Rol", s.Types[r.Code].MonthlyDueDay is not null, r.State, r.ExpiryDate, r.DaysRemaining)));
+            rows.AddRange(NotAsked(dossier, s, today).Select(x => new DossierDueView(e.Id, name, x.Code, x.Name, true, false, StateName(x.State),
+                x.Expiry?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), x.Expiry is { } d ? d.DayNumber - today.DayNumber : null)));
+        }
+        static int Order(string state) => state switch { "Vencido" => 0, "Falta" => 1, "SinFecha" => 2, "PorVencer" => 3, _ => 4 };
+        return rows.Where(r => r.State != "Vigente")
+            .OrderBy(r => Order(r.State)).ThenBy(r => r.ExpiryDate, StringComparer.Ordinal).ThenBy(r => r.EmployeeName, StringComparer.CurrentCultureIgnoreCase).ThenBy(r => r.Name).ToList();
     }
 
     /// <summary>Los últimos meses de cada persona a la que se le pide un documento mensual (contratados y socios autónomos).</summary>
@@ -712,12 +744,7 @@ public sealed class HrDocumentNotices(TimeProvider clock) : INoticeProvider
                 else if (r.Code == HrDossier.AccidentInsurance)
                     items.Add((new NoticeItem($"{name} — {r.Name}", "Sin cargar: el contratado no tiene ART", link, NoticeSeverity.Critical), 0));
             }
-            // Los que nadie le pide pero están cargados con vencimiento (un apto, otra credencial) también se avisan, salvo si se lo eximió.
-            var asked = dossier.Requirements.Select(r => r.Code).Concat(dossier.Overrides.Where(o => o.Mode == OverrideModes.Exempt).Select(o => o.Code)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var extra = s.Documents[e.Id].Where(d => d.ExpiryDate is not null && !asked.Contains(d.DocumentType) && s.Types.TryGetValue(d.DocumentType, out var t) && t.IsActive && t.Category != DocumentCategories.Leaving)
-                .GroupBy(d => (d.DocumentType, Detail: d.DocumentType == "Otro" ? d.Detail ?? d.Notes : null))
-                .Select(g => (Type: s.Types[g.Key.DocumentType], g.Key.Detail, Current: HrDossier.Current(g, s.Types[g.Key.DocumentType], today)))
-                .Select(x => (Name: x.Detail is null ? x.Type.Name : $"{x.Type.Name} ({x.Detail})", State: HrDossier.StateName(x.Current.State), x.Current.Expiry, Monthly: false));
+            var extra = HrDossier.NotAsked(dossier, s, today).Select(x => (x.Name, State: HrDossier.StateName(x.State), x.Expiry, Monthly: false));
             var dated = dossier.Requirements.Select(r => (r.Name, r.State, Expiry: r.ExpiryDate is { } x ? DateOnly.ParseExact(x, "yyyy-MM-dd", CultureInfo.InvariantCulture) : (DateOnly?)null,
                 Monthly: s.Types[r.Code].MonthlyDueDay is not null));
             foreach (var r in dated.Concat(extra).Where(r => r.State is "Vencido" or "PorVencer" && r.Expiry is not null))

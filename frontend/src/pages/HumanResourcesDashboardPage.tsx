@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { HrTabs } from "../components/hr/HrTabs";
+import { HrDuePanel } from "../components/hr/HrDuePanel";
 import { api } from "../api/client";
 import { type HrDashboardSummary } from "../api/types";
 
@@ -19,7 +20,7 @@ export function HumanResourcesDashboardPage() {
   return (
     <div className="page-wide stack" style={{ gap: 24, paddingBottom: 60 }}>
       {/* Header */}
-      <div className="page-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+      <div className="page-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
         <div>
           <span className="eyebrow t-strong" style={{ color: "#ec4899" }}>GESTIÓN DE CAPITAL HUMANO</span>
           <h1>👥 Tablero Ejecutivo de Recursos Humanos</h1>
@@ -74,10 +75,12 @@ export function HumanResourcesDashboardPage() {
             {loading ? "..." : summary?.expiringDocsCount ?? 0}
           </div>
           <div className="muted t-small" style={{ marginTop: 4 }}>
-            Exámenes ART / Licencias en prox. 30 días
+            Vencidos y por vencer: el detalle está abajo
           </div>
         </div>
       </div>
+
+      {summary && <HrDuePanel items={summary.due} />}
 
       {/* Main Content Grid */}
       <div className="grid-2" style={{ gap: 20 }}>
