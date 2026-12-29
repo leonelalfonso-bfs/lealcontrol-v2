@@ -232,6 +232,13 @@
 .qs-foot { display: flex; justify-content: space-between; gap: 18px; margin-top: 12px; padding-top: 8px; border-top: 1px solid #e6ebf1; color: #8b939c; font-size: 10px; line-height: 1.4; }
 .qs-legal { max-width: 460px; text-align: right; }
 
+/* Hojas para PDF: la letra de la aplicación se corre al convertirla, y los títulos sin partir ensanchan la tabla más que la hoja. */
+.pdf-sheet { font-family: Arial, Helvetica, sans-serif; letter-spacing: 0; }
+.pdf-sheet table { font-size: 11px; }
+.pdf-sheet table th { white-space: normal; letter-spacing: 0; text-transform: none; font-size: inherit; color: inherit; }
+.pdf-sheet table th, .pdf-sheet table td { padding: 3px 5px !important; }
+.pdf-sheet--dense table { font-size: 9.5px; }
+.pdf-sheet--dense table th, .pdf-sheet--dense table td { padding: 3px !important; }
 /* Orden de pago: el membrete ya identifica la hoja; sin pie ni relleno entra en una sola. */
 #payment-order-sheet { padding-bottom: 0; }
 #payment-order-sheet .quote-document__footer { display: none; }
@@ -240,9 +247,10 @@
   .remito-print { min-height: 0 !important; padding: 0 !important; }
   #remito-pdf-sheet { padding: 0 6px; }
   /* Con CleanPrint el margen lo pone la hoja, y se repite en cada página. */
-  #payment-order-sheet, #purchase-order-pdf-sheet { padding: 12mm; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  #payment-order-sheet, #purchase-order-pdf-sheet, .pdf-sheet { padding: 12mm; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .pdf-sheet tr { break-inside: avoid; }
   #purchase-order-pdf-sheet .quote-document__footer { display: none; }
-  .page-wide:has(#payment-order-sheet), .purchase-order-print { margin: 0 !important; padding: 0 !important; min-height: 0 !important; max-width: none !important; background: #fff !important; }
+  .page-wide:has(#payment-order-sheet), .page-wide:has(.pdf-sheet), .purchase-order-print { margin: 0 !important; padding: 0 !important; min-height: 0 !important; max-width: none !important; background: #fff !important; }
   div:has(> #payment-order-sheet), div:has(> #purchase-order-pdf-sheet) { width: 100% !important; box-shadow: none !important; }
   .quote-document__keep, .quote-document__items tr, .qs-items tr { break-inside: avoid; page-break-inside: avoid; }
 }

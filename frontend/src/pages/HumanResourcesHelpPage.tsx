@@ -312,7 +312,7 @@ export function HumanResourcesHelpPage() {
             El art. 140 de la LCT exige ese dato en el recibo. Al cerrar, cada recibo queda fijo con su huella (SHA-256): si alguien lo
             modificara después, el recibo lo avisa.
           </Step>
-          <Step title="“Recibo” en cada colaborador → “🖨️ Imprimir”: sale original y duplicado.">
+          <Step title="“Recibo” en cada colaborador → “📥 Descargar PDF” o “🖨️ Imprimir”: sale original y duplicado.">
             Tiene los datos del empleador (de la configuración de la empresa), del trabajador, el período, los haberes con y sin aportes, los
             descuentos, el neto en números y en letras, el último depósito, la fecha y lugar de pago y las firmas.
           </Step>
