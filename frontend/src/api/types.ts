@@ -448,8 +448,10 @@ export type ProductionBom = { id: string; tenantId: string; productId: string; v
 export type ProductionWorkCenter = { id: string; tenantId: string; code: string; name: string; description?: string | null; capacityHoursPerDay: number; isActive: boolean; createdAtUtc: string; updatedAtUtc: string };
 export type ProductionOperation = { id: string; productionRouteId: string; workCenterId: string; sequence: number; code: string; name: string; setupMinutes: number; runMinutesPerUnit: number; isQualityCheckpoint: boolean };
 export type ProductionRoute = { id: string; tenantId: string; productId: string; version: string; name: string; isActive: boolean; operations: ProductionOperation[] };
-export type ProductionOrder = { id: string; tenantId: string; number: string; productId: string; bomId?: string | null; plannedQuantity: number; producedQuantity: number; scrappedQuantity: number; unit: string; status: number; plannedStartUtc?: string | null; plannedEndUtc?: string | null; notes?: string | null; createdAtUtc: string; updatedAtUtc: string };
-export type ProductionExecutionEntry = { id: string; tenantId: string; productionOrderId: string; productId: string; quantity: number; unit: string; type: number; lotNumber?: string | null; serialNumbers?: string | null; notes?: string | null; createdAtUtc: string };
+export type ProductionOrderStatus = "Draft" | "Planned" | "Released" | "InProgress" | "Paused" | "Completed" | "Cancelled";
+export type ProductionExecutionType = "Consumption" | "Return" | "Scrap" | "Output";
+export type ProductionOrder = { id: string; tenantId: string; number: string; productId: string; bomId?: string | null; plannedQuantity: number; producedQuantity: number; scrappedQuantity: number; unit: string; status: ProductionOrderStatus; plannedStartUtc?: string | null; plannedEndUtc?: string | null; notes?: string | null; createdAtUtc: string; updatedAtUtc: string };
+export type ProductionExecutionEntry = { id: string; tenantId: string; productionOrderId: string; productId: string; quantity: number; unit: string; type: ProductionExecutionType; lotNumber?: string | null; serialNumbers?: string | null; notes?: string | null; createdAtUtc: string };
 export type ProductionVariant = { id: string; tenantId: string; productId: string; code: string; name: string; attributesJson?: string | null; isActive: boolean; createdAtUtc: string; updatedAtUtc: string };
 
 export type ProductWrite = {

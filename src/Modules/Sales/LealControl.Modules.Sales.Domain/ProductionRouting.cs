@@ -12,7 +12,7 @@ public sealed class ProductionWorkCenter
     public bool IsActive { get; private set; }
     public DateTime CreatedAtUtc { get; private set; }
     public DateTime UpdatedAtUtc { get; private set; }
-    public static ProductionWorkCenter Create(Guid tenantId, string code, string name, decimal capacityHoursPerDay, DateTime now) => new() { Id = Guid.NewGuid(), TenantId = tenantId, Code = code.Trim(), Name = name.Trim(), CapacityHoursPerDay = capacityHoursPerDay, IsActive = true, CreatedAtUtc = now, UpdatedAtUtc = now };
+    public static ProductionWorkCenter Create(Guid tenantId, string code, string name, decimal capacityHoursPerDay, DateTime now, string? description = null) => new() { Id = Guid.NewGuid(), TenantId = tenantId, Code = code.Trim(), Name = name.Trim(), Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim(), CapacityHoursPerDay = capacityHoursPerDay, IsActive = true, CreatedAtUtc = now, UpdatedAtUtc = now };
 }
 
 public sealed class ProductionRoute

@@ -253,7 +253,7 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
     dependencies: ["inventario", "ventas"],
     items: [
       { path: "/produccion/flujo", label: "Flujo de fabricación", icon: "🔄" },
-      { path: "/produccion", label: "Maestro de fabricación", icon: "⚙️" },
+      { path: "/produccion", label: "Maestro de fabricación", icon: "⚙️", end: true },
       { path: "/produccion/ordenes", label: "Órdenes de producción", icon: "📋" },
       { path: "/produccion/costos", label: "Costos de fabricación", icon: "💰" },
       { path: "/produccion/reportes", label: "Reportes de fabricación", icon: "📊" },
