@@ -86,7 +86,7 @@ export function HumanResourcesHelpPage() {
         </p>
         <Steps>
           <Step title="Una vez, en RRHH → Tipos de documento: revisá el catálogo.">
-            Viene cargado con los de siempre más antecedentes penales, IERIC, pago de autónomos o monotributo, seguro de accidentes
+            Viene cargado con los de siempre más antecedentes penales, IERIC, pago de autónomos, pago del monotributo, recibo de sueldo, seguro de accidentes
             personales y contrato de locación. En cada uno se define si vence, la vigencia en meses (si no se carga la fecha, se calcula
             desde la emisión), con cuántos días de anticipación avisa y a quién se le pide.
           </Step>
@@ -102,9 +102,17 @@ export function HumanResourcesHelpPage() {
           <Step title="Para renovar, “📤 Renovar”: se carga uno nuevo y el anterior queda como historial en “Documentos cargados”." />
           <Step title="Contratados y socios autónomos: el pago de cada mes se controla en RRHH → Contratados y autónomos.">
             Cada fila es una persona y cada columna un mes: ✓ presentado (tocalo para ver el comprobante), “Falta” o “Pendiente” si
-            todavía está en plazo. Tocá el mes que falta y subí el comprobante. El plazo es el día 20 y se cambia en Tipos de
-            documento. Al lado está el seguro de accidentes personales, obligatorio para los contratados porque no tienen ART. Lo que
+            todavía está en plazo. Tocá el mes que falta y subí el comprobante. Son dos pagos distintos: el <strong>monotributo</strong> vence el
+            20 del mismo mes (diciembre, el 20/12) y <strong>autónomos</strong> es a mes vencido (diciembre, el 7 de enero). Los días se cambian en
+            Tipos de documento. A un contratado se le pide el monotributo; si es autónomo, marcalo en su legajo, en “💼 2.”. Al lado está el seguro de accidentes personales, obligatorio para los contratados porque no tienen ART. Lo que
             falta llega a “Mis avisos”: el pago, desde 10 días antes del plazo. Si alguien se atrasó, lo que cuenta es el mes que elegís, no el día en que pagó.
+          </Step>
+          <Step title="Recibos de sueldo firmados: en RRHH → Recibos firmados, o en el legajo de cada uno.">
+            Es un solo documento por mes con dos archivos: el <strong>recibo firmado</strong>, escaneado, y el <strong>comprobante de
+            acreditación</strong> del banco. Podés subirlos juntos o de a uno: el mes dice cuál falta hasta que estén los dos. El aguinaldo va en
+            el mismo mes, en “Otro archivo del mes”. Se pide a mes vencido, hasta el día 15 (el de diciembre, hasta el 15 de enero), desde
+            diciembre de 2026; los meses anteriores se cargan desde el legajo y no figuran como faltantes. Los archivos los abre solo quien
+            tiene permiso para ver sueldos.
           </Step>
           <Step title="“+ Pedirle otro documento” o “Eximir de un requisito” para los casos especiales de una persona." />
         </Steps>

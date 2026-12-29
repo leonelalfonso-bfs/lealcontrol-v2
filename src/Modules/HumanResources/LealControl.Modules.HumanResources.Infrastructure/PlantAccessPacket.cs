@@ -73,6 +73,9 @@ public static class PlantAccessPacket
             var hasFile = d.FileStorageKey is not null || !string.IsNullOrEmpty(d.FileUrl);
             entries.Add(new(new("HrDocument", d.Id, "Person", d.EmployeeId, Name(d.EmployeeId), $"{type?.Name ?? d.DocumentType} {d.Detail}".Trim(), d.Number, Day(exp),
                 State(exp, d.WarnDays ?? type?.WarnDays ?? 30, today), hasFile, $"person:{type?.Code ?? d.DocumentType}"), d.FileStorageKey, d.FileName, d.FileContentType, d.FileStorageKey is null ? d.FileUrl : null));
+            if (type?.SecondFileLabel is { } second)
+                entries.Add(new(new("HrDocumentSecond", d.Id, "Person", d.EmployeeId, Name(d.EmployeeId), $"{type.Name} ({second.ToLowerInvariant()})", d.Number, Day(exp),
+                    State(exp, d.WarnDays ?? type.WarnDays, today), d.SecondFileStorageKey is not null, $"person:{type.Code}"), d.SecondFileStorageKey, d.SecondFileName, d.SecondFileContentType, null));
         }
         if (vehicleIds.Length > 0 && await ExistsAsync(db, "fleet.\"VehicleDocuments\"", ct))
         {
@@ -127,9 +130,9 @@ public static class PlantAccessPacket
         });
     }
 
-    /// <summary>El F.931 y la planilla del sindicato pueden traer sueldos: no los descarga quien no los ve.</summary>
-    private static bool MayOpen(Entry e, HttpContext http) =>
-        !(e.Item.OwnerType == "Company" && CompanyDocuments.IsMonthly(e.Item.Key["company:".Length..])) || CompanyDocuments.SeesSalaries(http);
+    /// <summary>El F.931, la planilla del sindicato y los recibos traen sueldos: no los descarga quien no los ve.</summary>
+    internal static bool MayOpen(Entry e, HttpContext http) =>
+        !(e.Item.Key == $"person:{HrDossier.SalaryReceipt}" || (e.Item.OwnerType == "Company" && CompanyDocuments.IsMonthly(e.Item.Key["company:".Length..]))) || CompanyDocuments.SeesSalaries(http);
 
     internal static string ZipName(DateOnly today) => $"Legajo ingreso a planta {today:yyyy-MM-dd}.zip";
 

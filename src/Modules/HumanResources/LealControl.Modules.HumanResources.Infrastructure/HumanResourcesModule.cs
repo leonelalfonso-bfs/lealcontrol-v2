@@ -66,7 +66,7 @@ public sealed class Employee
     public Guid? PersonId { get; set; }
     /// <summary>"Dependencia" o "Contratado" (monotributista o autónomo que presta servicios: no cobra sueldo por el sistema).</summary>
     public string EngagementType { get; set; } = Engagements.Employee;
-    /// <summary>Socio que es empleado y además aporta como autónomo: el legajo le pide el pago mensual.</summary>
+    /// <summary>Aporta como autónomo: el socio que además es empleado, o el contratado que no es monotributista.</summary>
     public bool AlsoSelfEmployed { get; set; }
     /// <summary>Puesto del organigrama: define qué documentos se le piden. Un puesto admite varias personas.</summary>
     public Guid? PositionId { get; set; }
@@ -144,6 +144,14 @@ public sealed class EmployeeDocument
     public int? WarnDays { get; set; }
     /// <summary>Mes que cubre (día 1), en los tipos que se presentan todos los meses.</summary>
     public DateOnly? Period { get; set; }
+    /// <summary>Los tipos con dos archivos (recibo de sueldo y acreditación): el segundo. FileName y los de arriba son el primero.</summary>
+    public string? SecondFileStorageKey { get; set; }
+    public string? SecondFileName { get; set; }
+    public string? SecondFileContentType { get; set; }
+    /// <summary>Uno más del mismo mes, opcional (aguinaldo).</summary>
+    public string? ExtraFileStorageKey { get; set; }
+    public string? ExtraFileName { get; set; }
+    public string? ExtraFileContentType { get; set; }
 }
 
 public sealed class ProcedureManual
@@ -275,6 +283,9 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
             b.Property(x => x.FileUrl).HasColumnType("text");
             b.Property(x => x.FileStorageKey).HasMaxLength(300);
             b.Property(x => x.FileContentType).HasMaxLength(100);
+            foreach (var p in new[] { nameof(EmployeeDocument.SecondFileStorageKey), nameof(EmployeeDocument.ExtraFileStorageKey) }) b.Property(p).HasMaxLength(300);
+            foreach (var p in new[] { nameof(EmployeeDocument.SecondFileName), nameof(EmployeeDocument.ExtraFileName) }) b.Property(p).HasMaxLength(250);
+            foreach (var p in new[] { nameof(EmployeeDocument.SecondFileContentType), nameof(EmployeeDocument.ExtraFileContentType) }) b.Property(p).HasMaxLength(100);
             b.Property(x => x.Detail).HasMaxLength(40);
             b.Property(x => x.Number).HasMaxLength(60);
             b.Property(x => x.Issuer).HasMaxLength(120);
@@ -288,6 +299,8 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
             b.Property(x => x.Name).HasMaxLength(160).IsRequired();
             b.Property(x => x.Category).HasMaxLength(20).IsRequired();
             b.Property(x => x.AppliesTo).HasMaxLength(20).IsRequired();
+            b.Property(x => x.FileLabel).HasMaxLength(80);
+            b.Property(x => x.SecondFileLabel).HasMaxLength(80);
             b.HasIndex(x => new { x.TenantId, x.Code }).IsUnique();
         });
         modelBuilder.Entity<PositionRequirement>(b =>
@@ -744,6 +757,10 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
             ALTER TABLE hr.""EmployeeDocuments"" ADD COLUMN IF NOT EXISTS ""Issuer"" character varying(120);
             ALTER TABLE hr.""EmployeeDocuments"" ADD COLUMN IF NOT EXISTS ""WarnDays"" integer;
             ALTER TABLE hr.""EmployeeDocuments"" ADD COLUMN IF NOT EXISTS ""Period"" date;
+            ALTER TABLE hr.""EmployeeDocuments"" ADD COLUMN IF NOT EXISTS ""SecondFileStorageKey"" character varying(300),
+                ADD COLUMN IF NOT EXISTS ""SecondFileName"" character varying(250), ADD COLUMN IF NOT EXISTS ""SecondFileContentType"" character varying(100),
+                ADD COLUMN IF NOT EXISTS ""ExtraFileStorageKey"" character varying(300), ADD COLUMN IF NOT EXISTS ""ExtraFileName"" character varying(250),
+                ADD COLUMN IF NOT EXISTS ""ExtraFileContentType"" character varying(100);
             -- Plan 71, L2.2: reposición y constancia firmada del EPP. La columna vieja nunca se llegó a usar.
             ALTER TABLE hr.""EppDeliveries"" ADD COLUMN IF NOT EXISTS ""ReplaceBy"" date;
             ALTER TABLE hr.""EppDeliveries"" ADD COLUMN IF NOT EXISTS ""FileStorageKey"" character varying(300);
@@ -776,6 +793,8 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
                     UPDATE hr.""DocumentTypes"" SET ""MonthlyDueDay"" = 20, ""WarnDays"" = 10, ""ValidityMonths"" = NULL WHERE ""Code"" = 'AportesAutonomo';
                 END IF;
             END $$;
+            ALTER TABLE hr.""DocumentTypes"" ADD COLUMN IF NOT EXISTS ""MonthlyFrom"" date, ADD COLUMN IF NOT EXISTS ""FileLabel"" character varying(80),
+                ADD COLUMN IF NOT EXISTS ""SecondFileLabel"" character varying(80);
             -- La LiNTI se eliminó (Decreto 196/2025): alcanza la licencia nacional profesional. Las cargadas quedan como historial.
             -- Al cambiarle el nombre corre una sola vez: si la empresa vuelve a activar el tipo, no se le pisa.
             UPDATE hr.""DocumentTypes"" SET ""IsActive"" = false, ""Name"" = 'LINTI (eliminada en 2025)' WHERE ""Code"" = 'Linti' AND ""Name"" = 'LINTI';
@@ -796,6 +815,22 @@ public sealed class HumanResourcesDbContext(DbContextOptions<HumanResourcesDbCon
                 ""CreatedAtUtc"" timestamp with time zone NOT NULL
             );
             CREATE UNIQUE INDEX IF NOT EXISTS ""UX_RequirementOverrides"" ON hr.""RequirementOverrides"" (""TenantId"", ""EmployeeId"", ""DocumentTypeCode"");
+            DO $$
+            BEGIN
+                -- Autónomos se paga a mes vencido; el monotributo, dentro del mes. Eran un solo documento: se separan una sola vez.
+                -- El día y el nombre cambian solo si seguían los que venían puestos.
+                IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'hr' AND table_name = 'DocumentTypes' AND column_name = 'MonthlyArrears') THEN
+                    ALTER TABLE hr.""DocumentTypes"" ADD COLUMN ""MonthlyArrears"" boolean NOT NULL DEFAULT false;
+                    UPDATE hr.""DocumentTypes"" SET ""MonthlyArrears"" = true, ""MonthlyDueDay"" = CASE WHEN ""MonthlyDueDay"" = 20 THEN 7 ELSE ""MonthlyDueDay"" END
+                    WHERE ""Code"" = 'AportesAutonomo' AND ""MonthlyDueDay"" IS NOT NULL;
+                    UPDATE hr.""DocumentTypes"" SET ""Name"" = 'Pago mensual de autónomos', ""Description"" = 'El comprobante del mes, que se paga al mes siguiente. Lo piden los socios que aportan y los contratados autónomos.'
+                    WHERE ""Code"" = 'AportesAutonomo' AND ""Name"" = 'Pago mensual de autónomos o monotributo';
+                    UPDATE hr.""EmployeeDocuments"" d SET ""DocumentType"" = 'PagoMonotributo' FROM hr.""Employees"" e
+                    WHERE d.""DocumentType"" = 'AportesAutonomo' AND e.""Id"" = d.""EmployeeId"" AND e.""EngagementType"" = 'Contratado' AND NOT e.""AlsoSelfEmployed"";
+                    UPDATE hr.""RequirementOverrides"" o SET ""DocumentTypeCode"" = 'PagoMonotributo' FROM hr.""Employees"" e
+                    WHERE o.""DocumentTypeCode"" = 'AportesAutonomo' AND e.""Id"" = o.""EmployeeId"" AND e.""EngagementType"" = 'Contratado' AND NOT e.""AlsoSelfEmployed"";
+                END IF;
+            END $$;
             ALTER TABLE hr.""Employees"" ADD COLUMN IF NOT EXISTS ""IsUnionMember"" boolean NOT NULL DEFAULT false;
             ALTER TABLE hr.""Employees"" ADD COLUMN IF NOT EXISTS ""SocialSecuritySituation"" integer NOT NULL DEFAULT 1;
             ALTER TABLE hr.""Employees"" ADD COLUMN IF NOT EXISTS ""SocialSecurityCondition"" integer NOT NULL DEFAULT 1;
@@ -1039,7 +1074,7 @@ public static class HumanResourcesModule
     private static async Task<string?> ApplyPositionAsync(HumanResourcesDbContext db, Guid tenantId, Employee target, Employee body, CancellationToken ct)
     {
         target.EngagementType = Engagements.Normalize(body.EngagementType);
-        target.AlsoSelfEmployed = target.EngagementType == Engagements.Employee && body.AlsoSelfEmployed;
+        target.AlsoSelfEmployed = body.AlsoSelfEmployed;
         target.PositionId = body.PositionId;
         if (body.PositionId is not { } positionId) return null;
         var title = await db.Positions.AsNoTracking().Where(p => p.Id == positionId && p.TenantId == tenantId).Select(p => p.Title).FirstOrDefaultAsync(ct);
@@ -1341,6 +1376,11 @@ public static class HumanResourcesModule
             var type = (await HrDossier.CatalogAsync(db, tenantId, ct)).FirstOrDefault(t => string.Equals(t.Code, body.DocumentType?.Trim(), StringComparison.OrdinalIgnoreCase));
             if (type is null) return Results.BadRequest(new { message = "Elegí el tipo de documento." });
             if ((HrDossier.ValidateDocument(body) ?? HrDossier.ResolvePeriod(body, type)) is { } invalid) return Results.BadRequest(new { message = invalid });
+            // Lleva dos archivos que pueden llegar en momentos distintos: el del mismo mes se completa, no se duplica.
+            if (type.SecondFileLabel is not null && body.Period is { } period
+                && await db.EmployeeDocuments.Where(x => x.TenantId == tenantId && x.EmployeeId == employeeId && x.DocumentType == type.Code && x.Period == period)
+                    .OrderBy(x => x.UploadedAtUtc).Select(x => (Guid?)x.Id).FirstOrDefaultAsync(ct) is { } loaded)
+                return Results.Ok(new { Id = loaded, Existing = true });
             var doc = new EmployeeDocument
             {
                 Id = Guid.NewGuid(), TenantId = tenantId, EmployeeId = employeeId, DocumentType = type.Code, Category = type.Category,
@@ -1350,7 +1390,7 @@ public static class HumanResourcesModule
             HrDossier.CopyDetails(body, doc);
             db.EmployeeDocuments.Add(doc);
             await db.SaveChangesAsync(ct);
-            return Results.Created($"/api/v1/hr/documents/{doc.Id}", new { doc.Id });
+            return Results.Created($"/api/v1/hr/documents/{doc.Id}", new { doc.Id, Existing = false });
         });
 
         group.MapPut("/documents/{id:guid}", async (Guid id, EmployeeDocument body, HumanResourcesDbContext db, ITenantContext tenant, CancellationToken ct) =>

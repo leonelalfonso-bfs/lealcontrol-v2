@@ -103,7 +103,7 @@ export function PlantAccessPacketPage() {
                   {items.filter((i) => i.ownerId === o.ownerId).map((i) => (
                     <tr key={key(i)}>
                       <td style={{ width: 30 }}><input type="checkbox" disabled={!i.hasFile} checked={selected.has(key(i))} onChange={() => setSelected((prev) => { const n = new Set(prev); if (n.has(key(i))) n.delete(key(i)); else n.add(key(i)); return n; })} /></td>
-                      <td>{i.label}{i.number ? <span className="muted"> · N° {i.number}</span> : null}<span className="muted t-small"> · {i.source === "HrDocument" ? "legajo RRHH" : i.source === "CompanyDocument" ? "empresa" : "Flota"}</span></td>
+                      <td>{i.label}{i.number ? <span className="muted"> · N° {i.number}</span> : null}<span className="muted t-small"> · {i.source.startsWith("HrDocument") ? "legajo RRHH" : i.source === "CompanyDocument" ? "empresa" : "Flota"}</span></td>
                       <td>{i.expirationDate ? `vence ${day(i.expirationDate)}` : "—"}</td>
                       <td className="t-strong" style={{ color: STATE_COLOR[i.state] }}>{i.state}</td>
                       <td>{i.hasFile ? "📎" : <span className="t-danger">sin archivo</span>}</td>

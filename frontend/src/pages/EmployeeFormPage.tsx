@@ -228,7 +228,7 @@ export function EmployeeFormPage() {
         terminationDate: terminationDate ? new Date(terminationDate).toISOString() : null,
         contractType,
         engagementType,
-        alsoSelfEmployed: engagementType === "Dependencia" && alsoSelfEmployed,
+        alsoSelfEmployed,
         positionId: positionId || null,
         jobTitle: jobTitle.trim(),
         department: department.trim(),
@@ -545,12 +545,12 @@ export function EmployeeFormPage() {
                   : "Cobra sueldo por el sistema."}
               </span>
             </label>
-            {engagementType === "Dependencia" && (
-              <label className="row" style={{ gap: 8, alignItems: "center" }}>
-                <input type="checkbox" checked={alsoSelfEmployed} onChange={(e) => setAlsoSelfEmployed(e.target.checked)} style={{ width: "auto" }} />
-                <span>También aporta como autónomo (socio) <span className="muted t-small">— el legajo le pide el pago mensual</span></span>
-              </label>
-            )}
+            <label className="row" style={{ gap: 8, alignItems: "center" }}>
+              <input type="checkbox" checked={alsoSelfEmployed} onChange={(e) => setAlsoSelfEmployed(e.target.checked)} style={{ width: "auto" }} />
+              {engagementType === "Contratado"
+                ? <span>Es autónomo, no monotributista <span className="muted t-small">— autónomos se paga al mes siguiente; el monotributo, hasta el 20 del mismo mes</span></span>
+                : <span>También aporta como autónomo (socio) <span className="muted t-small">— el legajo le pide el pago mensual</span></span>}
+            </label>
             <label>
               Puesto del organigrama
               <select value={positionId} onChange={(e) => {

@@ -1,19 +1,22 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
-import type { HrDocumentType, MonthlyControlRow } from "../api/types";
+import type { DossierDocument, HrDocumentType, MonthlyControlRow } from "../api/types";
 import { UploadDialog } from "../components/hr/EmployeeDossier";
 import { HrTabs } from "../components/hr/HrTabs";
 import { useCan } from "../context/PermissionsContext";
 
-/** RRHH → Contratados y autónomos: el pago de cada mes y el seguro de cada persona. Plan 71, L2.1. */
+/**
+ * RRHH → Contratados y autónomos: el pago de cada mes y el seguro de cada persona. Plan 71, L2.1.
+ * Con `receipts`, RRHH → Recibos firmados: el recibo de sueldo y la acreditación de cada mes.
+ */
 
 const monthLabel = (iso: string) => `${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 const day = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/");
 
-type Upload = { employeeId: string; code: string; name: string; period: string };
+type Upload = { employeeId: string; code: string; name: string; period: string; documentId?: string; documents: DossierDocument[] };
 
-export function HrContractorsPage() {
+export function HrContractorsPage({ receipts = false }: { receipts?: boolean }) {
   const canEdit = useCan("hr", "Edit");
   const [months, setMonths] = useState(6);
   const [rows, setRows] = useState<MonthlyControlRow[] | null>(null);
@@ -23,20 +26,42 @@ export function HrContractorsPage() {
 
   const load = useCallback(async () => {
     try {
-      const [r, t] = await Promise.all([api.hrMonthlyControl(months), api.listHrDocumentTypes()]);
+      const [r, t] = await Promise.all([api.hrMonthlyControl(months, receipts), api.listHrDocumentTypes()]);
       setRows(r);
       setTypes(t);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "No se pudo cargar el control de contratados.");
+      setError(e instanceof Error ? e.message : "No se pudo cargar el control de los meses.");
     }
-  }, [months]);
+  }, [months, receipts]);
   useEffect(() => { void load(); }, [load]);
 
   const open = (documentId: string) =>
     void api.openAttachedFile(`/api/v1/hr/documents/${documentId}/file`).catch((e: Error) => setError(e.message));
 
+  const complete = async (r: MonthlyControlRow, m: MonthlyControlRow["months"][number]) => {
+    setError(null);
+    try {
+      const documents = m.documentId ? await api.listEmployeeDocuments(r.employeeId) : [];
+      setUpload({ employeeId: r.employeeId, code: r.code, name: `${r.typeName} · ${r.name}`, period: m.month.slice(0, 7), documentId: m.documentId ?? undefined, documents });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo abrir el mes.");
+    }
+  };
+
+  /** Recibos: cada mes se abre para ver, completar o reemplazar los dos archivos. */
+  const receiptCell = (r: MonthlyControlRow, m: MonthlyControlRow["months"][number]) => {
+    const text = m.state === "Presentado" ? "✓" : m.missingFile && m.documentId ? `Falta ${m.missingFile}` : m.state;
+    const badge = m.state === "Presentado" ? "badge ok" : m.state === "Falta" ? "badge off" : "badge warn";
+    if (!canEdit) return <span className={badge}>{text}</span>;
+    return (
+      <button type="button" className={badge} style={{ cursor: "pointer", border: 0, whiteSpace: "normal" }} title={m.state === "Presentado" ? "Ver o reemplazar los archivos" : "Subir los archivos"}
+        onClick={() => void complete(r, m)}>{text}{m.state === "Presentado" ? "" : " 📤"}</button>
+    );
+  };
+
   const cell = (r: MonthlyControlRow, m: MonthlyControlRow["months"][number]) => {
-    if (m.state === "NoCorresponde") return <span className="muted" title="Antes de su ingreso">—</span>;
+    if (m.state === "NoCorresponde") return <span className="muted" title={receipts ? "Antes de su ingreso o de empezar a pedirlo" : "Antes de su ingreso"}>—</span>;
+    if (receipts) return receiptCell(r, m);
     if (m.state === "Presentado")
       return m.hasFile && m.documentId
         ? <button type="button" className="btn ghost compact" title="Ver el comprobante" onClick={() => open(m.documentId!)}>✓</button>
@@ -48,7 +73,7 @@ export function HrContractorsPage() {
     if (!canEdit) return <span className={badge}>{m.state}</span>;
     return (
       <button type="button" className={badge} style={{ cursor: "pointer", border: 0 }} title="Subir el comprobante" 
-        onClick={() => setUpload({ employeeId: r.employeeId, code: r.code, name: `${r.typeName} · ${r.name}`, period: m.month.slice(0, 7) })}>
+        onClick={() => void complete(r, m)}>
         {m.state} 📤
       </button>
     );
@@ -72,8 +97,8 @@ export function HrContractorsPage() {
     <div className="workspace-page">
       <div className="page-head">
         <div>
-          <h1>Contratados y autónomos</h1>
-          <p className="muted">El pago de monotributo o autónomos de cada mes y el seguro de accidentes personales.</p>
+          <h1>{receipts ? "Recibos firmados" : "Contratados y autónomos"}</h1>
+          <p className="muted">{receipts ? "El recibo de sueldo firmado y el comprobante de acreditación de cada mes, de cada colaborador." : "El pago de monotributo o autónomos de cada mes y el seguro de accidentes personales."}</p>
         </div>
         <div className="row" style={{ gap: 8 }}>
           <select value={months} onChange={(e) => setMonths(Number(e.target.value))} aria-label="Meses a mostrar" style={{ width: "auto" }}>
@@ -89,8 +114,8 @@ export function HrContractorsPage() {
       <div className="card pad">
         {!rows ? <p className="muted">Cargando…</p> : rows.length === 0 ? (
           <p className="muted">
-            Nadie figura como contratado ni como socio que aporta como autónomo. Se marca en el legajo de cada persona, en
-            “💼 2. Contrato & Convenio” → Vinculación.
+            {receipts ? "No hay colaboradores en relación de dependencia a los que pedirles el recibo."
+              : "Nadie figura como contratado ni como socio que aporta como autónomo. Se marca en el legajo de cada persona, en “💼 2. Contrato & Convenio” → Vinculación."}
           </p>
         ) : (
           <div className="table-wrap">
@@ -99,7 +124,7 @@ export function HrContractorsPage() {
                 <tr>
                   <th>Persona</th>
                   {rows[0].months.map((m) => <th key={m.month} className="t-center">{monthLabel(m.month)}</th>)}
-                  <th>Seguro de accidentes</th>
+                  {!receipts && <th>Seguro de accidentes</th>}
                 </tr>
               </thead>
               <tbody>
@@ -107,10 +132,10 @@ export function HrContractorsPage() {
                   <tr key={`${r.employeeId}-${r.code}`}>
                     <td>
                       <Link to={`/rrhh/empleados/${r.employeeId}?tab=documents`}><strong>{r.name}</strong></Link>
-                      <div className="muted t-small">{r.engagement === "Contratado" ? "Contratado" : "En relación de dependencia"} · {r.typeName}</div>
+                      {!receipts && <div className="muted t-small">{r.engagement === "Contratado" ? "Contratado" : "En relación de dependencia"} · {r.typeName}</div>}
                     </td>
                     {r.months.map((m) => <td key={m.month} className="t-center">{cell(r, m)}</td>)}
-                    <td>{insurance(r)}</td>
+                    {!receipts && <td>{insurance(r)}</td>}
                   </tr>
                 ))}
               </tbody>
@@ -122,9 +147,9 @@ export function HrContractorsPage() {
       {upload && (
         <UploadDialog
           employeeId={upload.employeeId}
-          target={{ code: upload.code, name: upload.name, expires: true, period: upload.period }}
+          target={{ code: upload.code, name: upload.name, expires: true, period: upload.period, documentId: upload.documentId }}
           types={types}
-          documents={[]}
+          documents={upload.documents}
           onClose={() => setUpload(null)}
           onSaved={async () => { setUpload(null); await load(); }}
         />

@@ -14,7 +14,7 @@ const APPLIES: Record<HrDocumentType["appliesTo"], string> = { Todos: "Todos", D
 type Draft = Omit<HrDocumentType, "id" | "code" | "sortOrder">;
 
 const EMPTY: Draft = {
-  name: "", description: "", category: "Ingreso", expires: false, validityMonths: null, warnDays: 30, monthlyDueDay: null,
+  name: "", description: "", category: "Ingreso", expires: false, validityMonths: null, warnDays: 30, monthlyDueDay: null, monthlyArrears: false, monthlyFrom: null, secondFileLabel: null,
   requiresFile: true, requiredForAll: false, appliesTo: "Todos", isActive: true
 };
 
@@ -76,7 +76,7 @@ export function HrDocumentTypesPage() {
                   </td>
                   <td className="t-small">{CATEGORY[t.category] ?? t.category}</td>
                   <td className="t-small">
-                    {t.monthlyDueDay ? `Todos los meses, hasta el ${t.monthlyDueDay}` : t.expires ? (t.validityMonths ? `Sí · ${t.validityMonths} ${t.validityMonths === 1 ? "mes" : "meses"}` : "Sí · fecha a mano") : "No"}
+                    {t.monthlyDueDay ? `Todos los meses, hasta el ${t.monthlyDueDay} ${t.monthlyArrears ? "del mes siguiente" : "del mismo mes"}` : t.expires ? (t.validityMonths ? `Sí · ${t.validityMonths} ${t.validityMonths === 1 ? "mes" : "meses"}` : "Sí · fecha a mano") : "No"}
                     {t.expires && <div className="muted t-small">avisa {t.warnDays} días antes</div>}
                   </td>
                   <td className="t-small">{t.requiredForAll ? "Todos" : "Según el puesto"}</td>
@@ -126,16 +126,20 @@ export function HrDocumentTypesPage() {
               <label className="row" style={{ gap: 8, alignItems: "center" }}>
                 <input type="checkbox" style={{ width: "auto" }} checked={editing.draft.monthlyDueDay != null}
                   onChange={(e) => { set("monthlyDueDay", e.target.checked ? 20 : null); if (e.target.checked) { set("validityMonths", null); set("warnDays", 10); } }} />
-                <span>Se presenta todos los meses <span className="muted t-small">(se controla en Contratados y autónomos)</span></span>
+                <span>Se presenta todos los meses <span className="muted t-small">(se controla en Contratados y autónomos o en Recibos firmados)</span></span>
               </label>
             )}
             {editing.draft.expires && (
               <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
                 {editing.draft.monthlyDueDay != null ? (
                   <label style={{ flex: 1 }}>
-                    Hasta qué día de cada mes
+                    Hasta qué día
                     <input type="number" min={1} max={28} value={editing.draft.monthlyDueDay || ""}
                       onChange={(e) => set("monthlyDueDay", Number(e.target.value))} />
+                    <select value={editing.draft.monthlyArrears ? "next" : "same"} aria-label="De qué mes" onChange={(e) => set("monthlyArrears", e.target.value === "next")}>
+                      <option value="same">del mismo mes</option>
+                      <option value="next">del mes siguiente (a mes vencido)</option>
+                    </select>
                   </label>
                 ) : (
                   <label style={{ flex: 1 }}>
@@ -150,6 +154,13 @@ export function HrDocumentTypesPage() {
                   <input type="number" min={0} max={365} value={editing.draft.warnDays} onChange={(e) => set("warnDays", Number(e.target.value) || 0)} />
                 </label>
               </div>
+            )}
+            {editing.draft.monthlyDueDay != null && (
+              <label>
+                Se pide desde el mes (opcional)
+                <input type="month" value={editing.draft.monthlyFrom?.slice(0, 7) ?? ""} onChange={(e) => set("monthlyFrom", e.target.value ? `${e.target.value}-01` : null)} />
+                <span className="muted t-small">Los meses anteriores se pueden cargar, pero no figuran como faltantes.</span>
+              </label>
             )}
             <label className="row" style={{ gap: 8, alignItems: "center" }}>
               <input type="checkbox" style={{ width: "auto" }} checked={editing.draft.requiredForAll} onChange={(e) => set("requiredForAll", e.target.checked)} />
@@ -167,6 +178,13 @@ export function HrDocumentTypesPage() {
               <input type="checkbox" style={{ width: "auto" }} checked={editing.draft.requiresFile} onChange={(e) => set("requiresFile", e.target.checked)} />
               <span>Lleva archivo <span className="muted t-small">(si no, alcanza con cargar la fecha)</span></span>
             </label>
+            {editing.draft.requiresFile && (
+              <label>
+                Segundo archivo (opcional)
+                <input value={editing.draft.secondFileLabel ?? ""} maxLength={80} placeholder="Ej.: Comprobante de acreditación" onChange={(e) => set("secondFileLabel", e.target.value || null)} />
+                <span className="muted t-small">Si le ponés nombre, el documento lleva dos archivos y queda incompleto hasta tener los dos.</span>
+              </label>
+            )}
             {editing.id && (
               <label className="row" style={{ gap: 8, alignItems: "center" }}>
                 <input type="checkbox" style={{ width: "auto" }} checked={editing.draft.isActive} onChange={(e) => set("isActive", e.target.checked)} />

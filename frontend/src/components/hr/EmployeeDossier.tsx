@@ -48,6 +48,19 @@ function when(doc: { state: DossierState; daysRemaining?: number | null }) {
   return "";
 }
 
+const month = (iso: string) => `${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+
+/** Los archivos cargados: uno, o los del mes (recibo, acreditación y el adicional). */
+function filesOf(d: DossierDocument, type?: HrDocumentType) {
+  const url = `/api/v1/hr/documents/${d.id}/file`;
+  const two = !!type?.secondFileLabel || !!d.secondFileName;
+  return [
+    d.hasFile && { slot: "", url, name: d.fileName, short: two ? type?.fileLabel ?? "Archivo" : "Ver" },
+    d.secondFileName && { slot: "second", url: `${url}?slot=second`, name: d.secondFileName, short: type?.secondFileLabel ?? "Segundo archivo" },
+    d.extraFileName && { slot: "extra", url: `${url}?slot=extra`, name: d.extraFileName, short: "Adicional" }
+  ].filter((f): f is { slot: string; url: string; name: string; short: string } => !!f);
+}
+
 /** `period`: el mes (AAAA-MM) con que se abre un documento mensual. */
 type UploadTarget = { code: string; name: string; expires: boolean; validityMonths?: number | null; documentId?: string; period?: string };
 
@@ -88,7 +101,6 @@ export function EmployeeDossier({ employeeId, canEdit }: { employeeId: string; c
 
   const typeOf = (code: string) => types.find((t) => t.code === code);
   const pending = dossier.requirements.filter((r) => r.state !== "Vigente");
-  const fileUrl = (doc: DossierDocument) => `/api/v1/hr/documents/${doc.id}/file`;
   const exempted = dossier.overrides.filter((o) => o.mode === "Eximir");
 
   return (
@@ -100,8 +112,8 @@ export function EmployeeDossier({ employeeId, canEdit }: { employeeId: string; c
           <div>
             <h2 style={{ margin: 0 }}>📂 Legajo</h2>
             <p className="muted t-small" style={{ margin: "4px 0 0" }}>
-              {dossier.engagement === "Contratado" ? "Contratado (monotributo o autónomo)" : "En relación de dependencia"}
-              {dossier.alsoSelfEmployed ? " · también aporta como autónomo" : ""}
+              {dossier.engagement === "Contratado" ? `Contratado (${dossier.alsoSelfEmployed ? "autónomo" : "monotributo"})` : "En relación de dependencia"}
+              {dossier.engagement !== "Contratado" && dossier.alsoSelfEmployed ? " · también aporta como autónomo" : ""}
               {" · "}
               {dossier.positionTitle ? <>Puesto: <strong>{dossier.positionTitle}</strong></> : <>Sin puesto asignado (se piden solo los documentos de todos)</>}
             </p>
@@ -146,17 +158,17 @@ export function EmployeeDossier({ employeeId, canEdit }: { employeeId: string; c
                       <td><strong>{r.name}</strong></td>
                       <td className="muted t-small">{SOURCE_LABEL[r.source] ?? r.source}</td>
                       <td>
-                        <span className={STATE_BADGE[r.state]}>{STATE_LABEL[r.state]}</span>
+                        <span className={STATE_BADGE[r.state]}>{r.missingFile ? `Falta: ${r.missingFile}` : r.period && !r.documentId && r.state === "Vigente" ? "En plazo" : STATE_LABEL[r.state]}</span>
+                        {r.period && <span className="muted t-small"> {month(r.period)}</span>}
                         {r.expiryDate && <span className="muted t-small"> {day(r.expiryDate)}{when(r)}</span>}
                       </td>
                       <td className="t-right">
                         {canEdit && (
                           <button type="button" className="btn btn-primary compact" disabled={busy}
                             onClick={() => setUpload({ code: r.code, name: r.name, expires: type?.expires ?? false, validityMonths: type?.validityMonths,
-                              // El vencimiento de un mensual cae en el mes que falta presentar.
-                              period: r.expiryDate?.slice(0, 7),
+                              period: r.period?.slice(0, 7),
                               documentId: r.state === "SinFecha" || r.state === "SinArchivo" ? r.documentId ?? undefined : undefined })}>
-                            {r.state === "SinFecha" ? "Cargar vencimiento" : r.state === "SinArchivo" ? "📤 Subir archivo" : r.state === "Falta" ? "📤 Subir" : "📤 Renovar"}
+                            {r.state === "SinFecha" ? "Cargar vencimiento" : r.state === "SinArchivo" ? "📤 Subir archivo" : r.state === "Falta" || r.period ? "📤 Subir" : "📤 Renovar"}
                           </button>
                         )}
                       </td>
@@ -203,21 +215,23 @@ export function EmployeeDossier({ employeeId, canEdit }: { employeeId: string; c
                 {dossier.documents.map((d) => (
                   <tr key={d.id}>
                     <td>
-                      <strong>{d.typeName}</strong>{d.period ? <span className="muted"> · {d.period.slice(5, 7)}/{d.period.slice(0, 4)}</span> : null}{d.detail ? <span className="muted"> · {d.detail}</span> : null}
+                      <strong>{d.typeName}</strong>{d.period ? <span className="muted"> · {month(d.period)}</span> : null}{d.detail ? <span className="muted"> · {d.detail}</span> : null}
                       {(d.number || d.issuer) && <div className="muted t-small">{[d.number && `N° ${d.number}`, d.issuer].filter(Boolean).join(" · ")}</div>}
                       {d.notes && <div className="muted t-small">{d.notes}</div>}
                     </td>
                     <td className="t-small">
-                      {d.hasFile ? d.fileName || "Archivo" : <span className="muted">Sin archivo</span>}
+                      {d.hasFile ? d.fileName || "Archivo" : d.secondFileName ? null : <span className="muted">Sin archivo</span>}
+                      {d.secondFileName && <div>{d.secondFileName}</div>}
+                      {d.extraFileName && <div>{d.extraFileName}</div>}
                       <div className="muted t-small">Cargado el {new Date(d.uploadedAtUtc).toLocaleDateString("es-AR")}</div>
                     </td>
                     <td className="t-small">{d.effectiveExpiry ? day(d.effectiveExpiry) : <span className="muted">—</span>}</td>
-                    <td><span className={STATE_BADGE[d.state]}>{STATE_LABEL[d.state]}</span><span className="muted t-small">{when(d)}</span></td>
+                    <td><span className={STATE_BADGE[d.state]}>{d.missingFile ? `Falta: ${d.missingFile}` : d.period && d.state === "Vigente" ? "Presentado" : STATE_LABEL[d.state]}</span><span className="muted t-small">{when(d)}</span></td>
                     <td className="t-right">
                       <div className="row" style={{ justifyContent: "flex-end", gap: 4 }}>
-                        {d.hasFile && (
-                          <button type="button" className="btn ghost compact" onClick={() => void api.openAttachedFile(fileUrl(d)).catch((e: Error) => setError(e.message))}>👁️ Ver</button>
-                        )}
+                        {filesOf(d, typeOf(d.documentType)).map((f) => (
+                          <button key={f.slot} type="button" className="btn ghost compact" title={f.name} onClick={() => void api.openAttachedFile(f.url).catch((e: Error) => setError(e.message))}>👁️ {f.short}</button>
+                        ))}
                         {canEdit && (
                           <button type="button" className="btn ghost compact" disabled={busy}
                             onClick={() => {
@@ -300,6 +314,8 @@ export function UploadDialog({ employeeId, target, types, documents, onClose, on
   const [period, setPeriod] = useState(existing?.period?.slice(0, 7) ?? target.period ?? todayAr().slice(0, 7));
   const [warnDays, setWarnDays] = useState(existing?.warnDays?.toString() ?? "");
   const [file, setFile] = useState<File | null>(null);
+  const [second, setSecond] = useState<File | null>(null);
+  const [extra, setExtra] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const type = types.find((t) => t.code === code);
@@ -310,7 +326,7 @@ export function UploadDialog({ employeeId, target, types, documents, onClose, on
 
   const save = async () => {
     if (!code) { setError("Elegí el tipo de documento."); return; }
-    if (!existing && !file && type?.requiresFile !== false) { setError("Elegí el archivo (PDF o foto)."); return; }
+    if (!existing && !file && !second && !extra && type?.requiresFile !== false) { setError(type?.secondFileLabel ? "Elegí al menos uno de los archivos." : "Elegí el archivo (PDF o foto)."); return; }
     if (monthly && !period) { setError("Elegí de qué mes es el comprobante."); return; }
     if (expires && !expiryDate && !(issueDate && months)) {
       setError(months ? "Cargá la fecha de emisión o la de vencimiento." : "Cargá la fecha de vencimiento.");
@@ -322,14 +338,19 @@ export function UploadDialog({ employeeId, target, types, documents, onClose, on
       const body = { issueDate: issueDate || null, expiryDate: expiryDate || null, notes: notes.trim() || null,
         detail: detail.trim() || null, number: number.trim() || null, issuer: issuer.trim() || null,
         warnDays: warnDays === "" ? null : Number(warnDays), period: monthly ? `${period}-01` : null };
-      const id = existing ? existing.id : (await api.createEmployeeDocument(employeeId, { documentType: code, ...body })).id;
+      // Si ese mes ya tenía uno de los dos archivos, el sistema devuelve el mismo documento para completarlo.
+      const created = existing ? null : await api.createEmployeeDocument(employeeId, { documentType: code, ...body });
+      const id = existing?.id ?? created!.id;
       if (existing) await api.updateEmployeeDocument(id, body);
-      if (file) {
+      let uploaded = 0;
+      for (const [slot, chosen] of [["", file], ["?slot=second", second], ["?slot=extra", extra]] as const) {
+        if (!chosen) continue;
         try {
-          await api.uploadAttachedFile(`/api/v1/hr/documents/${id}/file`, file);
+          await api.uploadAttachedFile(`/api/v1/hr/documents/${id}/file${slot}`, chosen);
+          uploaded++;
         } catch (e) {
           // Sin archivo, el documento nuevo no sirve: no se deja a medias.
-          if (!existing) await api.deleteEmployeeDocument(id, "No se pudo subir el archivo").catch(() => undefined);
+          if (created && !created.existing && uploaded === 0) await api.deleteEmployeeDocument(id, "No se pudo subir el archivo").catch(() => undefined);
           throw e;
         }
       }
@@ -360,9 +381,30 @@ export function UploadDialog({ employeeId, target, types, documents, onClose, on
         )}
         {type?.description && <p className="muted t-small" style={{ margin: 0 }}>{type.description}</p>}
         <label>
-          {existing?.hasFile ? "Reemplazar archivo (opcional)" : "Archivo (PDF, foto o Word)"}
+          {type?.secondFileLabel ? `${type.fileLabel ?? "Archivo"}${existing?.hasFile ? " — ya cargado, elegí otro para reemplazarlo" : ""}`
+            : existing?.hasFile ? "Reemplazar archivo (opcional)" : "Archivo (PDF, foto o Word)"}
           <input type="file" accept=".pdf,image/*,.doc,.docx" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
         </label>
+        {type?.secondFileLabel && (
+          <>
+            <label>
+              {type.secondFileLabel}{existing?.secondFileName ? " — ya cargado, elegí otro para reemplazarlo" : ""}
+              <input type="file" accept=".pdf,image/*,.doc,.docx" onChange={(e) => setSecond(e.target.files?.[0] ?? null)} />
+            </label>
+            <label>
+              Otro archivo del mes (opcional, por ejemplo el aguinaldo){existing?.extraFileName ? " — ya cargado" : ""}
+              <input type="file" accept=".pdf,image/*,.doc,.docx" onChange={(e) => setExtra(e.target.files?.[0] ?? null)} />
+            </label>
+            <p className="muted t-small" style={{ margin: 0 }}>Podés subir uno ahora y el otro después: el mes queda incompleto hasta tener los dos.</p>
+          </>
+        )}
+        {existing && filesOf(existing, type).length > 0 && (
+          <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+            {filesOf(existing, type).map((f) => (
+              <button key={f.slot} type="button" className="btn btn-outline compact" title={f.name} onClick={() => void api.openAttachedFile(f.url).catch((e: Error) => setError(e.message))}>👁️ {f.short}</button>
+            ))}
+          </div>
+        )}
         <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
           {monthly && (
             <label style={{ flex: 1 }}>
