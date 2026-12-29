@@ -182,7 +182,7 @@ export type MetrologySignatory = { userId: string; fullName: string; title?: str
 
 /** Documento que puede ir en el legajo para ingreso a planta. */
 export type PlantPacketItem = {
-  source: "HrDocument" | "VehicleDocument" | "CompanyDocument"; id: string; ownerType: "Person" | "Vehicle" | "Company"; ownerId: string; ownerName: string;
+  source: "HrDocument" | "HrDocumentSecond" | "VehicleDocument" | "CompanyDocument"; id: string; ownerType: "Person" | "Vehicle" | "Company"; ownerId: string; ownerName: string;
   label: string; number?: string | null; expirationDate?: string | null; state: "Vigente" | "Por vencer" | "Vencido"; hasFile: boolean; key?: string;
 };
 
@@ -1191,12 +1191,13 @@ export const api = {
     request<string[]>(`/api/v1/hr/positions/${positionId}/requirements`, { method: "PUT", body: JSON.stringify({ codes }) }),
   getDossier: (employeeId: string) => request<import("./types").Dossier>(`/api/v1/hr/employees/${employeeId}/dossier`),
   dossierSummary: () => request<import("./types").DossierSummary[]>("/api/v1/hr/dossier-summary"),
-  hrMonthlyControl: (months: number) => request<import("./types").MonthlyControlRow[]>(`/api/v1/hr/monthly-control?months=${months}`),
+  hrMonthlyControl: (months: number, receipts = false) => request<import("./types").MonthlyControlRow[]>(`/api/v1/hr/monthly-control?months=${months}${receipts ? "&receipts=true" : ""}`),
+  listEmployeeDocuments: (employeeId: string) => request<import("./types").DossierDocument[]>(`/api/v1/hr/employees/${employeeId}/documents`),
   addRequirementOverride: (employeeId: string, body: { code: string; mode: "Agregar" | "Eximir"; reason?: string }) =>
     request<import("./types").DossierOverride>(`/api/v1/hr/employees/${employeeId}/requirement-overrides`, { method: "POST", body: JSON.stringify(body) }),
   removeRequirementOverride: (id: string) => request<void>(`/api/v1/hr/requirement-overrides/${id}`, { method: "DELETE" }),
   createEmployeeDocument: (employeeId: string, body: { documentType: string } & import("./types").DossierDocumentWrite) =>
-    request<{ id: string }>(`/api/v1/hr/employees/${employeeId}/documents`, { method: "POST", body: JSON.stringify(body) }),
+    request<{ id: string; existing?: boolean }>(`/api/v1/hr/employees/${employeeId}/documents`, { method: "POST", body: JSON.stringify(body) }),
   updateEmployeeDocument: (id: string, body: import("./types").DossierDocumentWrite) =>
     request<{ id: string }>(`/api/v1/hr/documents/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   deleteEmployeeDocument: (id: string, reason: string) => remove<void>(`/api/v1/hr/documents/${id}`, reason),

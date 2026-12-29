@@ -134,13 +134,15 @@ public sealed class HrDossierApiTests : IAsyncLifetime
         await Json(await client.DeleteAsync($"/api/v1/hr/requirement-overrides/{exemption}"));
         Assert.Contains("CV", (await RequirementsAsync(client, employee)).Keys);
 
-        // Socio empleado que aporta como autónomo: se le pide el pago mensual. Con septiembre presentado, está al día hasta el 20/10.
+        // Socio empleado que aporta como autónomo: se le pide el pago, a mes vencido. Con septiembre presentado (pagado en octubre), está al día hasta el 7/11.
         var partner = await EmployeeAsync(client, "Pedro", "Leal", "20301112301", new { alsoSelfEmployed = true });
-        await DocumentAsync(client, partner, "AportesAutonomo", issue: "2026-09-05");
+        await DocumentAsync(client, partner, "AportesAutonomo", issue: "2026-10-01");
         var partnerReqs = await RequirementsAsync(client, partner);
         Assert.Equal("Vinculación", partnerReqs["AportesAutonomo"].GetProperty("source").GetString());
         Assert.Equal("Vigente", State(partnerReqs, "AportesAutonomo"));
-        Assert.Equal("2026-10-20", partnerReqs["AportesAutonomo"].GetProperty("expiryDate").GetString());
+        Assert.Equal("2026-11-07", partnerReqs["AportesAutonomo"].GetProperty("expiryDate").GetString());
+        Assert.Equal("2026-10-01", partnerReqs["AportesAutonomo"].GetProperty("period").GetString());
+        Assert.DoesNotContain("PagoMonotributo", partnerReqs.Keys);
         Assert.Contains("AltaTemprana", partnerReqs.Keys);
 
         // Contratado: sin alta temprana ni cuenta sueldo; con pago mensual, seguro y contrato.
@@ -148,7 +150,11 @@ public sealed class HrDossierApiTests : IAsyncLifetime
         var contractorReqs = await RequirementsAsync(client, contractor);
         Assert.DoesNotContain("AltaTemprana", contractorReqs.Keys);
         Assert.DoesNotContain("DatosBancarios", contractorReqs.Keys);
-        Assert.Contains("AportesAutonomo", contractorReqs.Keys);
+        Assert.Contains("PagoMonotributo", contractorReqs.Keys);
+        Assert.DoesNotContain("AportesAutonomo", contractorReqs.Keys);
+        var selfEmployed = await RequirementsAsync(client, await EmployeeAsync(client, "Nora", "Gil", "27301112268", new { engagementType = "Contratado", alsoSelfEmployed = true }));
+        Assert.Contains("AportesAutonomo", selfEmployed.Keys);
+        Assert.DoesNotContain("PagoMonotributo", selfEmployed.Keys);
         Assert.Contains("SeguroAccidentes", contractorReqs.Keys);
         Assert.Contains("ContratoServicios", contractorReqs.Keys);
 
@@ -183,10 +189,10 @@ public sealed class HrDossierApiTests : IAsyncLifetime
         Assert.Contains(never, n => n.Title.Contains("Seguro de accidentes") && n.Severity == NoticeSeverity.Critical);
 
         // El comprobante es de un mes: sin mes ni fecha no se acepta. Agosto se pagó en septiembre y vale para agosto.
-        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"/api/v1/hr/employees/{contractor}/documents", new { documentType = "AportesAutonomo" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"/api/v1/hr/employees/{contractor}/documents", new { documentType = "PagoMonotributo" })).StatusCode);
         async Task Pay(string period, string issue)
         {
-            var id = (await Json(await client.PostAsJsonAsync($"/api/v1/hr/employees/{contractor}/documents", new { documentType = "AportesAutonomo", period, issueDate = issue }))).GetProperty("id").GetGuid();
+            var id = (await Json(await client.PostAsJsonAsync($"/api/v1/hr/employees/{contractor}/documents", new { documentType = "PagoMonotributo", period, issueDate = issue }))).GetProperty("id").GetGuid();
             await Json(await client.PostAsync($"/api/v1/hr/documents/{id}/file", Pdf("pago.pdf", "pago")));
         }
         await Pay("2026-08-01", "2026-09-03");
@@ -204,6 +210,74 @@ public sealed class HrDossierApiTests : IAsyncLifetime
         Assert.Equal("Falta el comprobante de octubre de 2026: hasta el 20/10/2026", Assert.Single(await NoticesAsync(new DateOnly(2026, 10, 12))).Detail);
         var late = Assert.Single(await NoticesAsync(new DateOnly(2026, 10, 21)));
         Assert.Equal(NoticeSeverity.Critical, late.Severity);
+    }
+
+    [Fact]
+    public async Task Self_employed_payment_is_due_the_month_after_and_the_paid_month_is_not_expired()
+    {
+        using var client = _factory.CreateAuthenticatedClient();
+        var partner = await EmployeeAsync(client, "Pedro", "Leal", "20301112301", new { alsoSelfEmployed = true, hireDate = "2026-08-01T00:00:00Z" });
+        var august = (await Json(await client.PostAsJsonAsync($"/api/v1/hr/employees/{partner}/documents", new { documentType = "AportesAutonomo", period = "2026-08-01", issueDate = "2026-09-04" }))).GetProperty("id").GetGuid();
+        await Json(await client.PostAsync($"/api/v1/hr/documents/{august}/file", Pdf("pago.pdf", "pago")));
+
+        // Agosto se pagó en septiembre: está presentado. Lo que sigue es septiembre, hasta el 7 de octubre.
+        var req = (await RequirementsAsync(client, partner))["AportesAutonomo"];
+        Assert.Equal(("PorVencer", "2026-09-01", "2026-10-07"), (req.GetProperty("state").GetString(), req.GetProperty("period").GetString(), req.GetProperty("expiryDate").GetString()));
+        var doc = Assert.Single((await Json(await client.GetAsync($"/api/v1/hr/employees/{partner}/documents"))).EnumerateArray());
+        Assert.Equal("Vigente", doc.GetProperty("state").GetString());
+        var row = Assert.Single((await Json(await client.GetAsync("/api/v1/hr/monthly-control?months=4"))).EnumerateArray());
+        Assert.Equal(["NoCorresponde", "Presentado", "Pendiente", "Pendiente"], row.GetProperty("months").EnumerateArray().Select(m => m.GetProperty("state").GetString()!));
+        Assert.Equal("Falta el comprobante de septiembre de 2026: era hasta el 07/10/2026", Assert.Single(await NoticesAsync(new DateOnly(2026, 10, 8)), n => n.Title.Contains("autónomos")).Detail);
+    }
+
+    [Fact]
+    public async Task Salary_receipt_takes_two_files_at_different_times_and_only_who_sees_salaries_opens_them()
+    {
+        using var client = _factory.CreateAuthenticatedClient();
+        var type = JsonNode.Parse(await client.GetStringAsync("/api/v1/hr/document-types"))!.AsArray().Single(t => (string)t!["code"]! == "ReciboSueldo")!.AsObject();
+        Assert.Equal((15, true), ((int)type["monthlyDueDay"]!, (bool)type["monthlyArrears"]!));
+        var luis = await EmployeeAsync(client, "Luis", "Paz", "20301112344");
+        await EmployeeAsync(client, "Marta", "Ríos", "27301112284", new { engagementType = "Contratado" });
+        // Todavía no empezó a pedirse.
+        Assert.DoesNotContain("ReciboSueldo", (await RequirementsAsync(client, luis)).Keys);
+        type["monthlyFrom"] = "2026-08-01";
+        await Json(await client.PutAsJsonAsync($"/api/v1/hr/document-types/{(string)type["id"]!}", type));
+
+        async Task<JsonElement> Row() => Assert.Single((await Json(await client.GetAsync("/api/v1/hr/monthly-control?months=4&receipts=true"))).EnumerateArray());
+        async Task<string[]> Months() => [.. (await Row()).GetProperty("months").EnumerateArray().Select(m => m.GetProperty("state").GetString()!)];
+        Assert.Equal(luis, (await Row()).GetProperty("employeeId").GetGuid());
+        Assert.Equal(["NoCorresponde", "Falta", "Pendiente", "Pendiente"], await Months());
+        var req = (await RequirementsAsync(client, luis))["ReciboSueldo"];
+        Assert.Equal(("Vencido", "2026-08-01"), (req.GetProperty("state").GetString(), req.GetProperty("period").GetString()));
+
+        // Primero el recibo firmado; la acreditación llega después y completa el mismo mes.
+        async Task<Guid> Month(string period) => (await Json(await client.PostAsJsonAsync($"/api/v1/hr/employees/{luis}/documents", new { documentType = "ReciboSueldo", period }))).GetProperty("id").GetGuid();
+        var august = await Month("2026-08-01");
+        await Json(await client.PostAsync($"/api/v1/hr/documents/{august}/file", Pdf("recibo.pdf", "recibo")));
+        req = (await RequirementsAsync(client, luis))["ReciboSueldo"];
+        Assert.Equal(("SinArchivo", "comprobante de acreditación"), (req.GetProperty("state").GetString(), req.GetProperty("missingFile").GetString()));
+        Assert.Equal(["NoCorresponde", "SinArchivo", "Pendiente", "Pendiente"], await Months());
+        Assert.Contains(await NoticesAsync(new DateOnly(2026, 10, 2)), n => n.Detail == "agosto de 2026: falta comprobante de acreditación" && n.Severity == NoticeSeverity.Critical);
+
+        Assert.Equal(august, await Month("2026-08-01"));
+        await Json(await client.PostAsync($"/api/v1/hr/documents/{august}/file?slot=second", Pdf("banco.pdf", "banco")));
+        await Json(await client.PostAsync($"/api/v1/hr/documents/{august}/file?slot=extra", Pdf("aguinaldo.pdf", "aguinaldo")));
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync($"/api/v1/hr/documents/{august}/file?slot=otro", Pdf("x.pdf", "x"))).StatusCode);
+        Assert.Equal(["NoCorresponde", "Presentado", "Pendiente", "Pendiente"], await Months());
+        req = (await RequirementsAsync(client, luis))["ReciboSueldo"];
+        Assert.Equal(("Vigente", "2026-09-01", "2026-10-15"), (req.GetProperty("state").GetString(), req.GetProperty("period").GetString(), req.GetProperty("expiryDate").GetString()));
+        foreach (var (slot, text) in new[] { ("", "recibo"), ("?slot=second", "banco"), ("?slot=extra", "aguinaldo") })
+            Assert.Equal($"%PDF-1.4 {text}", await client.GetStringAsync($"/api/v1/hr/documents/{august}/file{slot}"));
+
+        // Quien maneja legajos sin permiso para ver sueldos carga, pero no abre los archivos ni los manda a una planta.
+        var profile = (await Json(await client.PostAsJsonAsync("/api/v1/company/permission-profiles", new { name = "Legajos", matrix = new Dictionary<string, string> { ["hr"] = "Edit" }, seeAmounts = true, seeCosts = false, seeSalaries = false }))).GetProperty("id").GetGuid();
+        var user = (await Json(await client.PostAsJsonAsync("/api/v1/company/users", new { fullName = "Legajos", email = "legajos@example.com", role = "Comercial", password = "Clave-1234", profileId = profile }))).GetProperty("id").GetGuid();
+        using var clerk = _factory.CreateClientForUser(user, "legajos@example.com");
+        foreach (var slot in new[] { "", "?slot=second", "?slot=extra" })
+            Assert.Equal(HttpStatusCode.Forbidden, (await clerk.GetAsync($"/api/v1/hr/documents/{august}/file{slot}")).StatusCode);
+        var preview = $"/api/v1/hr/plant-packet/preview?employeeIds={luis}";
+        Assert.DoesNotContain("Recibo de sueldo", await clerk.GetStringAsync(preview));
+        Assert.Contains("comprobante de acreditación", await client.GetStringAsync(preview));
     }
 
     [Fact]
@@ -301,9 +375,16 @@ public sealed class HrDossierApiTests : IAsyncLifetime
         const string dueDay = """SELECT "MonthlyDueDay" FROM hr."DocumentTypes" WHERE "Code" = 'AportesAutonomo'""";
 
         // La base de producción todavía no tiene las columnas nuevas.
-        await Sql("""ALTER TABLE hr."DocumentTypes" DROP COLUMN "MonthlyDueDay"; ALTER TABLE hr."EmployeeDocuments" DROP COLUMN "Period"; ALTER TABLE hr."EppDeliveries" DROP COLUMN "ReplaceBy", DROP COLUMN "FileStorageKey", DROP COLUMN "FileName", DROP COLUMN "FileContentType", ADD COLUMN "SignedReceiptProofUrl" text; UPDATE hr."DocumentTypes" SET "ValidityMonths" = 1, "WarnDays" = 30 WHERE "Code" = 'AportesAutonomo';""");
+        var contractor = await EmployeeAsync(client, "Marta", "Ríos", "27301112284", new { engagementType = "Contratado" });
+        var partner = await EmployeeAsync(client, "Pedro", "Leal", "20301112301", new { alsoSelfEmployed = true });
+        foreach (var person in new[] { contractor, partner }) await DocumentAsync(client, person, "AportesAutonomo", issue: "2026-09-05");
+        await Sql("""ALTER TABLE hr."DocumentTypes" DROP COLUMN "MonthlyDueDay", DROP COLUMN "MonthlyArrears"; ALTER TABLE hr."EmployeeDocuments" DROP COLUMN "Period"; ALTER TABLE hr."EppDeliveries" DROP COLUMN "ReplaceBy", DROP COLUMN "FileStorageKey", DROP COLUMN "FileName", DROP COLUMN "FileContentType", ADD COLUMN "SignedReceiptProofUrl" text; UPDATE hr."DocumentTypes" SET "ValidityMonths" = 1, "WarnDays" = 30 WHERE "Code" = 'AportesAutonomo';""");
         await Ensure();
-        Assert.Equal(20, await Sql(dueDay));
+        Assert.Equal(7, await Sql(dueDay));
+        Assert.Equal(true, await Sql("""SELECT "MonthlyArrears" FROM hr."DocumentTypes" WHERE "Code" = 'AportesAutonomo'"""));
+        // Eran un solo documento: el del contratado pasa a monotributo y el del socio sigue en autónomos.
+        Assert.Equal("PagoMonotributo", await Sql($"""SELECT "DocumentType" FROM hr."EmployeeDocuments" WHERE "EmployeeId" = '{contractor}'"""));
+        Assert.Equal("AportesAutonomo", await Sql($"""SELECT "DocumentType" FROM hr."EmployeeDocuments" WHERE "EmployeeId" = '{partner}'"""));
         Assert.Equal(4L, await Sql("""SELECT count(*) FROM information_schema.columns WHERE table_name = 'EppDeliveries' AND column_name IN ('ReplaceBy', 'FileStorageKey', 'FileName', 'FileContentType', 'SignedReceiptProofUrl')"""));
         await Sql("""UPDATE hr."DocumentTypes" SET "MonthlyDueDay" = 10 WHERE "Code" = 'AportesAutonomo'""");
         await Ensure();

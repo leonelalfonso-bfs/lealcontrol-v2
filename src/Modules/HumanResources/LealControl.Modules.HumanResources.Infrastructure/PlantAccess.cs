@@ -148,7 +148,10 @@ public static class PlantAccess
             """).ToListAsync(ct);
 
         // Al contratado no lo cubre la ART de la empresa: en su lugar va su seguro de accidentes.
+        // Autónomos y monotributo son el mismo pedido de la planta: a cada uno el que paga.
+        string[] payments = [$"person:{HrDossier.SelfEmployedPayment}", $"person:{HrDossier.MonotributoPayment}"];
         bool Asked(string key, Employee? person) => person is null ? wanted.Contains(key)
+            : payments.Contains(key, StringComparer.OrdinalIgnoreCase) ? payments.Any(wanted.Contains) && string.Equals(key, $"person:{HrDossier.PaymentOf(person)}", StringComparison.OrdinalIgnoreCase)
             : types.TryGetValue(key, out var t) && AppliesTo.Matches(t.AppliesTo, Engagements.Normalize(person.EngagementType))
               && (wanted.Contains(key) || (key == $"person:{HrDossier.AccidentInsurance}" && wanted.Contains("company:Art")));
 
@@ -288,6 +291,7 @@ public static class PlantAccess
 
             var chosen = p.Entries.Where(e => (req.Items ?? []).Any(i => i.Source == e.Item.Source && i.Id == e.Item.Id)).ToList();
             if (chosen.Count != (req.Items ?? []).Distinct().Count()) return Bad("Alguno de los documentos ya no corresponde a esta orden: actualizá la página.");
+            if (chosen.FirstOrDefault(e => !PlantAccessPacket.MayOpen(e, http)) is { } hidden) return Bad($"{hidden.Item.OwnerName}: “{hidden.Item.Label}” muestra sueldos: lo manda quien tiene permiso para verlos.");
             if (chosen.FirstOrDefault(e => !e.Item.HasFile) is { } empty) return Bad($"{empty.Item.OwnerName}: “{empty.Item.Label}” no tiene archivo.");
             MailFile[] files = [];
             if (chosen.Count > 0)

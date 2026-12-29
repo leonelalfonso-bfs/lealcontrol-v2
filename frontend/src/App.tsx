@@ -542,7 +542,8 @@ export function App() {
               <Route path="/rrhh/manuales/:id" element={<ProcedureManualFormPage />} />
               <Route path="/rrhh/empleados" element={<EmployeesListPage />} />
               <Route path="/rrhh/personas" element={<PeoplePage />} />
-              <Route path="/rrhh/contratados" element={<HrContractorsPage />} />
+              <Route path="/rrhh/contratados" element={<HrContractorsPage key="contratados" />} />
+              <Route path="/rrhh/recibos-firmados" element={<HrContractorsPage key="recibos" receipts />} />
               <Route path="/rrhh/capacitaciones" element={<HrTrainingsPage />} />
               <Route path="/rrhh/ingresos-planta" element={<HrPlantAccessPage />} />
               <Route path="/rrhh/ingresos-planta/:orderId" element={<HrPlantAccessOrderPage />} />

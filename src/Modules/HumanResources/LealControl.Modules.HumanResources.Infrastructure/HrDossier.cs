@@ -80,6 +80,14 @@ public sealed class HrDocumentType
     public int WarnDays { get; set; } = 30;
     /// <summary>Se presenta todos los meses, hasta este día; vacío, no es mensual.</summary>
     public int? MonthlyDueDay { get; set; }
+    /// <summary>A mes vencido: el día límite cae en el mes siguiente al que se presenta.</summary>
+    public bool MonthlyArrears { get; set; }
+    /// <summary>Primer mes que se pide (día 1); vacío, no hay mínimo.</summary>
+    public DateOnly? MonthlyFrom { get; set; }
+    /// <summary>Nombre del archivo, en los que llevan dos.</summary>
+    public string? FileLabel { get; set; }
+    /// <summary>Si tiene nombre, el documento lleva un segundo archivo y sin él está incompleto.</summary>
+    public string? SecondFileLabel { get; set; }
     public bool RequiresFile { get; set; } = true;
     /// <summary>Se le pide a todos (los de ingreso, a los activos; los de egreso, a los dados de baja).</summary>
     public bool RequiredForAll { get; set; }
@@ -120,16 +128,17 @@ public enum DossierState { Missing, Expired, DueSoon, NoDate, NoFile, Valid }
 public sealed record DossierDocumentView(
     Guid Id, string DocumentType, string TypeName, string Category, string FileName, bool HasFile,
     DateTime? IssueDate, DateTime? ExpiryDate, string? EffectiveExpiry, string State, int? DaysRemaining, string? Notes, DateTime UploadedAtUtc,
-    string? Detail, string? Number, string? Issuer, int? WarnDays, DateOnly? Period);
+    string? Detail, string? Number, string? Issuer, int? WarnDays, DateOnly? Period, string? SecondFileName, string? ExtraFileName, string? MissingFile);
 
 /// <summary>Un mes en el control mensual: "Presentado", "SinArchivo", "Falta", "Pendiente" (todavía en plazo) o "NoCorresponde" (antes del ingreso).</summary>
-public sealed record MonthlyCell(DateOnly Month, string State, Guid? DocumentId, bool HasFile);
+public sealed record MonthlyCell(DateOnly Month, string State, Guid? DocumentId, bool HasFile, string? MissingFile);
 
 public sealed record MonthlyControlRow(
     Guid EmployeeId, string Name, string Engagement, string Code, string TypeName, IReadOnlyList<MonthlyCell> Months, DossierRequirementView? Insurance);
 
 public sealed record DossierRequirementView(
-    string Code, string Name, string Category, string Source, string State, Guid? DocumentId, string? ExpiryDate, int? DaysRemaining);
+    string Code, string Name, string Category, string Source, string State, Guid? DocumentId, string? ExpiryDate, int? DaysRemaining,
+    DateOnly? Period = null, string? MissingFile = null);
 
 public sealed record DossierExemptionView(Guid Id, string Code, string Name, string? Reason);
 
@@ -148,7 +157,8 @@ public sealed record DossierDueView(
 
 public sealed record SaveDocumentTypeRequest(
     string? Name, string? Description, string? Category, bool Expires, int? ValidityMonths, int? WarnDays,
-    bool RequiresFile, bool RequiredForAll, string? AppliesTo, bool? IsActive, int? MonthlyDueDay = null);
+    bool RequiresFile, bool RequiredForAll, string? AppliesTo, bool? IsActive, int? MonthlyDueDay = null,
+    bool MonthlyArrears = false, DateOnly? MonthlyFrom = null, string? SecondFileLabel = null);
 
 public sealed record SavePositionRequirementsRequest(IReadOnlyList<string>? Codes);
 
@@ -156,15 +166,19 @@ public sealed record SaveOverrideRequest(string? Code, string? Mode, string? Rea
 
 public static class HrDossier
 {
-    /// <summary>Pago de autónomos o monotributo: lo piden los contratados y los socios que también aportan como autónomos.</summary>
+    /// <summary>Pago de autónomos, a mes vencido: lo piden los socios que también aportan y los contratados que son autónomos.</summary>
     public const string SelfEmployedPayment = "AportesAutonomo";
+    /// <summary>Pago del monotributo, dentro del mismo mes: lo piden los contratados que no son autónomos.</summary>
+    public const string MonotributoPayment = "PagoMonotributo";
+    /// <summary>Recibo firmado y acreditación del mes. Muestra el sueldo: los archivos los abre quien puede verlo.</summary>
+    public const string SalaryReceipt = "ReciboSueldo";
     public const string AccidentInsurance = "SeguroAccidentes";
     // Los piden los roles de RRHH → Choferes y técnicos. Flota lee estos códigos (FleetPeople.CredentialsAsync).
     public const string DrivingLicense = "LicenciaConducir";
     public const string ForkliftCard = "CarnetAutoelevador";
 
     private sealed record Seed(string Code, string Name, string Category, bool Expires, int? ValidityMonths, bool RequiredForAll, string AppliesTo, string Description,
-        int? MonthlyDueDay = null, int WarnDays = 30);
+        int? MonthlyDueDay = null, int WarnDays = 30, bool Arrears = false, string? FileLabel = null, string? SecondFileLabel = null, bool FromNow = false);
 
     /// <summary>Catálogo inicial. Los tipos que ya existían conservan su código para que los documentos cargados sigan en su lugar.</summary>
     private static readonly Seed[] Defaults =
@@ -186,7 +200,10 @@ public static class HrDossier
         new("AptoMedico", "Apto médico", DocumentCategories.Periodic, true, null, false, Infrastructure.AppliesTo.All, "Aptitud para la tarea, con su vencimiento."),
         new("AntecedentesPenales", "Certificado de antecedentes penales", DocumentCategories.Periodic, true, 6, false, Infrastructure.AppliesTo.All, "Algunas plantas lo piden con menos antigüedad: ajustá la vigencia."),
         new("Ieric", "Credencial IERIC", DocumentCategories.Periodic, true, 12, false, Infrastructure.AppliesTo.All, "Para trabajos en obras de construcción."),
-        new(SelfEmployedPayment, "Pago mensual de autónomos o monotributo", DocumentCategories.Periodic, true, null, false, Infrastructure.AppliesTo.All, "El comprobante del mes. Lo piden los contratados y los socios que aportan como autónomos.", MonthlyDueDay: 20, WarnDays: 10),
+        new(SelfEmployedPayment, "Pago mensual de autónomos", DocumentCategories.Periodic, true, null, false, Infrastructure.AppliesTo.All, "El comprobante del mes, que se paga al mes siguiente. Lo piden los socios que aportan y los contratados autónomos.", MonthlyDueDay: 7, WarnDays: 10, Arrears: true),
+        new(MonotributoPayment, "Pago mensual del monotributo", DocumentCategories.Periodic, true, null, false, Infrastructure.AppliesTo.All, "El comprobante del mes, que se paga hasta el 20 del mismo mes. Lo piden los contratados.", MonthlyDueDay: 20, WarnDays: 10),
+        new(SalaryReceipt, "Recibo de sueldo y acreditación", DocumentCategories.Periodic, true, null, true, Infrastructure.AppliesTo.Employees, "El recibo firmado por el colaborador, escaneado, y el comprobante de la acreditación en el banco.",
+            MonthlyDueDay: 15, WarnDays: 10, Arrears: true, FileLabel: "Recibo firmado", SecondFileLabel: "Comprobante de acreditación", FromNow: true),
         new(AccidentInsurance, "Seguro de accidentes personales", DocumentCategories.Periodic, true, 12, true, Infrastructure.AppliesTo.Contractors, "Póliza vigente con la empresa como beneficiaria."),
         new("ReciboLiquidacionFinal", "Recibo de liquidación final firmado", DocumentCategories.Leaving, false, null, true, Infrastructure.AppliesTo.Employees, "Firmado por el colaborador."),
         new("CertificadoArt80", "Certificado de trabajo (art. 80 LCT)", DocumentCategories.Leaving, false, null, true, Infrastructure.AppliesTo.Employees, "Certificado de trabajo y constancia de aportes."),
@@ -221,7 +238,9 @@ public static class HrDossier
                 {
                     Id = Guid.NewGuid(), TenantId = tenantId, Code = s.Code, Name = s.Name, Description = s.Description, Category = s.Category,
                     Expires = s.Expires, ValidityMonths = s.ValidityMonths, RequiredForAll = s.RequiredForAll, AppliesTo = s.AppliesTo, SortOrder = (i + 1) * 10,
-                    MonthlyDueDay = s.MonthlyDueDay, WarnDays = s.WarnDays
+                    MonthlyDueDay = s.MonthlyDueDay, WarnDays = s.WarnDays, MonthlyArrears = s.Arrears, FileLabel = s.FileLabel, SecondFileLabel = s.SecondFileLabel,
+                    // Desde que se empieza a usar: los meses anteriores se pueden cargar, pero no figuran como faltantes.
+                    MonthlyFrom = !s.FromNow ? null : existing.Count > 0 ? new DateOnly(2026, 12, 1) : MonthOf(DateOnly.FromDateTime(DateTime.UtcNow.AddHours(-3)))
                 };
                 db.DocumentTypes.Add(type);
                 types.Add(type);
@@ -242,14 +261,29 @@ public static class HrDossier
 
     private static DateOnly MonthOf(DateOnly d) => new(d.Year, d.Month, 1);
 
-    /// <summary>Mes que cubre un documento mensual: el elegido o, si no, el de la emisión.</summary>
-    private static DateOnly? PeriodOf(EmployeeDocument doc) =>
-        doc.Period is { } p ? MonthOf(p) : doc.IssueDate is { } issue ? MonthOf(DateOnly.FromDateTime(issue)) : null;
+    /// <summary>Hasta cuándo se puede presentar un mes.</summary>
+    public static DateOnly DueOf(HrDocumentType type, DateOnly month) => month.AddMonths(type.MonthlyArrears ? 1 : 0).AddDays(type.MonthlyDueDay!.Value - 1);
+
+    /// <summary>El mes que hay que presentar en ese vencimiento.</summary>
+    public static DateOnly MonthDue(HrDocumentType type, DateOnly due) => MonthOf(due).AddMonths(type.MonthlyArrears ? -1 : 0);
+
+    /// <summary>El primer mes que se le pide a la persona, si está definido: el del tipo o el de su ingreso, el que sea posterior.</summary>
+    private static DateOnly? FirstMonth(HrDocumentType type, Employee e, DateOnly today)
+    {
+        var hired = MonthOf(DateOnly.FromDateTime(e.HireDate));
+        if (type.MonthlyFrom is { } from) return from > hired ? from : hired;
+        // Al que entra este mes, a mes vencido, todavía no se le debe nada.
+        return type.MonthlyArrears && hired >= MonthOf(today) ? hired : null;
+    }
+
+    /// <summary>Mes que cubre un documento mensual: el elegido o, si no, el de la emisión (el anterior, si es a mes vencido).</summary>
+    private static DateOnly? PeriodOf(EmployeeDocument doc, HrDocumentType? type) =>
+        doc.Period is { } p ? MonthOf(p) : doc.IssueDate is { } issue ? MonthOf(DateOnly.FromDateTime(issue)).AddMonths(type is { MonthlyArrears: true } ? -1 : 0) : null;
 
     /// <summary>Completa el mes de un documento mensual (y lo quita de los que no lo son); devuelve el motivo si falta.</summary>
     public static string? ResolvePeriod(EmployeeDocument body, HrDocumentType? type)
     {
-        body.Period = type?.MonthlyDueDay is null ? null : PeriodOf(body);
+        body.Period = type?.MonthlyDueDay is null ? null : PeriodOf(body, type);
         return type?.MonthlyDueDay is not null && body.Period is null ? "Elegí de qué mes es el comprobante." : null;
     }
 
@@ -259,15 +293,22 @@ public static class HrDossier
     /// </summary>
     public static DateOnly? EffectiveExpiry(EmployeeDocument doc, HrDocumentType? type)
     {
-        if (type?.MonthlyDueDay is { } dueDay && PeriodOf(doc) is { } period) return period.AddMonths(1).AddDays(dueDay - 1);
+        if (type?.MonthlyDueDay is not null && PeriodOf(doc, type) is { } period) return DueOf(type, period.AddMonths(1));
         if (doc.ExpiryDate is { } exp) return DateOnly.FromDateTime(exp);
         if (type is { Expires: true, ValidityMonths: { } months } && doc.IssueDate is { } issue)
             return DateOnly.FromDateTime(issue).AddMonths(months).AddDays(-1);
         return null;
     }
 
+    public static bool HasFile(EmployeeDocument doc) => !string.IsNullOrEmpty(doc.FileStorageKey) || !string.IsNullOrEmpty(doc.FileUrl);
+
     public static bool IsPresent(EmployeeDocument doc, HrDocumentType? type) =>
-        !string.IsNullOrEmpty(doc.FileStorageKey) || !string.IsNullOrEmpty(doc.FileUrl) || type is { RequiresFile: false };
+        type is { RequiresFile: false } || (HasFile(doc) && (type?.SecondFileLabel is null || doc.SecondFileStorageKey is not null));
+
+    /// <summary>De los que llevan dos archivos, cuál falta (o los dos).</summary>
+    public static string? MissingFile(EmployeeDocument doc, HrDocumentType? type) =>
+        type?.SecondFileLabel is not { } second || IsPresent(doc, type) ? null
+            : string.Join(" y ", new[] { HasFile(doc) ? null : type.FileLabel ?? "Archivo", doc.SecondFileStorageKey is null ? second : null }.Where(x => x is not null)).ToLowerInvariant();
 
     public static DossierState StateOf(EmployeeDocument doc, HrDocumentType? type, DateOnly today)
     {
@@ -353,6 +394,10 @@ public static class HrDossier
         };
     }
 
+    /// <summary>Qué aporte mensual paga por su cuenta, si paga alguno.</summary>
+    public static string? PaymentOf(Employee e) =>
+        e.AlsoSelfEmployed ? SelfEmployedPayment : Engagements.Normalize(e.EngagementType) == Engagements.Contractor ? MonotributoPayment : null;
+
     /// <summary>Qué se le pide a la persona y de dónde sale cada pedido.</summary>
     public static List<(string Code, string Source)> RequiredCodes(Employee e, Snapshot s)
     {
@@ -369,7 +414,7 @@ public static class HrDossier
         foreach (var t in s.Types.Values.Where(t => t.RequiredForAll)) Add(t.Code, "Todos");
         if (e.PositionId is { } positionId)
             foreach (var code in s.PositionRequirements[positionId]) Add(code, "Puesto");
-        if (engagement == Engagements.Contractor || e.AlsoSelfEmployed) Add(SelfEmployedPayment, "Vinculación");
+        if (PaymentOf(e) is { } payment) Add(payment, "Vinculación");
         foreach (var o in s.Overrides[e.Id].Where(o => o.Mode == OverrideModes.Add))
         {
             // Lo agregado a mano se pide aunque el tipo sea de otra vinculación o categoría.
@@ -392,10 +437,23 @@ public static class HrDossier
             var type = s.Types[code];
             // El mejor documento de ese tipo: el vigente con el vencimiento más lejano; los anteriores quedan como historial.
             var best = Current(docs.Where(d => string.Equals(d.DocumentType, code, StringComparison.OrdinalIgnoreCase)), type, today);
-            var state = best.Doc is null ? DossierState.Missing : best.State;
+            var (state, expiry) = (best.Doc is null ? DossierState.Missing : best.State, best.Expiry);
+            DateOnly? period = null;
+            if (type.MonthlyDueDay is not null)
+            {
+                var first = FirstMonth(type, e, today);
+                if (first > MonthOf(today)) continue; // Todavía no empezó a pedirse.
+                // Nada cargado, o solo meses anteriores al primero que se pide: cuenta el plazo de ese primero.
+                if (first is { } f && DueOf(type, f) is var due && (expiry is null || expiry < due))
+                {
+                    expiry = due;
+                    state = due < today ? DossierState.Expired : due.DayNumber - today.DayNumber <= type.WarnDays ? DossierState.DueSoon : DossierState.Valid;
+                }
+                period = state == DossierState.NoFile ? PeriodOf(best.Doc!, type) : expiry is { } d ? MonthDue(type, d) : MonthOf(today).AddMonths(type.MonthlyArrears ? -1 : 0);
+            }
             requirements.Add(new(code, type.Name, type.Category, source, StateName(state), best.Doc?.Id,
-                best.Expiry?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                best.Expiry is { } x ? x.DayNumber - today.DayNumber : null));
+                expiry?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                expiry is { } x ? x.DayNumber - today.DayNumber : null, period, state == DossierState.NoFile ? MissingFile(best.Doc!, type) : null));
         }
         var order = s.Types.Values.Select((t, i) => (t.Code, i)).ToDictionary(x => x.Code, x => x.i, StringComparer.OrdinalIgnoreCase);
         requirements = requirements.OrderBy(r => order.GetValueOrDefault(r.Code, int.MaxValue)).ToList();
@@ -408,11 +466,15 @@ public static class HrDossier
         var documents = docs.Select(d =>
             {
                 var type = TypeOf(d.DocumentType);
-                var expiry = EffectiveExpiry(d, type);
+                // El comprobante de un mes no vence: lo que vence es el plazo para presentar el siguiente (ver Requirements).
+                var monthly = type?.MonthlyDueDay is not null;
+                var expiry = monthly ? null : EffectiveExpiry(d, type);
+                var state = monthly ? IsPresent(d, type) ? DossierState.Valid : DossierState.NoFile : StateOf(d, type, today);
                 return new DossierDocumentView(d.Id, d.DocumentType, type?.Name ?? d.DocumentType, type?.Category ?? DocumentCategories.Normalize(d.Category),
-                    d.FileName, !string.IsNullOrEmpty(d.FileStorageKey) || !string.IsNullOrEmpty(d.FileUrl), d.IssueDate, d.ExpiryDate,
-                    expiry?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), StateName(StateOf(d, type, today)),
-                    expiry is { } x ? x.DayNumber - today.DayNumber : null, d.Notes, d.UploadedAtUtc, d.Detail, d.Number, d.Issuer, d.WarnDays, type?.MonthlyDueDay is null ? null : PeriodOf(d));
+                    d.FileName, HasFile(d), d.IssueDate, d.ExpiryDate,
+                    expiry?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), StateName(state),
+                    expiry is { } x ? x.DayNumber - today.DayNumber : null, d.Notes, d.UploadedAtUtc, d.Detail, d.Number, d.Issuer, d.WarnDays, monthly ? PeriodOf(d, type) : null,
+                    d.SecondFileName, d.ExtraFileName, MissingFile(d, type));
             })
             .OrderBy(d => order.GetValueOrDefault(d.DocumentType, int.MaxValue)).ThenByDescending(d => d.UploadedAtUtc).ToList();
         var overrides = s.Overrides[e.Id].Select(o => new DossierOverrideView(o.Id, o.DocumentTypeCode, TypeOf(o.DocumentTypeCode)?.Name ?? o.DocumentTypeCode, o.Mode, o.Reason)).ToList();
@@ -450,7 +512,7 @@ public static class HrDossier
     }
 
     /// <summary>Los últimos meses de cada persona a la que se le pide un documento mensual (contratados y socios autónomos).</summary>
-    public static List<MonthlyControlRow> MonthlyControl(IEnumerable<Employee> employees, Snapshot s, DateOnly today, int months)
+    public static List<MonthlyControlRow> MonthlyControl(IEnumerable<Employee> employees, Snapshot s, DateOnly today, int months, bool receipts)
     {
         var current = MonthOf(today);
         var range = Enumerable.Range(0, months).Select(i => current.AddMonths(i - months + 1)).ToList();
@@ -462,15 +524,16 @@ public static class HrDossier
             foreach (var r in requirements)
             {
                 var type = s.Types[r.Code];
-                if (type.MonthlyDueDay is not { } dueDay) continue;
-                var byMonth = s.Documents[e.Id].Where(d => string.Equals(d.DocumentType, r.Code, StringComparison.OrdinalIgnoreCase)).ToLookup(PeriodOf);
+                if (type.MonthlyDueDay is null || (r.Code == SalaryReceipt) != receipts) continue;
+                var first = type.MonthlyFrom is { } from && from > hired ? from : hired;
+                var byMonth = s.Documents[e.Id].Where(d => string.Equals(d.DocumentType, r.Code, StringComparison.OrdinalIgnoreCase)).ToLookup(d => PeriodOf(d, type));
                 var cells = range.Select(month =>
                 {
                     var doc = byMonth[month].OrderByDescending(d => IsPresent(d, type)).ThenByDescending(d => d.UploadedAtUtc).FirstOrDefault();
                     var state = doc is not null ? IsPresent(doc, type) ? "Presentado" : "SinArchivo"
-                        : month < hired ? "NoCorresponde"
-                        : month == current && today.Day <= dueDay ? "Pendiente" : "Falta";
-                    return new MonthlyCell(month, state, doc?.Id, !string.IsNullOrEmpty(doc?.FileStorageKey) || !string.IsNullOrEmpty(doc?.FileUrl));
+                        : month < first ? "NoCorresponde"
+                        : today <= DueOf(type, month) ? "Pendiente" : "Falta";
+                    return new MonthlyCell(month, state, doc?.Id, doc is not null && HasFile(doc), doc is null ? null : MissingFile(doc, type));
                 }).ToList();
                 rows.Add(new(e.Id, $"{e.LastName}, {e.FirstName}".Trim(' ', ','), Engagements.Normalize(e.EngagementType), r.Code, type.Name, cells,
                     requirements.FirstOrDefault(x => x.Code == AccidentInsurance)));
@@ -590,13 +653,13 @@ public static class HrDossier
                 .Select(d => new DossierSummaryView(d.EmployeeId, d.Completion, d.Required, d.Missing, d.Expired, d.DueSoon)));
         });
 
-        // Contratados y autónomos: qué meses presentaron.
-        group.MapGet("/monthly-control", async (int? months, HumanResourcesDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct) =>
+        // Contratados y autónomos: qué meses presentaron. Con receipts, los recibos de sueldo de los demás.
+        group.MapGet("/monthly-control", async (int? months, bool? receipts, HumanResourcesDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct) =>
         {
             var tenantId = tenant.TenantId.Value;
             var employees = await db.Employees.AsNoTracking().Where(x => x.TenantId == tenantId && x.Status != EmployeeStatus.Terminated).ToListAsync(ct);
             var s = await LoadAsync(db, tenantId, employees.Select(x => x.Id).ToList(), ct);
-            return Results.Ok(MonthlyControl(employees, s, Today(clock), Math.Clamp(months ?? 6, 1, 24)));
+            return Results.Ok(MonthlyControl(employees, s, Today(clock), Math.Clamp(months ?? 6, 1, 24), receipts == true));
         });
 
         // Agregar o eximir un requisito para una persona.
@@ -627,34 +690,44 @@ public static class HrDossier
             return deleted == 0 ? Results.NotFound() : Results.NoContent();
         });
 
-        // Archivos del legajo: al almacenamiento de archivos, no a la base.
-        group.MapPost("/documents/{id:guid}/file", async (Guid id, IFormFile? file, HumanResourcesDbContext db, ITenantContext tenant, IFileStorage storage, CancellationToken ct) =>
+        // Archivos del legajo: al almacenamiento de archivos, no a la base. slot: vacío, "second" o "extra".
+        group.MapPost("/documents/{id:guid}/file", async (Guid id, string? slot, IFormFile? file, HumanResourcesDbContext db, ITenantContext tenant, IFileStorage storage, CancellationToken ct) =>
         {
             var tenantId = tenant.TenantId.Value;
             var doc = await db.EmployeeDocuments.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, ct);
             if (doc is null) return Results.NotFound(new { message = "Documento no encontrado." });
             if (InvalidFile(file) is { } invalid) return Results.BadRequest(new { message = invalid });
+            if (slot is not (null or "" or "second" or "extra")) return Results.BadRequest(new { message = "Ese lugar para el archivo no existe." });
             var type = file!.ContentType.ToLowerInvariant();
             await using var stream = file.OpenReadStream();
             var stored = await storage.SaveAsync("hr", tenantId, file.FileName, type, stream, ct);
-            doc.FileStorageKey = stored.StorageKey;
-            doc.FileContentType = type;
-            doc.FileName = System.IO.Path.GetFileName(file.FileName);
-            doc.FileUrl = null;
+            var name = System.IO.Path.GetFileName(file.FileName);
+            if (slot == "second") (doc.SecondFileStorageKey, doc.SecondFileContentType, doc.SecondFileName) = (stored.StorageKey, type, name);
+            else if (slot == "extra") (doc.ExtraFileStorageKey, doc.ExtraFileContentType, doc.ExtraFileName) = (stored.StorageKey, type, name);
+            else (doc.FileStorageKey, doc.FileContentType, doc.FileName, doc.FileUrl) = (stored.StorageKey, type, name, null);
             await db.SaveChangesAsync(ct);
-            return Results.Ok(new { fileName = doc.FileName });
+            return Results.Ok(new { fileName = name });
         }).DisableAntiforgery();
 
-        group.MapGet("/documents/{id:guid}/file", async (Guid id, HumanResourcesDbContext db, ITenantContext tenant, IFileStorage storage, CancellationToken ct) =>
+        group.MapGet("/documents/{id:guid}/file", async (Guid id, string? slot, HttpContext http, HumanResourcesDbContext db, ITenantContext tenant, IFileStorage storage, CancellationToken ct) =>
         {
             var doc = await db.EmployeeDocuments.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenant.TenantId.Value, ct);
             if (doc is null) return Results.NotFound(new { message = "Documento no encontrado." });
-            if (doc.FileStorageKey is { } key)
+            if (doc.DocumentType == SalaryReceipt && !CompanyDocuments.SeesSalaries(http))
+                return Results.Json(new { message = "Este archivo muestra el sueldo: lo abre quien tiene permiso para verlo." }, statusCode: 403);
+            var (storageKey, contentTypeOfFile, fileName) = slot switch
+            {
+                "second" => (doc.SecondFileStorageKey, doc.SecondFileContentType, doc.SecondFileName),
+                "extra" => (doc.ExtraFileStorageKey, doc.ExtraFileContentType, doc.ExtraFileName),
+                _ => (doc.FileStorageKey, doc.FileContentType, doc.FileName)
+            };
+            if (storageKey is { } key)
             {
                 var content = await storage.OpenReadAsync(key, ct);
                 return content is null ? Results.NotFound(new { message = "No se encontró el archivo." })
-                    : Results.File(content.Stream, doc.FileContentType ?? content.ContentType, doc.FileName);
+                    : Results.File(content.Stream, contentTypeOfFile ?? content.ContentType, fileName);
             }
+            if (slot is "second" or "extra") return Results.NotFound(new { message = "No tiene archivo cargado." });
             // Documentos cargados antes: el archivo está dentro de la fila.
             if (doc.FileUrl is { } url && url.StartsWith("data:", StringComparison.Ordinal) && url.IndexOf(',') is var comma and > 0)
             {
@@ -690,6 +763,7 @@ public static class HrDossier
         if (string.IsNullOrEmpty(name)) return "Poné el nombre del documento.";
         if (req.ValidityMonths is < 1 or > 120) return "La vigencia va de 1 a 120 meses.";
         if (req.MonthlyDueDay is < 1 or > 28) return "El día límite de cada mes va del 1 al 28.";
+        if (req.SecondFileLabel?.Trim().Length > 80) return "El nombre del segundo archivo va hasta 80 letras.";
         if (req.WarnDays is < 0 or > 365) return "El aviso va de 0 a 365 días antes.";
         type.Name = name.Length > 160 ? name[..160] : name;
         type.Description = string.IsNullOrWhiteSpace(req.Description) ? null : req.Description.Trim();
@@ -697,6 +771,9 @@ public static class HrDossier
         type.MonthlyDueDay = req.MonthlyDueDay;
         type.Expires = req.Expires || req.MonthlyDueDay is not null;
         type.ValidityMonths = type.Expires && req.MonthlyDueDay is null ? req.ValidityMonths : null;
+        type.MonthlyArrears = req.MonthlyDueDay is not null && req.MonthlyArrears;
+        type.MonthlyFrom = req.MonthlyDueDay is not null && req.MonthlyFrom is { } from ? MonthOf(from) : null;
+        type.SecondFileLabel = string.IsNullOrWhiteSpace(req.SecondFileLabel) ? null : req.SecondFileLabel.Trim();
         type.WarnDays = req.WarnDays ?? 30;
         type.RequiresFile = req.RequiresFile;
         type.RequiredForAll = req.RequiredForAll;
@@ -714,7 +791,7 @@ public sealed class HrDocumentNotices(TimeProvider clock) : INoticeProvider
     public int MinimumLevel => 1;
     public NoticeSensitivity Sensitivity => NoticeSensitivity.None;
     public string Label => "Vencimientos del legajo";
-    public string Description => "Documentos del legajo vencidos o por vencer (licencias, carnets, aptos, exámenes, seguros…), las licencias que le faltan a un chofer o autoelevadorista, y el pago del mes o el seguro que le falta a un contratado.";
+    public string Description => "Documentos del legajo vencidos o por vencer (licencias, carnets, aptos, exámenes, seguros…), las licencias que le faltan a un chofer o autoelevadorista, el pago del mes o el seguro que le falta a un contratado, y los recibos de sueldo firmados.";
     public bool DefaultOn => true;
 
     private static string MonthName(DateOnly d) => d.ToString("MMMM 'de' yyyy", CultureInfo.GetCultureInfo("es-AR"));
@@ -738,20 +815,31 @@ public sealed class HrDocumentNotices(TimeProvider clock) : INoticeProvider
             // El que nunca se cargó no tiene fecha: sin esto, un contratado nuevo sin pago ni seguro no avisaría.
             foreach (var r in dossier.Requirements.Where(r => r.State == "Falta"))
             {
-                if (s.Types[r.Code].MonthlyDueDay is { } dueDay)
-                    items.Add((new NoticeItem($"{name} — {r.Name}", $"Falta el comprobante de {MonthName(today)}", link,
-                        today.Day > dueDay ? NoticeSeverity.Critical : NoticeSeverity.Warning), Math.Min(0, dueDay - today.Day)));
+                if (r.Period is { } owed)
+                {
+                    var due = HrDossier.DueOf(s.Types[r.Code], owed);
+                    items.Add((new NoticeItem($"{name} — {r.Name}", $"Falta el comprobante de {MonthName(owed)}", link,
+                        today > due ? NoticeSeverity.Critical : NoticeSeverity.Warning), Math.Min(0, due.DayNumber - today.DayNumber)));
+                }
                 else if (r.Code == HrDossier.AccidentInsurance)
                     items.Add((new NoticeItem($"{name} — {r.Name}", "Sin cargar: el contratado no tiene ART", link, NoticeSeverity.Critical), 0));
             }
-            var extra = HrDossier.NotAsked(dossier, s, today).Select(x => (x.Name, State: HrDossier.StateName(x.State), x.Expiry, Monthly: false));
+            // Llegó uno de los dos archivos del mes (el recibo o la acreditación): avisa cuando se acerca el plazo.
+            foreach (var r in dossier.Requirements.Where(r => r.State == "SinArchivo" && r.MissingFile is not null && r.Period is not null))
+            {
+                var due = HrDossier.DueOf(s.Types[r.Code], r.Period!.Value);
+                var left = due.DayNumber - today.DayNumber;
+                if (left <= s.Types[r.Code].WarnDays)
+                    items.Add((new NoticeItem($"{name} — {r.Name}", $"{MonthName(r.Period.Value)}: falta {r.MissingFile}", link, left < 0 ? NoticeSeverity.Critical : NoticeSeverity.Warning), left));
+            }
+            var extra = HrDossier.NotAsked(dossier, s, today).Select(x => (x.Name, State: HrDossier.StateName(x.State), x.Expiry, Period: (DateOnly?)null));
             var dated = dossier.Requirements.Select(r => (r.Name, r.State, Expiry: r.ExpiryDate is { } x ? DateOnly.ParseExact(x, "yyyy-MM-dd", CultureInfo.InvariantCulture) : (DateOnly?)null,
-                Monthly: s.Types[r.Code].MonthlyDueDay is not null));
+                r.Period));
             foreach (var r in dated.Concat(extra).Where(r => r.State is "Vencido" or "PorVencer" && r.Expiry is not null))
             {
                 var days = r.Expiry!.Value.DayNumber - today.DayNumber;
                 var date = r.Expiry.Value.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
-                var detail = r.Monthly ? r.State == "Vencido" ? $"Falta el comprobante de {MonthName(r.Expiry.Value)}: era hasta el {date}" : $"Falta el comprobante de {MonthName(r.Expiry.Value)}: hasta el {date}"
+                var detail = r.Period is { } month ? r.State == "Vencido" ? $"Falta el comprobante de {MonthName(month)}: era hasta el {date}" : $"Falta el comprobante de {MonthName(month)}: hasta el {date}"
                     : r.State == "Vencido" ? $"Venció el {date} (hace {-days} días)" : days == 0 ? "Vence hoy" : $"Vence el {date} (en {days} días)";
                 items.Add((new NoticeItem($"{name} — {r.Name}", detail, link,
                     r.State == "Vencido" ? NoticeSeverity.Critical : NoticeSeverity.Warning), days));

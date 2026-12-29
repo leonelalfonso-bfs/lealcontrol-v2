@@ -1693,6 +1693,13 @@ export type HrDocumentType = {
   warnDays: number;
   /** Se presenta todos los meses, hasta este día; vacío, no es mensual. */
   monthlyDueDay?: number | null;
+  /** A mes vencido: el día límite cae en el mes siguiente. */
+  monthlyArrears: boolean;
+  /** Primer mes que se pide (día 1). */
+  monthlyFrom?: string | null;
+  /** Los que llevan dos archivos (recibo y acreditación): cómo se llama cada uno. */
+  fileLabel?: string | null;
+  secondFileLabel?: string | null;
   requiresFile: boolean;
   requiredForAll: boolean;
   appliesTo: "Todos" | "Dependencia" | "Contratado";
@@ -1725,6 +1732,10 @@ export type DossierDocument = {
   warnDays?: number | null;
   /** Mes que cubre (día 1), en los que se presentan todos los meses. */
   period?: string | null;
+  secondFileName?: string | null;
+  extraFileName?: string | null;
+  /** De los que llevan dos archivos, cuál falta. */
+  missingFile?: string | null;
 };
 
 /** Datos de un documento del legajo, sin el archivo. */
@@ -1740,6 +1751,9 @@ export type DossierRequirement = {
   documentId?: string | null;
   expiryDate?: string | null;
   daysRemaining?: number | null;
+  /** En los mensuales, el mes (día 1) que hay que presentar. */
+  period?: string | null;
+  missingFile?: string | null;
 };
 
 /** Ingresos a planta (plan 71, L2.3). Las claves dicen qué documento es: "company:Art", "person:DNI", "vehicle:1". */
@@ -1811,14 +1825,14 @@ export type PlantAccessOrder = {
   deliveries: { id: string; mode: PlantAccessMode; recipients?: string | null; subject?: string | null; documents: string[]; doneBy: string; doneAtUtc: string }[];
 };
 
-/** Contratados y autónomos: qué meses presentó cada uno. */
+/** Contratados y autónomos, o recibos de sueldo: qué meses presentó cada uno. */
 export type MonthlyControlRow = {
   employeeId: string;
   name: string;
   engagement: "Dependencia" | "Contratado";
   code: string;
   typeName: string;
-  months: { month: string; state: "Presentado" | "SinArchivo" | "Falta" | "Pendiente" | "NoCorresponde"; documentId?: string | null; hasFile: boolean }[];
+  months: { month: string; state: "Presentado" | "SinArchivo" | "Falta" | "Pendiente" | "NoCorresponde"; documentId?: string | null; hasFile: boolean; missingFile?: string | null }[];
   /** Seguro de accidentes personales; vacío si no se le pide. */
   insurance?: DossierRequirement | null;
 };
