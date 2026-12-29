@@ -35,10 +35,12 @@ public sealed class ProductionOrder
     public DateTime CreatedAtUtc { get; private set; }
     public DateTime UpdatedAtUtc { get; private set; }
 
-    public static ProductionOrder Create(Guid tenantId, string number, Guid productId, Guid? bomId, decimal quantity, string unit, DateTime now)
+    public static ProductionOrder Create(Guid tenantId, string number, Guid productId, Guid? bomId, decimal quantity, string unit, DateTime now,
+        DateTime? plannedStartUtc = null, DateTime? plannedEndUtc = null, string? notes = null)
     {
         if (quantity <= 0) throw new ArgumentOutOfRangeException(nameof(quantity));
-        return new ProductionOrder { Id = Guid.NewGuid(), TenantId = tenantId, Number = number.Trim(), ProductId = productId, BomId = bomId, PlannedQuantity = quantity, Unit = unit.Trim(), Status = ProductionOrderStatus.Draft, CreatedAtUtc = now, UpdatedAtUtc = now };
+        return new ProductionOrder { Id = Guid.NewGuid(), TenantId = tenantId, Number = number.Trim(), ProductId = productId, BomId = bomId, PlannedQuantity = quantity, Unit = unit.Trim(), Status = ProductionOrderStatus.Draft,
+            PlannedStartUtc = plannedStartUtc, PlannedEndUtc = plannedEndUtc, Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim(), CreatedAtUtc = now, UpdatedAtUtc = now };
     }
 
     public void ChangeStatus(ProductionOrderStatus status, DateTime now)
@@ -47,6 +49,18 @@ public sealed class ProductionOrder
         Status = status;
         if (status == ProductionOrderStatus.InProgress && StartedAtUtc is null) StartedAtUtc = now;
         if (status == ProductionOrderStatus.Completed) CompletedAtUtc = now;
+        UpdatedAtUtc = now;
+    }
+
+    public bool AcceptsMovements => Status is not (ProductionOrderStatus.Draft or ProductionOrderStatus.Completed or ProductionOrderStatus.Cancelled);
+
+    /// <summary>El primer movimiento pone la orden en proceso. Producido y merma cuentan solo el producto terminado.</summary>
+    public void Register(ProductionExecutionType type, Guid productId, decimal quantity, DateTime now)
+    {
+        if (!AcceptsMovements) throw new InvalidOperationException("La orden no acepta movimientos.");
+        if (Status is ProductionOrderStatus.Planned or ProductionOrderStatus.Released) ChangeStatus(ProductionOrderStatus.InProgress, now);
+        if (productId == ProductId && type == ProductionExecutionType.Output) ProducedQuantity += quantity;
+        if (productId == ProductId && type == ProductionExecutionType.Scrap) ScrappedQuantity += quantity;
         UpdatedAtUtc = now;
     }
 }

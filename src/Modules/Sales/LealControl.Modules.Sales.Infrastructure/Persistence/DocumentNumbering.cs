@@ -2,6 +2,7 @@ using System.Globalization;
 using LealControl.BuildingBlocks.Tenancy;
 using LealControl.Modules.Sales.Domain.Inventory;
 using LealControl.Modules.Sales.Domain.Orders;
+using LealControl.Modules.Sales.Domain.Production;
 using LealControl.Modules.Sales.Domain.Purchases;
 using LealControl.Modules.Sales.Domain.Quotes;
 using LealControl.Modules.Sales.Domain.Remitos;
@@ -20,8 +21,9 @@ public sealed record DocumentKind(string Key, string Label, Type Entity, string 
     public static readonly DocumentKind PurchaseOrder = new("PurchaseOrder", "Orden de compra", typeof(PurchaseOrder), nameof(Domain.Purchases.PurchaseOrder.OrderNumber));
     public static readonly DocumentKind Reception = new("Reception", "Recepción de compra", typeof(PurchaseReception), nameof(PurchaseReception.ReceptionNumber));
     public static readonly DocumentKind Transfer = new("Transfer", "Transferencia entre depósitos", typeof(StockTransfer), nameof(StockTransfer.TransferNumber));
+    public static readonly DocumentKind Production = new("Production", "Orden de producción", typeof(ProductionOrder), nameof(ProductionOrder.Number));
 
-    public static readonly IReadOnlyList<DocumentKind> All = [Quote, Order, Remito, PurchaseRequest, PurchaseOrder, Reception, Transfer];
+    public static readonly IReadOnlyList<DocumentKind> All = [Quote, Order, Remito, PurchaseRequest, PurchaseOrder, Reception, Transfer, Production];
 
     public string Format(string pointOfSale, long number, int year) => Key switch
     {
@@ -31,6 +33,7 @@ public sealed record DocumentKind(string Key, string Label, Type Entity, string 
         "PurchaseRequest" => string.Create(CultureInfo.InvariantCulture, $"SOL-{number:D4}"),
         "PurchaseOrder" => string.Create(CultureInfo.InvariantCulture, $"OC-{number:D4}"),
         "Reception" => string.Create(CultureInfo.InvariantCulture, $"REC-{number:D4}"),
+        "Production" => string.Create(CultureInfo.InvariantCulture, $"PROD-{number:D4}"),
         _ => string.Create(CultureInfo.InvariantCulture, $"TRF-{number:D5}")
     };
 }

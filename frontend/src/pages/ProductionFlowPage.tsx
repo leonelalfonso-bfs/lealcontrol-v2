@@ -2,10 +2,10 @@ import { Link } from "react-router-dom";
 
 const steps = [
   ["1", "Catálogo", "Definí productos terminados, materias primas y semielaborados.", "/productos", "Abrir catálogo"],
-  ["2", "Estructura", "Armá la BOM con cantidades, variantes, mermas y sustitutos.", "/produccion", "Configurar BOM"],
-  ["3", "Ruta", "Definí operaciones, tiempos, centros de trabajo y controles.", "/produccion", "Configurar ruta"],
-  ["4", "Orden", "Planificá la cantidad y liberá el trabajo para fabricación.", "/produccion", "Crear orden"],
-  ["5", "Cierre", "Registrá consumos, producción terminada, lotes, series y mermas.", "/produccion", "Ver cierre"]
+  ["2", "Estructura", "Armá la lista de materiales con cantidades, variantes y mermas.", "/produccion", "Cargar lista de materiales"],
+  ["3", "Ruta", "Definí operaciones, tiempos y centros de trabajo (es opcional).", "/produccion/rutas", "Configurar ruta"],
+  ["4", "Orden", "Planificá la cantidad y liberá el trabajo para fabricación.", "/produccion/ordenes", "Crear orden"],
+  ["5", "Cierre", "Registrá consumos, producción terminada, lotes, series y mermas, y completá la orden.", "/produccion/ordenes", "Ver órdenes"]
 ] as const;
 
 export function ProductionFlowPage() {

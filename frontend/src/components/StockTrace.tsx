@@ -47,6 +47,7 @@ export const documents = (r: StockTraceRow) => [
   r.remitoId && { to: `/remitos/${r.remitoId}/imprimir`, text: `Remito ${r.remitoNumber}` },
   r.invoiceId && { to: `/facturas/${r.invoiceId}/imprimir`, text: `Factura ${r.invoiceNumber}` },
   r.documentType === "PurchaseReception" && { to: "/compras/recepciones", text: `Recepción ${r.documentNumber}` },
+  r.documentType === "ProductionOrder" && { to: `/produccion/ordenes/${r.documentId}`, text: `Orden ${r.documentNumber}` },
   r.documentType === "StockTransfer" && { to: "", text: r.documentNumber ?? "" }
 ].filter((d): d is { to: string; text: string } => !!d);
 
