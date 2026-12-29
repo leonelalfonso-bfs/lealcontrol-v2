@@ -100,7 +100,8 @@ export function EmployeeDossier({ employeeId, canEdit }: { employeeId: string; c
   if (!dossier) return error ? <div className="alert">{error}</div> : <p className="muted">Cargando legajo…</p>;
 
   const typeOf = (code: string) => types.find((t) => t.code === code);
-  const pending = dossier.requirements.filter((r) => r.state !== "Vigente");
+  // Los mensuales van también en plazo: el mes en curso ya se puede subir aunque falte para el vencimiento.
+  const pending = dossier.requirements.filter((r) => r.state !== "Vigente" || (!!r.period && r.period.slice(0, 7) <= todayAr().slice(0, 7)));
   const exempted = dossier.overrides.filter((o) => o.mode === "Eximir");
 
   return (
@@ -158,7 +159,7 @@ export function EmployeeDossier({ employeeId, canEdit }: { employeeId: string; c
                       <td><strong>{r.name}</strong></td>
                       <td className="muted t-small">{SOURCE_LABEL[r.source] ?? r.source}</td>
                       <td>
-                        <span className={STATE_BADGE[r.state]}>{r.missingFile ? `Falta: ${r.missingFile}` : r.period && !r.documentId && r.state === "Vigente" ? "En plazo" : STATE_LABEL[r.state]}</span>
+                        <span className={STATE_BADGE[r.state]}>{r.missingFile ? `Falta: ${r.missingFile}` : r.period && r.state === "Vigente" ? "En plazo" : STATE_LABEL[r.state]}</span>
                         {r.period && <span className="muted t-small"> {month(r.period)}</span>}
                         {r.expiryDate && <span className="muted t-small"> {day(r.expiryDate)}{when(r)}</span>}
                       </td>
