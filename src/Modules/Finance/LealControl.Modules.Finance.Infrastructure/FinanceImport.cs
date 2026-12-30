@@ -288,18 +288,6 @@ public static class FinanceImport
                     continue;
                 }
 
-                // Un movimiento que se importó cuando el banco lo tenía "Pendiente" vuelve imputado con otra fecha:
-                // mismo tipo, importe, comprobante y leyenda. Se actualiza en lugar de duplicarlo.
-                if (PendingTwin(existingImported, row, importId, replacedPending) is { } twin)
-                {
-                    replacedPending.Add(twin.Id);
-                    twin.OperationDateUtc = row.OperationDateUtc;
-                    if (row.ReportedBalance.HasValue) twin.ReportedBalance = row.ReportedBalance;
-                    twin.CreatedAtUtc = stamp.AddMilliseconds(sequence++);
-                    updatedCount++;
-                    continue;
-                }
-
                 // El banco cambió el texto de una operación que ya estaba: queda el renglón, con lo que dice ahora.
                 if (SameOperation(existingImported, row, importId, replacedPending, file) is { } same)
                 {
@@ -709,8 +697,7 @@ public static class FinanceImport
                 rows.Add(PreviewRow(row, "duplicate", null, null, null, null));
                 continue;
             }
-            // El que se había importado "Pendiente": se actualiza su fecha, no se duplica.
-            if ((PendingTwin(existingImported, row, Guid.Empty, twins) ?? SameOperation(existingImported, row, Guid.Empty, twins, file)) is { } twin)
+            if (SameOperation(existingImported, row, Guid.Empty, twins, file) is { } twin)
             {
                 twins.Add(twin.Id);
                 duplicates++;
@@ -813,25 +800,6 @@ public static class FinanceImport
 
         system.ReconciliationStatus = FinancialReconciliationStatus.MatchedToImport;
         system.MatchedMovementId = imported.Id;
-    }
-
-    /// <summary>
-    /// El movimiento ya importado del que este renglón es la versión imputada: mismo tipo, importe, comprobante
-    /// (no vacío) y leyenda, con otra fecha de hasta 15 días antes, de un extracto anterior.
-    /// </summary>
-    internal static FinancialMovement? PendingTwin(IEnumerable<FinancialMovement> existing, BankImportRow row, Guid importId, ISet<Guid> used)
-    {
-        var reference = NormalizeReference(row.ExternalReference);
-        if (reference.Length == 0) return null;
-        var description = row.Description.Trim().ToLowerInvariant();
-        var candidates = existing.Where(m => m.ImportId != importId && !used.Contains(m.Id)
-                && m.Kind == row.Kind && m.Amount == row.Amount
-                && m.OperationDateUtc.Date != row.OperationDateUtc.Date
-                && m.OperationDateUtc.Date >= row.OperationDateUtc.Date.AddDays(-15) && m.OperationDateUtc.Date < row.OperationDateUtc.Date
-                && NormalizeReference(m.ExternalReference) == reference
-                && m.Description.Trim().ToLowerInvariant() == description)
-            .ToList();
-        return candidates.Count == 1 ? candidates[0] : null;
     }
 
     /// <summary>Número de operación del BBVA dentro del texto: "CUENTA PROPIA OP.3497176" y "DNET CREDITO NE3497176" son la misma.</summary>
