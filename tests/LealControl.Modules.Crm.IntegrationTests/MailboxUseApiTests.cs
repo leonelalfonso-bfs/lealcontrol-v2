@@ -306,6 +306,8 @@ public sealed class MailboxUseApiTests : IAsyncLifetime
         Assert.Equal(("ventas@ejemplo.com", true), ((await From(sales, "Remito")).Suggested, (await From(sales, "Remito")).CanRead));
         Assert.Equal(["ventas@ejemplo.com"], (await From(sales, "AccountStatement")).All);
         Assert.Equal("admin@ejemplo.com", (await From(office, "AccountStatement")).Suggested);
+        Assert.Equal("admin@ejemplo.com", (await From(office, "PaymentOrder")).Suggested);
+        Assert.Equal(["ventas@ejemplo.com"], (await From(sales, "PaymentOrder")).All);
         Assert.Equal(HttpStatusCode.NotFound, (await sales.GetAsync($"{accounts}/for-document/Cualquiera")).StatusCode);
 
         // El servidor de correo no existe: 400 es que pasó el control y falló el envío; 404, que no lo dejó.
@@ -337,6 +339,6 @@ public sealed class MailboxUseApiTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(accounts + "/document-senders", new[] { new { documentType = "Remito", mailAccountId = Guid.NewGuid() } })).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(accounts + "/document-senders", new[] { new { documentType = "Remito", mailAccountId = (Guid?)null } })).StatusCode);
         Assert.Equal("ventas@ejemplo.com", (await From(sales, "Remito")).Suggested);
-        Assert.Equal(6, (await Json(await admin.GetAsync(accounts + "/document-senders"))).GetArrayLength());
+        Assert.Equal(7, (await Json(await admin.GetAsync(accounts + "/document-senders"))).GetArrayLength());
     }
 }

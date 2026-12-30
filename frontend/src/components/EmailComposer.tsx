@@ -22,12 +22,14 @@ export type EmailContext = {
   inReplyTo?: string | null;
   /** Genera el PDF del documento al enviar (marcado por defecto). */
   documentPdf?: { elementId: string; fileName: string };
+  /** Otros PDF que van con el documento (el certificado de retención de una orden de pago). */
+  extraPdfs?: { elementId: string; fileName: string }[];
   /** Si se pasa, dispara automáticamente el borrador de IA al abrir el compositor. */
   autoDraftFocus?: "missing_info";
 };
 
 /** Los que tienen casilla de salida propia (Configuración → Comunicaciones). */
-const DOCUMENT_TYPES = ["Quote", "Order", "Remito", "Invoice", "Receipt", "AccountStatement"];
+const DOCUMENT_TYPES = ["Quote", "Order", "Remito", "Invoice", "Receipt", "PaymentOrder", "AccountStatement"];
 
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 
@@ -37,6 +39,7 @@ const ENTITY_LABELS: Record<string, string> = {
   Order: "el pedido",
   Remito: "el remito",
   Receipt: "el recibo",
+  PaymentOrder: "la orden de pago",
   Customer: "la ficha del cliente",
   AccountStatement: "la cuenta corriente del cliente"
 };
@@ -150,6 +153,7 @@ export function EmailComposer({ context, onClose, onSent }: { context: EmailCont
       const attachments: EmailAttachmentPayload[] = [];
       if (attachDocument && context.documentPdf) {
         attachments.push(await buildPdfAttachment(context.documentPdf.elementId, context.documentPdf.fileName));
+        for (const pdf of context.extraPdfs ?? []) attachments.push(await buildPdfAttachment(pdf.elementId, pdf.fileName));
       }
       const finalText = withSignature(body);
       const htmlBody = buildEmailHtml(body, signature, signatureLogoUrl);
@@ -188,7 +192,7 @@ export function EmailComposer({ context, onClose, onSent }: { context: EmailCont
           </select>
           {selectedAccount && !selectedAccount.canRead && <small className="muted">La respuesta llega a {selectedAccount.emailAddress} y la sigue quien lee esa casilla. No va a aparecer en tu bandeja.</small>}
         </label>
-        <label>Para<input required type="text" value={to} onChange={(e) => setTo(e.target.value)} placeholder="cliente@empresa.com" /></label>
+        <label>Para<input required type="text" value={to} onChange={(e) => setTo(e.target.value)} placeholder="nombre@empresa.com" /></label>
         <label>Asunto<input required value={subject} onChange={(e) => setSubject(e.target.value)} /></label>
         {circuit && (
           <div className="card pad" style={{ background: "var(--lc-surface-2)", gap: 6, display: "grid" }}>
@@ -235,7 +239,7 @@ export function EmailComposer({ context, onClose, onSent }: { context: EmailCont
         {context.documentPdf && (
           <label className="check-label">
             <input type="checkbox" checked={attachDocument} onChange={(e) => setAttachDocument(e.target.checked)} />
-            Adjuntar PDF del documento ({context.documentPdf.fileName})
+            Adjuntar PDF del documento ({[context.documentPdf, ...(context.extraPdfs ?? [])].map((x) => x.fileName).join(", ")})
           </label>
         )}
         <div className="email-link-note">El correo queda registrado en {entityLabel(context.entityType)}.</div>

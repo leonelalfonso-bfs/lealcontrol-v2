@@ -5,6 +5,10 @@ import { api } from "../api/client";
 import type { CompanySettings, PaymentOrder } from "../api/types";
 import { CommercialDocument } from "../components/CommercialDocumentParts";
 import { PdfActions } from "../components/PdfActions";
+import { EmailComposer } from "../components/EmailComposer";
+import { EmailDeliveries } from "../components/EmailDeliveries";
+import { WithholdingCertificate } from "./FinanceWithholdingCertificatePage";
+import type { Withholding } from "../api/types/finance";
 import { HistoryButton } from "../components/history/HistoryButton";
 
 const money = (n: number, c = "ARS") =>
@@ -22,6 +26,10 @@ export function PaymentOrderPrintPage() {
   const { id } = useParams<{ id: string }>();
   const [order, setOrder] = useState<PaymentOrder | null>(null);
   const [company, setCompany] = useState<CompanySettings | null>(null);
+  const [supplierEmail, setSupplierEmail] = useState<string | null>(null);
+  const [withholding, setWithholding] = useState<Withholding | null>(null);
+  const [showEmail, setShowEmail] = useState(false);
+  const [sentCount, setSentCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -31,6 +39,13 @@ export function PaymentOrderPrintPage() {
       .then(([o, c]) => {
         setCompany(c);
         setOrder(o);
+        if (o.supplierId) void api.getCustomer(o.supplierId).then((s) => setSupplierEmail(s.email ?? null)).catch(() => undefined);
+        // Si llevó retención de Ganancias, el certificado va con la orden.
+        if (o.lines?.some((l) => l.retentionType === "GAN")) {
+          const day = o.paymentDateUtc.slice(0, 10);
+          void api.listWithholdings(day, day).then((all) => setWithholding(all.find((w) => w.paymentOrderId === o.id && w.status === "Active" && !!w.certificateNumber) ?? null))
+            .catch(() => undefined);
+        }
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Error al cargar la orden de pago."))
       .finally(() => setLoading(false));
@@ -55,6 +70,8 @@ export function PaymentOrderPrintPage() {
     );
   }
 
+  const companyName = company?.tradeName || company?.legalName || "";
+
   return (
     <div className="page-wide" style={{ maxWidth: 900, margin: "0 auto", paddingBottom: 60 }}>
       {/* Top Bar for Print / Navigation */}
@@ -63,11 +80,34 @@ export function PaymentOrderPrintPage() {
           ← Volver al Listado
         </Link>
         <div className="toolbar" style={{ gap: 10 }}>
+          {order.status !== "Voided" && <button type="button" className="btn btn-outline" onClick={() => setShowEmail(true)}>✉️ Enviar por Email</button>}
           <PdfActions sheetId="payment-order-sheet" fileName={`OrdenPago_${order.orderNumber}`} />
           {id && <HistoryButton id={id} title="Orden de pago" />}
         </div>
       </div>
 
+      {showEmail && (
+        <EmailComposer
+          context={{
+            entityType: "PaymentOrder",
+            entityId: order.id,
+            to: supplierEmail ?? undefined,
+            subject: `Orden de pago ${order.orderNumber}${companyName ? ` - ${companyName}` : ""}`,
+            body: `Estimados,\n\nLes informamos el pago de ${money(order.amount, order.currency)}, orden de pago ${order.orderNumber} del ${businessDate(order.paymentDateUtc)}.${
+              order.imputations?.length ? `\n\nComprobantes: ${order.imputations.map((i) => i.invoiceNumber).join(", ")}.` : ""}${
+              withholding ? "\n\nAdjuntamos también el certificado de retención de Ganancias." : ""}\n\nSaludos cordiales.`,
+            documentPdf: { elementId: "payment-order-sheet", fileName: `OrdenPago_${order.orderNumber}.pdf` },
+            extraPdfs: withholding ? [{ elementId: "withholding-sheet", fileName: `Certificado_retencion_${withholding.certificateNumber}.pdf` }] : undefined
+          }}
+          onClose={() => setShowEmail(false)}
+          onSent={() => setSentCount((n) => n + 1)}
+        />
+      )}
+      {withholding && (
+        <div className="no-print" style={{ position: "absolute", left: -10000, top: 0, width: 760 }} aria-hidden="true">
+          <WithholdingCertificate withholding={withholding} company={company} />
+        </div>
+      )}
       {/* Printable Sheet */}
       <div style={{ width: 720, maxWidth: "100%", margin: "0 auto" }}>
       <CommercialDocument
@@ -257,6 +297,7 @@ export function PaymentOrderPrintPage() {
         </div>
       </CommercialDocument>
       </div>
+      <EmailDeliveries entityType="PaymentOrder" entityId={order.id} refresh={sentCount} maxWidth="720px" />
     </div>
   );
 }
