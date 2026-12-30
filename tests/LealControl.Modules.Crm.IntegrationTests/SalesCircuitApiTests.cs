@@ -186,6 +186,40 @@ public sealed class SalesCircuitApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Editing_a_draft_replaces_it_and_adjusts_the_stock()
+    {
+        using var client = _factory.CreateAuthenticatedClient();
+        var customer = Guid.NewGuid();
+        var (a, b) = (await ProductAsync(client, "BO-A", 10m), await ProductAsync(client, "BO-B", 10m));
+
+        // Venta sin remito: otra cantidad y después otro producto. El stock refleja solo lo último.
+        var first = await Json(await Invoice(client, customer, a, 2m));
+        var second = await Json(await Invoice(client, customer, a, 5m, replaces: Id(first)));
+        Assert.Equal(5m, await StockAsync(client, a));
+        Assert.Equal("Cancelled", Status(await Json(await client.GetAsync($"/api/v1/sales/invoices/{Id(first)}"))));
+        await Rejected(Invoice(client, customer, a, 1m, replaces: Id(first)));
+        var third = await Json(await Invoice(client, customer, b, 3m, replaces: Id(second)));
+        Assert.Equal((10m, 7m), (await StockAsync(client, a), await StockAsync(client, b)));
+        await Json(await client.PostAsJsonAsync($"/api/v1/sales/invoices/{Id(third)}/discard", new { reason = "No va" }));
+        Assert.Equal((10m, 10m), (await StockAsync(client, a), await StockAsync(client, b)));
+
+        // Facturado y después entregado: el precio se corrige, las cantidades no.
+        var order = await OrderAsync(client, customer, Line(a, 4m));
+        var direct = await Json(await Invoice(client, customer, a, 4m, Id(order)));
+        await Json(await Remito(client, Id(order), customer, a, 4m));
+        Assert.Contains("anulá primero ese remito", await Rejected(Invoice(client, customer, a, 3m, Id(order), replaces: Id(direct))));
+        await Json(await Invoice(client, customer, a, 4m, Id(order), vat: 10.5m, replaces: Id(direct)));
+        Assert.Equal(6m, await StockAsync(client, a));
+
+        // Desde un remito: sigue vinculado y el stock no se mueve.
+        var other = await OrderAsync(client, customer, Line(b, 2m));
+        var remito = await Json(await Remito(client, Id(other), customer, b, 2m));
+        var draft = await Json(await Invoice(client, customer, b, 2m, remito: remito));
+        await Json(await Invoice(client, customer, b, 2m, remito: remito, vat: 10.5m, replaces: Id(draft)));
+        Assert.Equal(("Invoiced", 8m), (Status(await GetOrder(client, Id(other))), await StockAsync(client, b)));
+    }
+
+    [Fact]
     public async Task A_wrong_delivery_is_cancelled_and_a_returned_one_stops_waiting()
     {
         using var client = _factory.CreateAuthenticatedClient();

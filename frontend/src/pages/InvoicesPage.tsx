@@ -464,6 +464,12 @@ export function InvoicesPage() {
                               to={`/facturas/nueva?nota=ND&origen=${inv.id}`}>ND</Link>
                           </>
                         )}
+                        {canEditSales && inv.status === "Draft" && inv.invoiceType !== "Proforma" && !fiscalAttempts[inv.id] && (
+                          <Link className="btn btn-outline compact" to={`/facturas/nueva?copiar=${inv.id}`}
+                            title="Abre el borrador para cambiarlo; al guardarlo, reemplaza a este">
+                            ✏️ Editar
+                          </Link>
+                        )}
                         {inv.status === "Draft" && fiscalAttempts[inv.id]?.status === "Rejected" && (
                           <Link className="btn compact" to={`/facturas/nueva?copiar=${inv.id}`}
                             title="Abre el comprobante para corregirlo; al guardarlo se anula este borrador rechazado">
