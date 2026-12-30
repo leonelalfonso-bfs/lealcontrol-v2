@@ -71,6 +71,7 @@ export function PaymentOrderPrintPage() {
   }
 
   const companyName = company?.tradeName || company?.legalName || "";
+  const imputed = (order.imputations ?? []).reduce((s, i) => s + i.amountImputed, 0);
 
   return (
     <div className="page-wide" style={{ maxWidth: 900, margin: "0 auto", paddingBottom: 60 }}>
@@ -207,9 +208,19 @@ export function PaymentOrderPrintPage() {
                     TOTAL IMPUTADO:
                   </td>
                   <td style={{ padding: "8px", border: "1px solid #cbd5e1", textAlign: "right" }}>
-                    {money(order.imputations.reduce((s, i) => s + i.amountImputed, 0), order.currency)}
+                    {money(imputed, order.currency)}
                   </td>
                 </tr>
+                {order.amount - imputed > 0.01 && (
+                  <tr style={{ background: "#f8fafc", fontWeight: 800 }}>
+                    <td colSpan={2} style={{ padding: "8px", border: "1px solid #cbd5e1", textAlign: "right" }}>
+                      QUEDA A CUENTA:
+                    </td>
+                    <td style={{ padding: "8px", border: "1px solid #cbd5e1", textAlign: "right" }}>
+                      {money(order.amount - imputed, order.currency)}
+                    </td>
+                  </tr>
+                )}
               </tfoot>
             </table>
           )}

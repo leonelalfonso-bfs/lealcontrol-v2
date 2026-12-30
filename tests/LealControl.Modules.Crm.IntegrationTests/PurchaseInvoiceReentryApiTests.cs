@@ -79,4 +79,46 @@ public sealed class PurchaseInvoiceReentryApiTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, payment.StatusCode);
         Assert.Contains("anulada", await payment.Content.ReadAsStringAsync());
     }
+
+    [Fact]
+    public async Task What_is_paid_above_a_dollar_invoice_stays_on_account_and_pays_a_later_debit_note()
+    {
+        using var client = _factory.CreateAuthenticatedClient();
+        var supplier = Guid.NewGuid();
+        async Task<JsonElement> Post(string url, object body)
+        {
+            using var response = await client.PostAsJsonAsync(url, body);
+            var text = await response.Content.ReadAsStringAsync();
+            Assert.True(response.IsSuccessStatusCode, text);
+            return text.Length == 0 ? default : JsonDocument.Parse(text).RootElement.Clone();
+        }
+        Task<JsonElement> Load(string type, long number, string currency, decimal rate, decimal price) => Post("/api/v1/purchases/invoices", new
+        {
+            invoiceType = type, pointOfSale = 5, invoiceNumber = number, supplierId = supplier, supplierName = "Proveedor", supplierDocument = "30111222333",
+            supplierTaxCondition = "ResponsableInscripto", issueDate = "2026-10-01", dueDate = "2026-10-01", currency, exchangeRate = rate,
+            iibbPerception = 0m, ivaPerception = 0m, otherTaxes = 0m, items = new[] { new { code = "X", description = "Insumo", quantity = 1m, unitPrice = price, vatRate = 0m } }
+        });
+        var bank = (await Post("/api/v1/finance/accounts", new { name = "Banco", currency = "ARS", type = "Bank", openingBalance = 1000000m, bookingMode = "Manual" })).GetProperty("id").GetGuid();
+
+        // US$ 100 a $ 1.000 del día: $ 100.000. La transferencia fue de $ 130.000.
+        var invoice = await Load("A", 10, "USD", 1000m, 100m);
+        await Post("/api/v1/finance/payments", new
+        {
+            supplierId = supplier, supplierName = "Proveedor", supplierTaxId = "30111222333", paymentDateUtc = "2026-10-02T00:00:00Z", currency = "ARS",
+            paymentExchangeRate = 1000m, amount = 130000m, lines = new[] { new { method = "BankTransfer", amount = 130000m, currency = "ARS", accountId = bank } },
+            imputations = new[] { new { purchaseInvoiceId = invoice.GetProperty("id").GetGuid(), invoiceNumber = "0005-00000010", invoiceTotal = 100m, amountImputed = 100000m, amountUsd = 100m } }
+        });
+        async Task<JsonElement> Advances() => await client.GetFromJsonAsync<JsonElement>($"/api/v1/finance/advances/{supplier}");
+        var advance = Assert.Single((await Advances()).GetProperty("documents").EnumerateArray());
+        Assert.Equal(30000m, advance.GetProperty("available").GetDecimal());
+
+        // Llega la nota de débito: se cancela con lo que quedó a cuenta, sin otra orden de pago.
+        var note = await Load("ND_A", 11, "ARS", 1m, 20000m);
+        var open = Assert.Single((await Advances()).GetProperty("payables").EnumerateArray());
+        Assert.Equal(note.GetProperty("id").GetGuid(), open.GetProperty("id").GetGuid());
+        await Post($"/api/v1/finance/advances/payments/{advance.GetProperty("id").GetGuid()}/apply", new { items = new[] { new { invoiceId = note.GetProperty("id").GetGuid(), amount = 20000m } } });
+        var after = await Advances();
+        Assert.Equal(10000m, Assert.Single(after.GetProperty("documents").EnumerateArray()).GetProperty("available").GetDecimal());
+        Assert.Empty(after.GetProperty("payables").EnumerateArray());
+    }
 }
