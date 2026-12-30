@@ -135,10 +135,18 @@ export function ServiceOrderClosingSection({ order, onChanged }: { order: Servic
     return `Remito ${result.remitoNumber} listo para imprimir y llevar.`;
   });
 
-  const close = () => run(async () => {
-    onChanged(await api.completeServiceOrder(order.id, { ...work, items: locked ? undefined : payload() }));
-    return internal || !order.remitoId ? "Orden cerrada." : `Orden cerrada. El remito ${order.remitoNumber} quedó con los repuestos usados.`;
-  });
+  const close = async () => {
+    // Sin cantidad es "no se usó": se avisa, porque así no llega al remito ni a la factura.
+    const blank = locked ? [] : rows.filter((r) => !(Number(r.quantity) > 0));
+    if (blank.length > 0 && !window.confirm(`Quedaron sin cantidad en "Usado":\n\n${blank.map((r) => `• ${r.description || "Material sin descripción"}`).join("\n")}\n\nSe toman como NO usados: no van al remito ni a la factura. ¿Cerrar igual?`)) return;
+    await run(async () => {
+      onChanged(await api.completeServiceOrder(order.id, { ...work, items: locked ? undefined : payload() }));
+      if (internal || !order.remitoId || linked) return "Orden cerrada.";
+      if (used.length === 0) return `Orden cerrada sin repuestos: el remito ${order.remitoNumber} lleva solo el servicio.`;
+      const free = used.length - charged.length;
+      return `Orden cerrada. El remito ${order.remitoNumber} quedó con ${used.length === 1 ? "1 repuesto usado" : `${used.length} repuestos usados`}${free > 0 ? `, ${free} sin cargo (no ${free === 1 ? "va" : "van"} a la factura)` : ""}.`;
+    });
+  };
 
   const confirmReason = async () => {
     if (!reason) return;
