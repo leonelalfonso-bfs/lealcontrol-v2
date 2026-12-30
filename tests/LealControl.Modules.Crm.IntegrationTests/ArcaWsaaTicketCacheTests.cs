@@ -15,6 +15,38 @@ public sealed class ArcaWsaaTicketCacheTests
         new(true, "test-token", "test-sign", clock.Now.AddHours(1), "OK");
 
     [Fact]
+    public async Task A_restart_reuses_the_saved_ticket_until_it_expires_and_never_writes_it_in_clear()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "lc-arca-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var keys = new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider();
+            var clock = new Clock(); var calls = 0;
+            Task<ArcaWsaaTicketCache.Ticket> Request() { calls++; return Task.FromResult(Valid(clock)); }
+            // Cada instancia nueva es la API después de un deploy.
+            ArcaWsaaTicketCache Restarted() => new(clock, new ArcaTicketStore(keys, new ArcaTicketFolder(path),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<ArcaTicketStore>.Instance));
+
+            Assert.True((await Restarted().GetAsync(Key, Request, default)).Ok);
+            Assert.Equal("test-token", (await Restarted().GetAsync(Key, Request, default)).Token);
+            Assert.Equal(1, calls);
+            var file = Assert.Single(System.IO.Directory.GetFiles(path));
+            Assert.DoesNotContain("test-token", await File.ReadAllTextAsync(file));
+
+            // Otro servicio no usa ese permiso; vencido o dañado, se pide de nuevo.
+            await Restarted().GetAsync(Key with { Service = "wsfecred" }, Request, default);
+            Assert.Equal(2, calls);
+            clock.Now = clock.Now.AddHours(1);
+            await Restarted().GetAsync(Key, Request, default);
+            Assert.Equal(3, calls);
+            await File.WriteAllTextAsync(file, "dañado");
+            Assert.True((await Restarted().GetAsync(Key, Request, default)).Ok);
+            Assert.Equal(4, calls);
+        }
+        finally { if (System.IO.Directory.Exists(path)) System.IO.Directory.Delete(path, true); }
+    }
+
+    [Fact]
     public async Task Concurrent_requests_share_one_ticket_and_reuse_it()
     {
         var clock = new Clock(); var cache = new ArcaWsaaTicketCache(clock); var calls = 0;

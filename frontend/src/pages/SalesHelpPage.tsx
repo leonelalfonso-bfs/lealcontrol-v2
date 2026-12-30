@@ -231,6 +231,7 @@ export function SalesHelpPage() {
           [<>“Envío sin confirmar · consultar ARCA” / “El borrador ya tiene una reserva fiscal”</>, <>Tocá “Consultar ARCA”. No crees otra factura por lo mismo.</>],
           [<>“Solicitud rechazada · requiere revisión”</>, <>Leé el motivo y usá “Corregir y reintentar”.</>],
           [<>“Este cliente está obligado a recibir Factura de Crédito Electrónica…”</>, <>Usá “Cambiar a Factura de Crédito Electrónica”.</>],
+          [<>“ARCA ya había dado un permiso de acceso que sigue vigente…”</>, <>No es el certificado ni la moneda. Guardá el borrador y emití más tarde: ARCA da un permiso nuevo cuando vence el anterior (hasta 12 horas).</>],
           [<>“Cargá el CBU de la empresa (22 dígitos)…”</>, <>Configuración → Cobros y bancos.</>],
           [<>“La cotización del borrador no coincide con la oficial de ARCA”</>, <>Usá “Usar cotización ARCA”.</>],
           [<>“Desde $10.000.000 el consumidor final debe identificarse con DNI o CUIT”</>, <>Cargá el documento del cliente.</>],

@@ -141,8 +141,7 @@ internal sealed class ArcaFiscalGateway : IArcaFiscalGateway
                 settings.ArcaCertificateKey!, service, production, cancellationToken);
             return login.Ok && login.Token is not null && login.Sign is not null
                 ? new(true, issuer, production, login.Token, login.Sign, string.Empty)
-                : Auth.Fail(service == "wsfe" ? "ARCA no autorizó el acceso a WSFE."
-                    : $"ARCA no autorizó el acceso a {service}: revisá que el certificado tenga ese servicio habilitado.");
+                : Auth.Fail(login.Detail);
         }
     }
 

@@ -196,6 +196,7 @@ internal sealed class ArcaWsaaClient
             || fault.Contains("no autorizado a acceder", StringComparison.OrdinalIgnoreCase))
         {
             return $"WSAA rechazó '{service}': el certificado no tiene esa relación en ARCA. "
+                + (service is "wsfecred" or "wscdc" ? $"En ARCA → Administrador de Relaciones, asociá el servicio {service} al certificado. " : "")
                 + "Para consultar un CUIT hace falta «Constancia de Inscripción» (ws_sr_constancia_inscripcion), no el padrón Alcance 5. "
                 + "Para facturar, «Facturación Electrónica» (wsfe).";
         }
@@ -203,7 +204,7 @@ internal sealed class ArcaWsaaClient
         if (blob.Contains("alreadyauthenticated", StringComparison.Ordinal)
             || fault.Contains("ya posee un tat vigente", StringComparison.OrdinalIgnoreCase))
         {
-            return $"WSAA '{service}': ARCA informa que ya hay un ticket vigente, pero esta instancia no dispone de él. No indica falta de permisos; la espera depende de ARCA.";
+            return $"WSAA '{service}': ARCA ya había dado un permiso de acceso que sigue vigente y no entrega otro hasta que venza (puede tardar hasta 12 horas). No indica falta de permisos ni hay que tocar el certificado: probá más tarde.";
         }
 
         if (!string.IsNullOrWhiteSpace(fault))
