@@ -124,8 +124,8 @@ export function FinanceHelpPage() {
             sugerido para el proveedor o cliente que lo tenga cargado.
           </Step>
           <Step title="Los movimientos “Pendiente” del Galicia (por ejemplo, un echeq en proceso) no se importan.">
-            El banco los muestra con fecha y saldo provisorios; entran cuando los impute, en el próximo extracto. Si alguno se había importado
-            antes como pendiente, al volver imputado se actualiza su fecha en lugar de duplicarse.
+            El banco los muestra con fecha y saldo provisorios; entran cuando los impute, en el próximo extracto. Dos
+            movimientos iguales en días distintos (por ejemplo, dos suscripciones a un fondo por el mismo importe) son dos: entran los dos.
           </Step>
           <Step title="Si un movimiento quedó dos veces: “Es un duplicado” (nivel Aprobar).">
             El botón aparece cuando hay otro renglón del extracto con el mismo importe en esos días. Antes fijate en el banco que la operación figure una sola vez:
