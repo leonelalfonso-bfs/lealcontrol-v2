@@ -263,5 +263,17 @@ public sealed class ReconciliationTrayTests : IClassFixture<FinanceWebApplicatio
             byId[endorsed].SupplierId.Should().Be(supplierId);
             await Task.CompletedTask;
         });
+
+        // La cartera muestra con qué quedó vinculado cada uno; el depósito, con la fecha del extracto y no la de la cartera.
+        var links = (await client.GetFromJsonAsync<JsonElement>("/api/v1/finance/echeqs/links")).EnumerateArray().ToDictionary(l => l.GetProperty("chequeId").GetGuid());
+        foreach (var id in new[] { deposited, portfolio })
+        {
+            var bank = links[id].GetProperty("bank");
+            bank.GetProperty("accountId").GetGuid().Should().Be(bankId);
+            bank.GetProperty("date").GetDateTime().Date.Should().Be(new DateTime(2026, 11, 4));
+        }
+        var orderNumber = (await order.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("orderNumber").GetString();
+        links[endorsed].GetProperty("documents").EnumerateArray().Should().Contain(d => d.GetProperty("type").GetString() == "PaymentOrder" && d.GetProperty("number").GetString() == orderNumber);
+        links[endorsed].GetProperty("bank").ValueKind.Should().Be(JsonValueKind.Null);
     }
 }

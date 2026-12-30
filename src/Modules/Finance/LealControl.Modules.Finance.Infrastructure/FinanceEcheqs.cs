@@ -163,6 +163,9 @@ public static class FinanceEcheqs
         var group = endpoints.MapGroup("/api/v1/finance/echeqs").WithTags("Finance eCheqs").RequirePolicyOnWrites("RequireFinance");
         group.MapGet("", async (FinanceDbContext db, LealControl.BuildingBlocks.Tenancy.ITenantContext tenant, CancellationToken ct) =>
             Results.Ok(await db.ReceivedCheques.AsNoTracking().Where(x => x.TenantId == tenant.TenantId.Value).OrderByDescending(x => x.DueDateUtc).ThenByDescending(x => x.CreatedAtUtc).ToListAsync(ct)));
+        // Con qué está vinculado cada cheque, para la cartera.
+        group.MapGet("/links", async (FinanceDbContext db, LealControl.BuildingBlocks.Tenancy.ITenantContext tenant, CancellationToken ct) =>
+            Results.Ok(await FinanceMovementLinks.ForChequesAsync(db, tenant.TenantId.Value, ct)));
         group.MapPost("", async (CreateReceivedChequeRequest body, FinanceDbContext db, LealControl.BuildingBlocks.Tenancy.ITenantContext tenant, CancellationToken ct) =>
         {
             if (string.IsNullOrWhiteSpace(body.CheckNumber) || body.Amount <= 0) return Results.BadRequest("Número e importe son obligatorios.");

@@ -1886,6 +1886,8 @@ export type HrDueItem = {
 };
 
 /** Con qué está vinculado un movimiento del banco. onAccount: lo que ese pago o cobro no aplicó a ninguna factura. */
+/** Con qué está vinculado un cheque: recibo, orden de pago y renglón del banco. */
+export type ChequeLinks = { chequeId: string; documents: MovementLink[]; bank?: { accountId: string; accountName: string; date: string } | null };
 export type MovementLink = {
   type: "PaymentOrder" | "CollectionReceipt" | "Cheque" | "Transfer" | "ExpenseReport" | "Missing";
   id?: string | null;
