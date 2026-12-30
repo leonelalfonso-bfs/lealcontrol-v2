@@ -246,6 +246,7 @@ export function SalesHelpPage() {
           [<>“Para generar el remito, la orden tiene que tener un cliente de la base o un pedido de venta”</>, <>Editá la orden y elegí el cliente buscándolo en la base (no como texto suelto), o vinculala a un pedido.</>],
           [<>“… quedan X por entregar”</>, <>Estás remitiendo más de lo que falta entregar del pedido: bajá la cantidad.</>],
           [<>“El remito … está en servicio” / “El pedido tiene una orden de servicio sin cerrar”</>, <>Cerrá la orden de servicio con los repuestos usados. En Remitos, “🛠️ Cerrar la orden” te lleva.</>],
+          [<>Al facturar el remito no aparecen los repuestos</>, <>Al cerrar la orden quedaron sin cantidad en “Usado” o sin el tilde “Se cobra”. En la orden, “Reabrir para corregir…”, completalos y volvé a cerrarla: el remito se actualiza solo.</>],
           [<>“Se usaron repuestos: generá primero el remito”</>, <>Tocá “Generar remito para llevar…” y después cerrá la orden.</>],
           [<>“… no tiene precio: cargalo, o marcá que no se cobra”</>, <>Ese repuesto no estaba cotizado: poné el precio, o destildá “Se cobra”.</>],
           [<>“Ya se descontó el stock: los repuestos no se cambian”</>, <>La orden está cerrada. Usá “Reabrir para corregir…”, si todavía no se facturó.</>],

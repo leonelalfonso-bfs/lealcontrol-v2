@@ -442,7 +442,15 @@ export function InvoiceFormPage() {
           });
           setItems(loaded);
           if (loaded.length === 0) setPricingWarning(billable.length === 0 ? "Todo lo de este remito se entregó sin cargo: no hay nada para facturar." : "Todos los ítems del remito fueron devueltos. No queda saldo para facturar.");
-          else if (unmatched) setPricingWarning(`${unmatched} ítem(s) del remito no tienen un precio identificable en el pedido. Completá y verificá precio e IVA antes de facturar.`);
+          else {
+            // Lo entregado sin cargo no se factura: se dice cuál es, para que no parezca que falta.
+            const free = remitos.flatMap((r) => r.items.filter((i) => !i.billable).map((i) => i.description));
+            const warnings = [
+              unmatched > 0 && `${unmatched} ítem(s) del remito no tienen un precio identificable en el pedido. Completá y verificá precio e IVA antes de facturar.`,
+              free.length > 0 && `Van sin cargo en el remito y no se facturan: ${free.join(", ")}. Si había que cobrarlos, reabrí la orden de servicio y tildá “Se cobra”.`
+            ].filter(Boolean);
+            if (warnings.length > 0) setPricingWarning(warnings.join(" "));
+          }
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : "Error al cargar datos");
