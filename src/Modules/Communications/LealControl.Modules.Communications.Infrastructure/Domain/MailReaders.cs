@@ -33,6 +33,7 @@ public static class MailDocuments
         new("Remito", "Remitos", MailUse.Commercial, ["sales"]),
         new("Invoice", "Facturas y notas", MailUse.Administration, ["sales", "finance"]),
         new("Receipt", "Recibos de cobro", MailUse.Administration, ["finance"]),
+        new("PaymentOrder", "Órdenes de pago", MailUse.Administration, ["finance"]),
         new("AccountStatement", "Estados de cuenta y recordatorios", MailUse.Administration, ["finance"])
     ];
 

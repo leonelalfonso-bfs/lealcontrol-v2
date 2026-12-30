@@ -114,8 +114,8 @@ export function ConfigurationHelpPage() {
             puede leer servicios@ sin vender. Cada persona necesita además el permiso <strong>Comunicaciones</strong> para abrir la bandeja.
             A los demás no les aparece en la bandeja ni en la ficha del cliente. Queda anotado quién cambió los lectores y cuándo.
           </Step>
-          <Step title="“De qué casilla sale cada documento”: presupuestos, pedidos, remitos, facturas, recibos y estados de cuenta.">
-            Si no elegís nada, los presupuestos, pedidos y remitos salen de la casilla comercial, y las facturas, los recibos y los estados de cuenta, de la de
+          <Step title="“De qué casilla sale cada documento”: presupuestos, pedidos, remitos, facturas, recibos, órdenes de pago y estados de cuenta.">
+            Si no elegís nada, los presupuestos, pedidos y remitos salen de la casilla comercial, y las facturas, los recibos, las órdenes de pago y los estados de cuenta, de la de
             administración. Salen de ahí <strong>lo mande quien lo mande</strong>, aunque no lea esa casilla: la respuesta la sigue el área.
             Al enviar se puede cambiar solo por otra casilla que esa persona lea. En el documento, “Enviado por mail” muestra quién lo mandó, cuándo,
             a quién y desde dónde.

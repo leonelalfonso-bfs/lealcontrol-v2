@@ -84,7 +84,10 @@ export function FinanceHelpPage() {
           <Step title="3. Medios de pago: “+ Transferencia”, “+ Cheque Propio”, “+ Cheque Cartera” (endosar uno recibido), “+ Efectivo” o “+ Retención” (Ganancias, IIBB, SUSS).">
             Cada transferencia necesita su cuenta y su cartera (concepto de egreso).
           </Step>
-          <Step title="4. Resumen: los medios tienen que alcanzar para lo imputado. Si se paga de más (por ejemplo, una transferencia mayor que la factura), el sobrante queda a cuenta del proveedor y se aplica después a otro comprobante: ver “Anticipos y señas”. Guardá, tocá “🖨️ Imprimir OP” y bajala con “📥 Descargar PDF” para mandársela al proveedor." />
+          <Step title="4. Resumen: los medios tienen que alcanzar para lo imputado. Si se paga de más (por ejemplo, una transferencia mayor que la factura), el sobrante queda a cuenta del proveedor y se aplica después a otro comprobante: ver “Anticipos y señas”. Guardá, tocá “🖨️ Imprimir OP” y bajala con “📥 Descargar PDF”, o mandala con “✉️ Enviar por Email”.">
+            El mail sale de la casilla de administración, con la orden en PDF y, si llevó retención de Ganancias, el certificado. El texto se
+            revisa antes de enviar, y abajo de la orden queda cuándo y a quién se mandó.
+          </Step>
         </Steps>
         <h3>Facturas en dólares</h3>
         <ul style={{ margin: 0, display: "grid", gap: 6 }}>
