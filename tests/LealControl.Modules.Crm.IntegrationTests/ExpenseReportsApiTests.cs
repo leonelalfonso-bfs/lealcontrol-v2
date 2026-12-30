@@ -21,6 +21,41 @@ public sealed class ExpenseReportsApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Opening_balance_of_an_existing_wallet_can_be_loaded_and_corrected_leaving_a_trace()
+    {
+        using var client = _factory.CreateAuthenticatedClient();
+        const string wallets = "/api/v1/finance/expense-reports/wallets";
+        var employee = (await Json(await client.PostAsJsonAsync("/api/v1/hr/employees", new
+        {
+            firstName = "Pedro", lastName = "Ojeda", documentNumber = "30111222", cuil = "20301112220", hireDate = "2020-01-01T00:00:00Z"
+        }))).GetProperty("id").GetGuid();
+        var bank = (await Json(await client.PostAsJsonAsync("/api/v1/finance/accounts", new { name = "Banco de prueba", currency = "ARS", type = "Bank", openingBalance = 1000000m, bookingMode = "Manual" }))).GetProperty("id").GetGuid();
+        var wallet = (await Json(await client.PostAsJsonAsync(wallets, new { employeeId = employee, openingBalance = 0m }))).GetProperty("id").GetGuid();
+        await Json(await client.PostAsJsonAsync("/api/v1/finance/transfers", new { fromAccountId = bank, toAccountId = wallet, amount = 100000m, currency = "ARS", operationDateUtc = "2026-10-01T00:00:00Z", description = "Viáticos" }));
+
+        Task<HttpResponseMessage> Set(Guid id, decimal amount, string? reason) => client.PutAsJsonAsync($"{wallets}/{id}/opening-balance", new { amount, reason });
+        async Task<JsonElement> Wallet() => Assert.Single((await Json(await client.GetAsync(wallets))).EnumerateArray());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Set(wallet, 25000.50m, null)).StatusCode);
+        Assert.Equal(125000.50m, (await Wallet()).GetProperty("balance").GetDecimal());
+        // Corregir lo ya cargado pide el motivo; puede quedar en negativo (la empresa le debía).
+        Assert.Equal(HttpStatusCode.BadRequest, (await Set(wallet, -5000m, " ")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await Set(wallet, -5000m, "La planilla estaba mal sumada")).StatusCode);
+
+        var after = await Wallet();
+        Assert.Equal((-5000m, 95000m), (after.GetProperty("openingBalance").GetDecimal(), after.GetProperty("balance").GetDecimal()));
+        var changes = after.GetProperty("openingChanges").EnumerateArray().ToList();
+        Assert.Equal(2, changes.Count);
+        Assert.Equal((25000.50m, -5000m, "La planilla estaba mal sumada"),
+            (changes[0].GetProperty("previous").GetDecimal(), changes[0].GetProperty("amount").GetDecimal(), changes[0].GetProperty("reason").GetString()));
+        // El nombre de la persona, no su código interno.
+        var by = changes[0].GetProperty("changedBy").GetString();
+        Assert.False(string.IsNullOrEmpty(by) || Guid.TryParse(by, out _), by);
+        // Solo billeteras de empleados: el saldo de un banco no se cambia por acá.
+        Assert.Equal(HttpStatusCode.NotFound, (await Set(bank, 1m, "x")).StatusCode);
+    }
+
+    [Fact]
     public async Task Wallet_receives_advances_and_the_approved_report_spends_it_paying_factura_a_through_purchases()
     {
         using var client = _factory.CreateAuthenticatedClient();
@@ -75,6 +110,7 @@ public sealed class ExpenseReportsApiTests : IAsyncLifetime
 
         var approved = await Json(await client.PostAsJsonAsync($"/api/v1/finance/expense-reports/{id}/approve", new { usdRate = 1450m }));
         Assert.Equal("Approved", approved.GetProperty("status").GetString());
+        Assert.False(Guid.TryParse(approved.GetProperty("approvedBy").GetString(), out _), "Tiene que quedar el nombre de quien aprobó.");
         Assert.Equal(120000m - 14900m - 30000.05m - hotelTotal, approved.GetProperty("walletBalance").GetDecimal());
         // La factura A quedó pagada en Compras y ya no aparece para vincular.
         Assert.Equal(0, (await Json(await client.GetAsync("/api/v1/finance/expense-reports/purchase-candidates?supplierTaxId=30712345671"))).GetArrayLength());

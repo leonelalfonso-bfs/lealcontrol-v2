@@ -263,7 +263,8 @@ export type InvestmentFund = {
 };
 
 /** Billetera de viáticos de un empleado (cuenta financiera del tipo Billetera). */
-export type ExpenseWallet = { id: string; name: string; employeeId: string; isActive: boolean; balance: number; openReports: number; pendingAmount: number };
+export type ExpenseWallet = { id: string; name: string; employeeId: string; isActive: boolean; balance: number; openReports: number; pendingAmount: number; openingBalance: number;
+  openingChanges: { previous: number; amount: number; reason?: string | null; changedBy?: string | null; changedAtUtc: string }[] };
 export type ExpensePolicy = { mealUsd: number; snackUsd: number; lodgingOneUsd: number; lodgingTwoUsd: number };
 export type ExpenseCategory = "Lodging" | "Meal" | "Snack" | "Fuel" | "Taxi" | "Hardware" | "VehicleMaintenance" | "Other";
 export type ExpenseVoucherType = "A" | "B" | "C" | "Ticket" | "Recibo" | "SinComprobante";

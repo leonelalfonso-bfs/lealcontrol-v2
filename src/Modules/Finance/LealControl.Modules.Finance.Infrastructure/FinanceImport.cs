@@ -384,7 +384,7 @@ public static class FinanceImport
                 RowsRejected = rejected,
                 Status = balanced ? "Balanced" : "Unbalanced",
                 CreatedAtUtc = DateTime.UtcNow,
-                CreatedBy = http.User.Identity?.Name
+                CreatedBy = FinanceUser.Name(http)
             };
             db.BankStatementImports.Add(importBatch);
 

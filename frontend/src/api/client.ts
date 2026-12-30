@@ -359,6 +359,8 @@ export const api = {
   listExpenseWallets: () => request<import("./types/finance").ExpenseWallet[]>("/api/v1/finance/expense-reports/wallets"),
   createExpenseWallet: (body: { employeeId: string; openingBalance: number }) =>
     request<{ id: string; name: string }>("/api/v1/finance/expense-reports/wallets", { method: "POST", body: JSON.stringify(body) }),
+  setWalletOpeningBalance: (id: string, body: { amount: number; reason?: string }) =>
+    request<void>(`/api/v1/finance/expense-reports/wallets/${id}/opening-balance`, { method: "PUT", body: JSON.stringify(body) }),
   getExpensePolicy: () => request<import("./types/finance").ExpensePolicy>("/api/v1/finance/expense-reports/policy"),
   saveExpensePolicy: (body: import("./types/finance").ExpensePolicy) =>
     request<unknown>("/api/v1/finance/expense-reports/policy", { method: "PUT", body: JSON.stringify(body) }),

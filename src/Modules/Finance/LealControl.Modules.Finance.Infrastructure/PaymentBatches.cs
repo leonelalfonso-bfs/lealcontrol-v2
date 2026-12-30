@@ -192,7 +192,7 @@ public static class PaymentBatches
             var batch = new PaymentBatch
             {
                 Id = Guid.NewGuid(), TenantId = t, Number = number, AccountId = account.Id, AccountCbu = account.Cbu, RequestDate = req.RequestDate.Date,
-                Consolidated = req.Consolidated, Total = chosen.Sum(c => c.Amount), CreatedBy = http.User.Identity?.Name, CreatedAtUtc = DateTime.UtcNow
+                Consolidated = req.Consolidated, Total = chosen.Sum(c => c.Amount), CreatedBy = FinanceUser.Name(http), CreatedAtUtc = DateTime.UtcNow
             };
             batch.Items = chosen.Select(c => new PaymentBatchItem
             {
