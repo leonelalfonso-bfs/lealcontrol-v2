@@ -37,6 +37,11 @@ jobs:
   unit-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Finanzas es el más largo y va aparte; "resto" toma todos los demás, así un proyecto nuevo siempre corre.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [finanzas, resto]
     steps:
       - uses: actions/checkout@v7
 
@@ -47,8 +52,12 @@ jobs:
       # Todos los proyectos de prueba menos el de integración (ese se reparte abajo).
       - name: Test
         run: |
+          projects=$(ls tests/*/*.csproj | grep -v IntegrationTests)
+          if [ "${{ matrix.part }}" = finanzas ]; then projects=$(echo "$projects" | grep Finance.Tests)
+          else projects=$(echo "$projects" | grep -v Finance.Tests); fi
+          [ -n "$projects" ] || { echo "No se encontraron proyectos de prueba para esta parte."; exit 1; }
           dotnet restore
-          for project in $(ls tests/*/*.csproj | grep -v IntegrationTests); do
+          for project in $projects; do
             dotnet test "$project" --no-restore --configuration Release \
               --collect:"XPlat Code Coverage" --results-directory ./TestResults \
               -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=cobertura
@@ -58,7 +67,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: coverage-unit
+          name: coverage-unit-${{ matrix.part }}
           path: TestResults/**/coverage.cobertura.xml
           if-no-files-found: warn
 
@@ -70,9 +79,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     env:
-      SHARDS: 4
+      SHARDS: 8
       TEST_DIR: tests/LealControl.Modules.Crm.IntegrationTests
     steps:
       - uses: actions/checkout@v7
@@ -84,11 +93,15 @@ jobs:
       - name: Elegir las clases de esta parte
         id: shard
         run: |
-          classes=$(grep -lE '\[(Fact|Theory)' "$TEST_DIR"/*.cs \
-            | xargs grep -hE '^\s*(public |internal )?((sealed|static|partial) )*class [A-Za-z0-9_]+' \
-            | sed -E 's/.*class ([A-Za-z0-9_]+).*/\1/' | sort -u)
+          # "cantidad de pruebas" y "clase": cada clase, de mayor a menor, va a la parte con menos pruebas.
+          classes=$(for file in $(grep -lE '\[(Fact|Theory)' "$TEST_DIR"/*.cs); do
+              count=$(grep -cE '\[(Fact|InlineData)' "$file" || true)
+              grep -hE '^\s*(public |internal )?((sealed|static|partial) )*class [A-Za-z0-9_]+' "$file" \
+                | sed -E "s/.*class ([A-Za-z0-9_]+).*/$count \1/"
+            done | sort -u -k2,2 | sort -k1,1nr -k2,2)
           total=$(echo "$classes" | wc -l)
-          mine=$(echo "$classes" | awk -v s=${{ matrix.shard }} -v n=$SHARDS '(NR - 1) % n == s')
+          mine=$(echo "$classes" | awk -v s=${{ matrix.shard }} -v n=$SHARDS '
+            { best = 0; for (i = 1; i < n; i++) if (load[i] + 0 < load[best] + 0) best = i; load[best] += $1; if (best == s) print $2 }')
           # Si el reparto falla, que el CI falle (no que pase en verde sin correr pruebas).
           [ "$total" -ge "$SHARDS" ] && [ -n "$mine" ] || { echo "No se encontraron clases de prueba para esta parte."; exit 1; }
           echo "Parte ${{ matrix.shard }}: $(echo "$mine" | wc -l) de $total clases"
