@@ -366,7 +366,7 @@ export function MailSettingsPage({ embedded = false }: { embedded?: boolean }) {
         </div>
         <p className="muted t-small" style={{ marginTop: -8 }}>
           Separadas por coma; INBOX es la bandeja de entrada. Leal Control lee también la carpeta de enviados para saber qué mails ya respondiste,
-          aunque los contestes desde Thunderbird. Todo en modo lectura: no marca ni mueve nada.
+          aunque los contestes desde Thunderbird, y guarda ahí la copia de lo que se manda desde el sistema. No marca ni mueve los demás mails.
         </p>
         <div className="row"><label className="check-label"><input type="checkbox" checked={form.isDefaultSender} onChange={(e) => setForm({...form,isDefaultSender:e.target.checked})} /> Remitente principal</label><label className="check-label"><input type="checkbox" checked={form.isActive} onChange={(e) => setForm({...form,isActive:e.target.checked})} /> Cuenta activa</label></div>
         <div className="toolbar"><button className="btn" disabled={busy}>{form.id ? "Guardar cambios" : "Guardar cuenta cifrada"}</button>{form.id && <button type="button" className="btn btn-outline" onClick={() => setForm(empty)}>Cancelar edición</button>}</div>
