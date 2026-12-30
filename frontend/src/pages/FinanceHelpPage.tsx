@@ -84,7 +84,7 @@ export function FinanceHelpPage() {
           <Step title="3. Medios de pago: “+ Transferencia”, “+ Cheque Propio”, “+ Cheque Cartera” (endosar uno recibido), “+ Efectivo” o “+ Retención” (Ganancias, IIBB, SUSS).">
             Cada transferencia necesita su cuenta y su cartera (concepto de egreso).
           </Step>
-          <Step title="4. Resumen: los medios tienen que sumar lo mismo que lo imputado. Guardá, tocá “🖨️ Imprimir OP” y bajala con “📥 Descargar PDF” para mandársela al proveedor." />
+          <Step title="4. Resumen: los medios tienen que alcanzar para lo imputado. Si se paga de más (por ejemplo, una transferencia mayor que la factura), el sobrante queda a cuenta del proveedor y se aplica después a otro comprobante: ver “Anticipos y señas”. Guardá, tocá “🖨️ Imprimir OP” y bajala con “📥 Descargar PDF” para mandársela al proveedor." />
         </Steps>
         <h3>Facturas en dólares</h3>
         <ul style={{ margin: 0, display: "grid", gap: 6 }}>
@@ -341,7 +341,7 @@ export function FinanceHelpPage() {
         <Troubleshooting rows={[
           [<>“La factura … ya está cobrada / pagada” o “tiene un saldo de …”</>, <>Otra persona la registró antes, o el importe supera lo que falta. Actualizá la pantalla y revisá la cuenta corriente.</>],
           [<>“El cheque N° … está depositado: primero deshacé el depósito”</>, <>En Cartera de cheques, “Deshacer depósito”; después anulá el recibo.</>],
-          [<>“Los medios de pago (…) no coinciden con el total imputado…”</>, <>Ajustá los medios o las facturas hasta que la diferencia sea cero.</>],
+          [<>“Los medios de pago (…) no coinciden con el total imputado…”</>, <>Ajustá los medios o las facturas. En una orden de pago, lo que se paga de más queda a cuenta.</>],
           [<>“Elegí la cartera (concepto) para cada transferencia bancaria vinculada”</>, <>Elegí la cartera de egreso en cada transferencia.</>],
           [<>“Este movimiento ya está conciliado con un recibo u orden de pago. No se puede reclasificar.”</>, <>Es correcto: ese movimiento ya está explicado. Si fue un error, anulá el recibo o la orden de pago.</>],
           [<>“No se reconocieron las columnas…” al importar</>, <>Abrí la cuenta y usá el asistente de mapeo, o la plantilla LealControl.</>],

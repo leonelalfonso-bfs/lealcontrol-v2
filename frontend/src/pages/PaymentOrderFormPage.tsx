@@ -314,8 +314,8 @@ export function PaymentOrderFormPage() {
     [lines]
   );
 
-  // If user imputed invoices, total OP matches total imputed. Otherwise total OP is total paid.
-  const totalOrderAmount = totalImputed > 0 ? totalImputed : totalPaymentLines;
+  // El total es lo que se paga. Lo que pasa de las facturas queda a cuenta del proveedor, para aplicarlo después.
+  const totalOrderAmount = Math.max(totalImputed, totalPaymentLines);
   const difference = totalImputed > 0 ? round2(totalPaymentLines - totalImputed) : 0;
 
   // Retención de Ganancias (RG 830): se calcula sola con el proveedor, las facturas y la fecha; el servidor la vuelve a calcular.
@@ -323,7 +323,8 @@ export function PaymentOrderFormPage() {
   const imputedKey = selectedRows.map((i) => `${i.invoice.id}:${amountOf(i)}`).join("|");
   // La retención se calcula siempre en pesos.
   const fx = currency === "USD" ? rate : 1;
-  const baseAmount = totalImputed > 0 ? totalImputed : lines.filter((l) => l.retentionType !== "GAN").reduce((s, l) => s + (Number(l.amount) || 0), 0);
+  // Se retiene sobre todo lo que se paga, también sobre lo que queda a cuenta: la misma base que controla el servidor.
+  const baseAmount = totalOrderAmount;
   useEffect(() => {
     if (!selectedSupplierId || baseAmount <= 0 || fx <= 0) { setWithholding(null); return; }
     const timer = setTimeout(() => {
@@ -533,12 +534,15 @@ export function PaymentOrderFormPage() {
       return;
     }
 
-    if (totalImputed > 0 && Math.abs(difference) > 0.01) {
+    if (totalImputed > 0 && difference < -0.01) {
       setError(
-        `Los medios de pago (${money(totalPaymentLines, currency)}) no coinciden con el total imputado (${money(totalImputed, currency)}). Diferencia: ${money(difference, currency)}.`
+        `Los medios de pago (${money(totalPaymentLines, currency)}) no alcanzan para el total imputado (${money(totalImputed, currency)}). Faltan ${money(-difference, currency)}: agregá un medio de pago o bajá lo que se imputa.`
       );
       return;
     }
+    if (difference > 0.01 && !window.confirm(
+      `Se pagan ${money(totalPaymentLines, currency)} y las facturas elegidas suman ${money(totalImputed, currency)}.\n\nQuedan ${money(difference, currency)} a cuenta de este proveedor, para aplicar después a otro comprobante. ¿Emitir la orden?`
+    )) return;
 
     setSaving(true);
     setError(null);
@@ -935,12 +939,17 @@ export function PaymentOrderFormPage() {
                     >
                       ✓ Orden Balanceada: Imputación y Medios de Pago coinciden al 100%
                     </div>
+                  ) : difference > 0 ? (
+                    <div className="alert warn" style={{ margin: 0 }}>
+                      Sobran <strong>{money(difference, currency)}</strong>: quedan <strong>a cuenta</strong> de este proveedor. Cuando llegue otro
+                      comprobante (una factura o una nota de débito), se aplican desde su cuenta corriente, en “Anticipos”.
+                    </div>
                   ) : (
                     <div
                       className="badge warn t-center t-danger t-strong"
                       style={{ display: "block", padding: "8px 12px", background: "rgba(239, 68, 68, 0.12)" }}
                     >
-                      ⚠️ Desbalance: {difference > 0 ? "Sobran" : "Faltan"} {money(Math.abs(difference), currency)} en medios de pago
+                      ⚠️ Faltan {money(Math.abs(difference), currency)} en medios de pago
                     </div>
                   )}
                 </div>
