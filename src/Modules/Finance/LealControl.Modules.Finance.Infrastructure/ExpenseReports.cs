@@ -69,6 +69,20 @@ public sealed class ExpensePolicy
     public decimal LodgingTwoUsd { get; set; } = 50m;
 }
 
+/// <summary>Rastro de cada carga o corrección del saldo inicial de una billetera.</summary>
+public sealed class WalletOpeningChange
+{
+    public Guid Id { get; set; }
+    public Guid TenantId { get; set; }
+    public Guid AccountId { get; set; }
+    public decimal Previous { get; set; }
+    public decimal Amount { get; set; }
+    public string? Reason { get; set; }
+    public string? ChangedBy { get; set; }
+    public DateTime ChangedAtUtc { get; set; }
+}
+
+public sealed record WalletOpeningRequest(decimal Amount, string? Reason);
 public sealed record CreateWalletRequest(Guid EmployeeId, decimal OpeningBalance);
 public sealed record ExpenseReportRequest(Guid EmployeeId, DateTime WeekStart, Guid? VehicleId, Guid? ServiceOrderId, string? Notes);
 public sealed record ExpenseLineRequest(DateTime Date, string Category, int People, string SupplierName, string? SupplierTaxId, string VoucherType,
@@ -187,9 +201,11 @@ public static class ExpenseReports
             var ids = wallets.Select(w => w.Id).ToList();
             var movements = await db.Movements.AsNoTracking().Where(m => m.TenantId == t && ids.Contains(m.AccountId)).ToListAsync(ct);
             var open = await db.ExpenseReports.AsNoTracking().Include(r => r.Lines).Where(r => r.TenantId == t && r.Status == "Open").ToListAsync(ct);
+            var changes = await db.WalletOpeningChanges.AsNoTracking().Where(c => c.TenantId == t).OrderByDescending(c => c.ChangedAtUtc).ToListAsync(ct);
             return Results.Ok(wallets.Select(w => new
             {
-                w.Id, w.Name, w.EmployeeId, w.IsActive, Balance = Balance(w, movements),
+                w.Id, w.Name, w.EmployeeId, w.IsActive, Balance = Balance(w, movements), w.OpeningBalance,
+                OpeningChanges = changes.Where(c => c.AccountId == w.Id).Select(c => new { c.Previous, c.Amount, c.Reason, c.ChangedBy, c.ChangedAtUtc }),
                 OpenReports = open.Count(r => r.WalletAccountId == w.Id), PendingAmount = open.Where(r => r.WalletAccountId == w.Id).Sum(r => r.Lines.Sum(l => l.Amount))
             }));
         });
@@ -209,6 +225,28 @@ public static class ExpenseReports
             db.Accounts.Add(account);
             await db.SaveChangesAsync(ct);
             return Results.Created($"/api/v1/finance/accounts/{account.Id}", new { account.Id, account.Name });
+        });
+
+        // Cargar o corregir el saldo inicial de una billetera que ya existe. Cada cambio deja rastro.
+        group.MapPut("/wallets/{id:guid}/opening-balance", async (Guid id, WalletOpeningRequest req, FinanceDbContext db, ITenantContext tenant, HttpContext http, CancellationToken ct) =>
+        {
+            var t = tenant.TenantId.Value;
+            var wallet = await db.Accounts.FirstOrDefaultAsync(a => a.Id == id && a.TenantId == t && a.EmployeeId != null, ct);
+            if (wallet is null) return Results.NotFound(new { message = "La billetera no existe." });
+            var amount = Math.Round(req.Amount, 2, MidpointRounding.AwayFromZero);
+            var reason = req.Reason?.Trim();
+            if (reason?.Length > 300) return Results.BadRequest(new { message = "El motivo puede tener hasta 300 caracteres." });
+            if (amount == wallet.OpeningBalance) return Results.BadRequest(new { message = "El saldo inicial ya es ese." });
+            var changedBefore = wallet.OpeningBalance != 0m || await db.WalletOpeningChanges.AnyAsync(c => c.TenantId == t && c.AccountId == id, ct);
+            if (changedBefore && string.IsNullOrEmpty(reason)) return Results.BadRequest(new { message = "Para corregir un saldo inicial ya cargado, indicá el motivo." });
+            db.WalletOpeningChanges.Add(new WalletOpeningChange
+            {
+                Id = Guid.NewGuid(), TenantId = t, AccountId = id, Previous = wallet.OpeningBalance, Amount = amount,
+                Reason = string.IsNullOrEmpty(reason) ? null : reason, ChangedBy = FinanceUser.Name(http), ChangedAtUtc = DateTime.UtcNow
+            });
+            wallet.OpeningBalance = amount;
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
         });
 
         group.MapGet("/policy", async (FinanceDbContext db, ITenantContext tenant, CancellationToken ct) => Results.Ok(await PolicyAsync(db, tenant.TenantId.Value, ct)));
@@ -352,7 +390,7 @@ public static class ExpenseReports
             }
             report.Status = "Approved";
             report.UsdRate = req.UsdRate;
-            report.ApprovedBy = http.User.Identity?.Name;
+            report.ApprovedBy = FinanceUser.Name(http);
             report.ApprovedAtUtc = DateTime.UtcNow;
             await db.SaveChangesAsync(ct);
             return Results.Ok(await ViewAsync(db, t, report, ct));

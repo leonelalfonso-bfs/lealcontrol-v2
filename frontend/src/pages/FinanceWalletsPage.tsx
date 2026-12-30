@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import type { Employee } from "../api/types";
 import type { ExpensePolicy, ExpenseReportSummary, ExpenseWallet, FinanceAccount } from "../api/types/finance";
+import { Modal } from "../components/ui/Modal";
 import { todayAr } from "../lib/dates";
 
 const money = (n: number) => n.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -18,6 +19,9 @@ export function FinanceWalletsPage() {
   const [policy, setPolicy] = useState<ExpensePolicy | null>(null);
   const [newWallet, setNewWallet] = useState({ employeeId: "", openingBalance: "" });
   const [deposit, setDeposit] = useState<{ walletId: string; fromAccountId: string; amount: string; date: string } | null>(null);
+  const [opening, setOpening] = useState<{ wallet: ExpenseWallet; amount: string; reason: string } | null>(null);
+  const [openingError, setOpeningError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -45,6 +49,24 @@ export function FinanceWalletsPage() {
     }
   };
 
+  const saveOpening = async () => {
+    if (!opening) return;
+    setSaving(true);
+    setOpeningError(null);
+    try {
+      await api.setWalletOpeningBalance(opening.wallet.id, { amount: Number(opening.amount), reason: opening.reason.trim() || undefined });
+      setMsg(`✓ Saldo inicial de ${opening.wallet.name}: $ ${money(Number(opening.amount))}.`);
+      setError(null);
+      setOpening(null);
+      await load();
+    } catch (err) {
+      setOpeningError(err instanceof Error ? err.message : "No se pudo guardar.");
+    } finally {
+      setSaving(false);
+    }
+  };
+  const correcting = !!opening && (opening.wallet.openingBalance !== 0 || opening.wallet.openingChanges.length > 0);
+
   const withoutWallet = employees.filter((e) => !wallets.some((w) => w.employeeId === e.id));
 
   return (
@@ -63,14 +85,19 @@ export function FinanceWalletsPage() {
       <div className="card pad stack" style={{ gap: 8 }}>
         <h3 style={{ margin: 0 }}>Billeteras</h3>
         <table>
-          <thead><tr><th>Empleado</th><th className="t-right">Saldo</th><th className="t-right">En rendiciones abiertas</th><th /></tr></thead>
+          <thead><tr><th>Empleado</th><th className="t-right">Saldo inicial</th><th className="t-right">Saldo</th><th className="t-right">En rendiciones abiertas</th><th /></tr></thead>
           <tbody>
             {wallets.map((w) => (
               <tr key={w.id}>
                 <td>{w.name}</td>
+                <td className="t-right">$ {money(w.openingBalance)}</td>
                 <td className="t-right t-strong">$ {money(w.balance)}</td>
                 <td className="t-right">{w.openReports > 0 ? `$ ${money(w.pendingAmount)} (${w.openReports})` : "—"}</td>
                 <td className="row" style={{ gap: 6, justifyContent: "flex-end" }}>
+                  <button type="button" className="btn ghost compact" onClick={() => {
+                    setOpeningError(null);
+                    setOpening({ wallet: w, amount: w.openingBalance ? String(w.openingBalance) : "", reason: "" });
+                  }}>Saldo inicial</button>
                   <button type="button" className="btn ghost compact" onClick={() => setDeposit({ walletId: w.id, fromAccountId: banks[0]?.id ?? "", amount: "", date: todayAr() })}>💸 Depositar viáticos</button>
                   <button type="button" className="btn compact" onClick={() => void run(async () => {
                     const r = await api.createExpenseReport({ employeeId: w.employeeId, weekStart: `${todayAr()}T00:00:00Z` });
@@ -79,9 +106,39 @@ export function FinanceWalletsPage() {
                 </td>
               </tr>
             ))}
-            {wallets.length === 0 && <tr><td colSpan={4} className="muted">Todavía no hay billeteras.</td></tr>}
+            {wallets.length === 0 && <tr><td colSpan={5} className="muted">Todavía no hay billeteras.</td></tr>}
           </tbody>
         </table>
+
+        <Modal open={!!opening} onClose={() => setOpening(null)} title={opening ? `Saldo inicial · ${opening.wallet.name}` : ""} contentStyle={{ maxWidth: 540 }}
+          footer={<>
+            <button type="button" className="btn btn-outline" disabled={saving} onClick={() => setOpening(null)}>Cancelar</button>
+            <button type="button" className="btn" disabled={saving || opening?.amount.trim() === "" || (correcting && !opening?.reason.trim())} onClick={() => void saveOpening()}>Guardar</button>
+          </>}>
+          {opening && (
+            <div style={{ display: "grid", gap: 12 }}>
+              {openingError && <div className="alert">{openingError}</div>}
+              <label>Saldo inicial
+                <input type="number" step="0.01" value={opening.amount} onChange={(e) => setOpening({ ...opening, amount: e.target.value })} />
+              </label>
+              <p className="muted" style={{ margin: 0 }}>Lo que el empleado tenía antes del primer movimiento cargado en el sistema. Si la empresa le debía plata, va en negativo.</p>
+              {correcting && <label>Motivo de la corrección
+                <input maxLength={300} value={opening.reason} onChange={(e) => setOpening({ ...opening, reason: e.target.value })} />
+              </label>}
+              {opening.amount.trim() !== "" && <p style={{ margin: 0 }}>
+                El saldo pasa de $ {money(opening.wallet.balance)} a <strong>$ {money(opening.wallet.balance - opening.wallet.openingBalance + Number(opening.amount))}</strong>.
+              </p>}
+              {opening.wallet.openingChanges.length > 0 && <div className="t-small">
+                <strong>Cambios anteriores</strong>
+                <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+                  {opening.wallet.openingChanges.map((c) => <li key={c.changedAtUtc}>
+                    {new Date(c.changedAtUtc).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })} · {c.changedBy ?? "—"}: de $ {money(c.previous)} a $ {money(c.amount)}{c.reason ? ` · ${c.reason}` : ""}
+                  </li>)}
+                </ul>
+              </div>}
+            </div>
+          )}
+        </Modal>
 
         {deposit && (
           <form className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "flex-end" }} onSubmit={(e) => {

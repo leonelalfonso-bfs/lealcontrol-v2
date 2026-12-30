@@ -301,6 +301,9 @@ export function FinanceHelpPage() {
           <Step title="Una vez por empleado: Finanzas → Viáticos y rendiciones → “Nueva billetera para…” → elegí el empleado y cargá el saldo actual de su planilla.">
             La billetera es una cuenta de Finanzas del tipo Billetera vinculada al empleado de RRHH: su saldo aparece también en Disponibilidad.
           </Step>
+          <Step title="¿La billetera ya estaba creada sin saldo? Tocá “Saldo inicial” en su renglón y cargá lo que el empleado tenía antes del primer movimiento.">
+            Si la empresa le debía plata, va en negativo. Antes de guardar se ve cómo queda el saldo. Para corregirlo después pide el motivo, y queda registrado quién lo cambió, cuándo y de cuánto a cuánto.
+          </Step>
           <Step title="Para darle viáticos: “💸 Depositar viáticos” → cuenta de origen, fecha e importe.">
             Es una transferencia entre cuentas: sale del banco y entra a la billetera. El débito del extracto se concilia como cualquier transferencia.
           </Step>

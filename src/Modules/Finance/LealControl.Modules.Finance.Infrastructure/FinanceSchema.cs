@@ -303,6 +303,11 @@ public static class FinanceSchema
         );
         CREATE INDEX IF NOT EXISTS ""IX_ExpenseReportLines_Report"" ON finance.""ExpenseReportLines"" (""ReportId"");
         CREATE INDEX IF NOT EXISTS ""IX_ExpenseReportLines_Purchase"" ON finance.""ExpenseReportLines"" (""PurchaseInvoiceId"");
+        CREATE TABLE IF NOT EXISTS finance.""WalletOpeningChanges"" (
+          ""Id"" uuid PRIMARY KEY, ""TenantId"" uuid NOT NULL, ""AccountId"" uuid NOT NULL, ""Previous"" numeric(18,2) NOT NULL,
+          ""Amount"" numeric(18,2) NOT NULL, ""Reason"" varchar(300), ""ChangedBy"" text, ""ChangedAtUtc"" timestamptz NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS ""IX_WalletOpeningChanges_Account"" ON finance.""WalletOpeningChanges"" (""TenantId"", ""AccountId"");
         CREATE TABLE IF NOT EXISTS finance.""ExpensePolicies"" (
           ""Id"" uuid PRIMARY KEY, ""TenantId"" uuid NOT NULL, ""MealUsd"" numeric(12,2) NOT NULL, ""SnackUsd"" numeric(12,2) NOT NULL,
           ""LodgingOneUsd"" numeric(12,2) NOT NULL, ""LodgingTwoUsd"" numeric(12,2) NOT NULL
