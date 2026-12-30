@@ -36,7 +36,7 @@ public sealed class FceApiTests : IAsyncLifetime
         client.DefaultRequestHeaders.Authorization = identity.DefaultRequestHeaders.Authorization;
         var customer = Guid.NewGuid();
 
-        async Task<Guid> Create(string type, decimal price = 2_000_000m)
+        async Task<Guid> Create(string type, decimal price = 4_000_000m)
         {
             using var response = await client.PostAsJsonAsync("/api/v1/sales/invoices", new
             {
@@ -60,6 +60,19 @@ public sealed class FceApiTests : IAsyncLifetime
         }
         Assert.Empty(gateway.Submitted);
 
+        // Si ARCA no responde la consulta: por encima del umbral no se emite; por debajo no hace falta consultar.
+        gateway.ObligationDown = true;
+        using (var unknown = await client.PostAsync($"/api/v1/sales/invoices/{common}/authorize-arca", null))
+            Assert.Contains("No se pudo verificar", await unknown.Content.ReadAsStringAsync());
+        Assert.Empty(gateway.Submitted);
+        Assert.Contains("podés emitirla igual", await client.GetStringAsync("/api/v1/sales/invoices/fce-obligation?cuit=20123456786&total=1234.20&rate=1655"));
+        Assert.DoesNotContain("podés emitirla igual", await client.GetStringAsync("/api/v1/sales/invoices/fce-obligation?cuit=20123456786&total=4000&rate=1655"));
+        var small = await Create("A", 1_600_000m);
+        using (var ok = await client.PostAsync($"/api/v1/sales/invoices/{small}/authorize-arca", null))
+            Assert.True(ok.StatusCode == HttpStatusCode.OK, await ok.Content.ReadAsStringAsync());
+        gateway.Submitted.Clear();
+        gateway.ObligationDown = false;
+
         // Una FCE por debajo del mínimo tampoco se autoriza.
         var smallFce = await Create("FCE_A", 1_000m);
         using (var belowMinimum = await client.PostAsync($"/api/v1/sales/invoices/{smallFce}/authorize-arca", null))
@@ -78,10 +91,11 @@ public sealed class FceApiTests : IAsyncLifetime
     private sealed class FceGateway : IArcaFiscalGateway
     {
         public List<WsfeVoucherData> Submitted { get; } = [];
+        public bool ObligationDown { get; set; }
         private ArcaFiscalVoucherObservation? _observation;
 
         public Task<ArcaFceObligation> GetFceObligationAsync(string receiverCuit, DateOnly issueDate, CancellationToken ct) =>
-            Task.FromResult(new ArcaFceObligation(true, true, 1_500_000m, "prueba"));
+            Task.FromResult(ObligationDown ? new(false, false, 0m, "sin respuesta") : new ArcaFceObligation(true, true, 1_500_000m, "prueba"));
 
         public Task<ArcaFiscalNumbering> GetLastAuthorizedAsync(int point, int type, CancellationToken ct) =>
             Task.FromResult(new ArcaFiscalNumbering(true, 41, "30715489629", false, "prueba"));

@@ -67,7 +67,8 @@ public static class InvoiceEndpoints
                 obligated = obligation.Obligated,
                 minimumAmount = obligation.MinimumAmount,
                 required = obligation.Ok && obligation.Obligated && totalArs >= obligation.MinimumAmount,
-                detail = obligation.Detail
+                detail = obligation.Ok || totalArs >= FiscalReservationService.FceCheckThreshold ? obligation.Detail
+                    : "Por este importe corresponde factura común: podés emitirla igual. " + obligation.Detail
             });
         }).RequireAuthorization("RequireSales");
 

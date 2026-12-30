@@ -36,8 +36,8 @@ public sealed class FiscalReservationService
         _policy = policy ?? new FiscalEmissionPolicy(AllowProduction: false);
     }
 
-    // Desde este total en pesos se consulta si el cliente debe recibir FCE (mínimo vigente: $5.549.862).
-    public const decimal FceCheckThreshold = 1_000_000m;
+    // Desde este total en pesos se consulta si el cliente debe recibir FCE (mínimo vigente: $5.549.862; en homologación, $3.958.316).
+    public const decimal FceCheckThreshold = 3_900_000m;
 
     public async Task<FiscalReservationResult> ReserveAsync(Guid invoiceId, CancellationToken ct)
     {
