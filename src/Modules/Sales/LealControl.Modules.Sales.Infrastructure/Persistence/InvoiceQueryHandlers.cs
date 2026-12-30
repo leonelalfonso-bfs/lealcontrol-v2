@@ -201,15 +201,19 @@ internal sealed class InvoiceQueryHandlers
         Invoice? replaced = null;
         if (request.ReplacesInvoiceId is Guid replacedId)
         {
-            // Solo se reemplaza un borrador cuyo envío ARCA rechazó (o que nunca se envió).
-            replaced = await _dbContext.Invoices
+            // Solo se reemplaza un borrador que nunca se envió o cuyo envío ARCA rechazó. El mismo bloqueo que usa
+            // el envío a ARCA: no se corrige algo que se está autorizando.
+            await _dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $@"SELECT 1 FROM sales.invoices WHERE ""Id"" = {replacedId} AND ""TenantId"" = {tenantId.Value} FOR UPDATE", cancellationToken);
+            replaced = await _dbContext.Invoices.Include(i => i.Items)
                 .FirstOrDefaultAsync(i => i.Id == replacedId && i.TenantId == tenantId, cancellationToken);
             var replacedAttempt = await _dbContext.FiscalAuthorizationAttempts.AsNoTracking()
                 .FirstOrDefaultAsync(a => a.TenantId == tenantId && a.InvoiceId == replacedId, cancellationToken);
             if (replaced is null || replaced.Status != "Draft" || replaced.Cae is not null ||
                 (replacedAttempt is not null && replacedAttempt.Status != "Rejected"))
                 return Result<InvoiceDto>.Failure(Error.Validation("Sales.Invoice.NotReplaceable",
-                    "Solo se puede corregir un borrador sin CAE cuyo envío ARCA haya sido rechazado."));
+                    "Solo se puede corregir un borrador sin CAE que no se haya enviado a ARCA, o que ARCA haya rechazado."));
+            if (await InUseAsync(replaced, "corregirla", cancellationToken) is { } inUse) return Result<InvoiceDto>.Failure(inUse);
             replaced.Cancel("Corregido: reemplazado por otro comprobante", "Sistema");
             // Se guarda antes: libera el saldo a acreditar, la diferencia de cambio y el remito.
             await _dbContext.SaveChangesAsync(cancellationToken);
@@ -427,10 +431,24 @@ internal sealed class InvoiceQueryHandlers
                 foreach (var left in await _dbContext.Remitos.Where(r => r.TenantId == tenantId && r.InvoiceId == replaced.Id && !remitoIds.Contains(r.Id)).ToListAsync(cancellationToken))
                     left.ClearInvoice();
         }
+        var movedChange = false;
+        if (linkedRemitos.Count == 0 && replaced is not null && !SameItems(replaced, request.Items))
+        {
+            // Cambiaron productos o cantidades: vuelve lo que movió el borrador corregido y sale lo nuevo.
+            if (await AlreadyDeliveredAsync(replaced, cancellationToken))
+                return Result<InvoiceDto>.Failure(Error.Validation("Sales.Invoice.Delivered",
+                    "Lo que factura ya se entregó con un remito: para cambiar productos o cantidades, anulá primero ese remito."));
+            var chain = await ChainAsync(replaced, cancellationToken);
+            movedChange = !isCreditNoteType || await _dbContext.StockMovements.AnyAsync(m => m.TenantId == tenantId
+                && m.ReferenceId != null && chain.Contains(m.ReferenceId.Value) && m.ReferenceType == "CreditNote", cancellationToken);
+            await RemitoStock.RevertAsync(_dbContext, tenantId, chain, ["Invoice", "CreditNote"],
+                (replaced.Id, isCreditNoteType ? "CreditNote" : "Invoice", replaced.FormattedNumber),
+                "Sistema", $"Borrador {replaced.FormattedNumber} corregido", cancellationToken);
+        }
         // Las notas de débito no mueven mercadería; una nota de crédito solo reingresa stock si es devolución.
-        // Un comprobante que reemplaza a un borrador rechazado no vuelve a mover stock: ya lo movió el original.
-        else if (replaced is null && !request.InvoiceType.StartsWith("ND", StringComparison.OrdinalIgnoreCase) &&
-                 !exchangeDifference && (!isCreditNoteType || request.RestockItems))
+        // Un borrador corregido con los mismos productos no vuelve a mover stock: ya lo movió el original.
+        if (linkedRemitos.Count == 0 && (replaced is null || movedChange) && !request.InvoiceType.StartsWith("ND", StringComparison.OrdinalIgnoreCase) &&
+                 !exchangeDifference && (!isCreditNoteType || movedChange || request.RestockItems))
         {
             // 2. Si es una Factura Directa / Venta de Mostrador (sin remito previo):
             // Descuenta stock físico de los productos inventariables para que no quede la mercadería sin descontar.
@@ -471,6 +489,43 @@ internal sealed class InvoiceQueryHandlers
         return Result<InvoiceDto>.Success(MapToDto(invoice));
     }
 
+    /// <summary>Un borrador con notas o cobros aplicados no se toca hasta soltarlos.</summary>
+    private async Task<Error?> InUseAsync(Invoice invoice, string action, CancellationToken ct)
+    {
+        if (await _dbContext.Invoices.AnyAsync(i => i.TenantId == invoice.TenantId && i.AssociatedInvoiceId == invoice.Id && i.Status != "Cancelled" && i.Status != "Rejected", ct))
+            return Error.Validation("Sales.Invoice.HasNotes", "Tiene notas de crédito o débito: descartalas primero.");
+        var balances = await ReceivableBalances.ComputeAsync(_dbContext, invoice.TenantId, ct);
+        return balances.TryGetValue(invoice.Id, out var balance) && balance.Collected > 0
+            ? Error.Validation("Sales.Invoice.Collected", $"Tiene cobros aplicados: anulá el recibo o quitale esta factura antes de {action}.") : null;
+    }
+
+    private async Task<bool> AlreadyDeliveredAsync(Invoice invoice, CancellationToken ct) =>
+        invoice.OrderId is Guid orderId && invoice.Items.Any(i => i.OrderLineId != null)
+        && await _dbContext.Remitos.AnyAsync(r => r.TenantId == invoice.TenantId && r.OrderId == orderId
+            && r.Status != "Cancelled" && r.Items.Any(i => i.AlreadyInvoiced), ct);
+
+    /// <summary>El comprobante y los borradores que fue corrigiendo: el stock pudo moverlo cualquiera de ellos.</summary>
+    private async Task<List<Guid>> ChainAsync(Invoice invoice, CancellationToken ct)
+    {
+        var chain = new List<Guid> { invoice.Id };
+        for (var previous = invoice.ReplacesInvoiceId; previous is Guid id && !chain.Contains(id);)
+        {
+            chain.Add(id);
+            previous = await _dbContext.Invoices.Where(i => i.Id == id && i.TenantId == invoice.TenantId).Select(i => i.ReplacesInvoiceId).FirstOrDefaultAsync(ct);
+        }
+        return chain;
+    }
+
+    private static bool SameItems(Invoice draft, IEnumerable<InvoiceItemWriteDto> items)
+    {
+        static string Key(Guid? product, string? code) => product is { } id && id != Guid.Empty ? id.ToString() : (code ?? "").Trim().ToLowerInvariant();
+        static Dictionary<string, decimal> Sum(IEnumerable<(string Key, decimal Quantity)> lines) =>
+            lines.GroupBy(l => l.Key).ToDictionary(g => g.Key, g => g.Sum(l => l.Quantity));
+        var before = Sum(draft.Items.Select(i => (Key(i.ProductId, i.Code), i.Quantity)));
+        var after = Sum(items.Select(i => (Key(i.ProductId, i.Code), i.Quantity)));
+        return before.Count == after.Count && before.All(b => after.TryGetValue(b.Key, out var quantity) && quantity == b.Value);
+    }
+
     public async Task<Result<InvoiceDto>> Handle(DiscardInvoiceCommand request, CancellationToken cancellationToken)
     {
         static Result<InvoiceDto> Fail(string code, string message) => Result<InvoiceDto>.Failure(Error.Validation("Sales.Invoice." + code, message));
@@ -489,22 +544,12 @@ internal sealed class InvoiceQueryHandlers
         if (invoice.Status != "Draft") return Fail("NotDraft", "Solo se descarta un borrador.");
         if (await _dbContext.FiscalAuthorizationAttempts.AnyAsync(a => a.TenantId == tenantId && a.InvoiceId == invoice.Id && a.Status != "Rejected", cancellationToken))
             return Fail("Sent", "Este borrador tiene un envío a ARCA sin confirmar: consultá ARCA antes de descartarlo.");
-        if (await _dbContext.Invoices.AnyAsync(i => i.TenantId == tenantId && i.AssociatedInvoiceId == invoice.Id && i.Status != "Cancelled" && i.Status != "Rejected", cancellationToken))
-            return Fail("HasNotes", "Tiene notas de crédito o débito: descartalas primero.");
-        var balances = await ReceivableBalances.ComputeAsync(_dbContext, tenantId, cancellationToken);
-        if (balances.TryGetValue(invoice.Id, out var balance) && balance.Collected > 0)
-            return Fail("Collected", "Tiene cobros aplicados: anulá el recibo o quitale esta factura antes de descartarla.");
-        if (invoice.OrderId is Guid orderId && await _dbContext.Remitos.AnyAsync(r => r.TenantId == tenantId && r.OrderId == orderId
-                && r.Status != "Cancelled" && r.Items.Any(i => i.AlreadyInvoiced), cancellationToken) && invoice.Items.Any(i => i.OrderLineId != null))
+        if (await InUseAsync(invoice, "descartarla", cancellationToken) is { } inUse) return Result<InvoiceDto>.Failure(inUse);
+        if (await AlreadyDeliveredAsync(invoice, cancellationToken))
             return Fail("Delivered", "Lo que factura ya se entregó con un remito: anulá primero ese remito.");
 
         // Lo que movió este comprobante, o el borrador que corrigió, vuelve atrás.
-        var chain = new List<Guid> { invoice.Id };
-        for (var previous = invoice.ReplacesInvoiceId; previous is Guid id && !chain.Contains(id);)
-        {
-            chain.Add(id);
-            previous = await _dbContext.Invoices.Where(i => i.Id == id && i.TenantId == tenantId).Select(i => i.ReplacesInvoiceId).FirstOrDefaultAsync(cancellationToken);
-        }
+        var chain = await ChainAsync(invoice, cancellationToken);
         await RemitoStock.RevertAsync(_dbContext, tenantId, chain, ["Invoice", "CreditNote"],
             (invoice.Id, invoice.InvoiceType.StartsWith("NC", StringComparison.Ordinal) ? "CreditNote" : "Invoice", invoice.FormattedNumber),
             request.By, $"Borrador {invoice.FormattedNumber} descartado: {reason}", cancellationToken);

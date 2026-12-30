@@ -221,6 +221,9 @@ export function InvoiceFormPage() {
         if (copyFromId) {
           const draft = await api.getInvoice(copyFromId);
           setReplacing(draft);
+          // La fecha elegida se conserva mientras ARCA la acepte; un borrador viejo pasa a hoy.
+          const issued = draft.issueDate.slice(0, 10);
+          if (issued >= addDaysAr(-5) && issued <= addDaysAr(5)) setIssueDate(issued);
           setInvoiceType(draft.invoiceType);
           setPointOfSale(draft.pointOfSale);
           setCustomerId(draft.customerId);
@@ -762,7 +765,7 @@ export function InvoiceFormPage() {
     <>
       <div className="page-head">
         <div>
-          <h1>📄 {orderId ? "Preparar borrador desde Pedido" : remitoId ? (remitoId.includes(",") ? "Preparar borrador desde varios remitos" : "Preparar borrador desde Remito") : "Preparar borrador de factura"}</h1>
+          <h1>📄 {replacing ? "Corregir borrador de factura" : orderId ? "Preparar borrador desde Pedido" : remitoId ? (remitoId.includes(",") ? "Preparar borrador desde varios remitos" : "Preparar borrador desde Remito") : "Preparar borrador de factura"}</h1>
           <p className="muted">
             Este formulario guarda un borrador interno; todavía no autoriza el comprobante en ARCA.
           </p>
@@ -784,9 +787,9 @@ export function InvoiceFormPage() {
           <div className="stack" style={{ gap: 20 }}>
             {replacing && (
               <div className="card pad alert">
-                <strong>Corrigiendo {replacing.formattedNumber}, rechazado por ARCA.</strong>
+                <strong>Corrigiendo el borrador de {replacing.customerName}.</strong>
                 <div style={{ marginTop: 4 }}>
-                  Ajustá lo que haga falta y guardá: se crea un borrador nuevo y el rechazado queda anulado. El stock no se mueve de nuevo.
+                  Ajustá lo que haga falta y guardá: el corregido reemplaza a este, que queda anulado en el historial. Si es una venta sin remito y cambiás productos o cantidades, el stock se ajusta solo.
                 </div>
               </div>
             )}

@@ -10,6 +10,7 @@ import { loadHtml2Pdf } from "../utils/loadHtml2Pdf";
 import { savePdfAs } from "../utils/savePdfAs";
 import { documentLabel, isFceType, letterOf, arcaVoucherCode } from "../lib/documents";
 import { provinceLabel, type CompanySettings, type CustomerDetail, type Invoice } from "../api/types";
+import { usePermissions } from "../context/PermissionsContext";
 import { HistoryButton } from "../components/history/HistoryButton";
 
 const TAX_CONDITION_LABELS: Record<string, string> = {
@@ -39,6 +40,7 @@ const Missing = ({ label }: { label: string }) => (
 export function InvoicePrintPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { can } = usePermissions();
   const { settings } = useDocumentTemplate();
 
   const [invoice, setInvoice] = useState<Invoice | null>(null);
@@ -196,6 +198,9 @@ export function InvoicePrintPage() {
             <Link to="/facturas" style={{ color: "#92400e", fontWeight: 700, alignSelf: "center" }}>
               Borrador sin CAE · autorizalo desde Facturas
             </Link>
+          )}
+          {isDraft && can("sales", "Edit") && (
+            <Link className="btn btn-outline" to={`/facturas/nueva?copiar=${invoice.id}`}>✏️ Editar</Link>
           )}
           {id && <HistoryButton id={id} title="Factura" />}
 

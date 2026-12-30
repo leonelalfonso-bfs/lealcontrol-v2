@@ -183,6 +183,10 @@ export function SalesHelpPage() {
             Revisá cliente, tipo de comprobante, concepto (productos, servicios o ambos), condición de venta, renglones y alícuotas de IVA.
             Para facturar un anticipo usá “Facturación Parcial / Anticipo %”.
           </Step>
+          <Step title="¿Hay algo mal en el borrador? “✏️ Editar”, en el listado o en la vista de impresión.">
+            Podés cambiar cliente, fecha, condición, cotización, renglones y precios. Al guardar, el corregido reemplaza al anterior, que queda anulado en el historial.
+            Sigue vinculado al mismo remito o pedido. En una venta sin remito, si cambiás productos o cantidades, el stock se ajusta solo. Con CAE ya no se edita.
+          </Step>
           <Step title="En el listado, “Autorizar ARCA”.">
             El sistema pide confirmación (emite un comprobante fiscal), <strong>reserva el número</strong> y lo envía a ARCA. Si sale bien, queda autorizada con CAE.
           </Step>
