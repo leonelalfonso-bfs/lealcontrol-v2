@@ -335,7 +335,15 @@ internal static class CommunicationsMailEndpoints
                         conversation.LinkLead(request.RelatedEntityId.Value);
                 }
             }
-            await db.SaveChangesAsync(ct); return Results.Ok(new { stored.Id, mime.MessageId });
+            await db.SaveChangesAsync(ct);
+            // Después de guardarlo en la bandeja: así, al leer la carpeta Enviados, se reconoce y no se duplica.
+            var sentCopyProblem = await transport.SaveToSentAsync(account, mime, ct);
+            if (sentCopyProblem is not null)
+            {
+                account.RecordError(sentCopyProblem, DateTime.UtcNow);
+                await db.SaveChangesAsync(ct);
+            }
+            return Results.Ok(new { stored.Id, mime.MessageId, sentCopyProblem });
         });
 
         group.MapPost("/accounts/{id:guid}/sync", async (Guid id, CommunicationsDbContext db, ITenantContext tenant, MailSyncService mailSync, MailOAuthService oauth, ConversationService conversationService, CancellationToken ct) => {

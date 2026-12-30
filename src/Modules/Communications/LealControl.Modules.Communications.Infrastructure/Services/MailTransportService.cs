@@ -77,6 +77,32 @@ public sealed class MailTransportService(MailSecretProtector secrets)
         return message;
     }
 
+    /// <summary>
+    /// Deja la copia del mail en la carpeta Enviados de la casilla: el servidor de salida (SMTP) no la guarda, lo hace cada
+    /// programa de correo. Gmail y Microsoft la guardan solos. Devuelve el motivo si no se pudo: el mail ya salió igual.
+    /// </summary>
+    public async Task<string?> SaveToSentAsync(MailAccount account, MimeMessage message, CancellationToken cancellationToken)
+    {
+        if (account.Provider is MailProvider.Gmail or MailProvider.Microsoft || SavesSentByItself(account.SmtpHost)) return null;
+        try
+        {
+            using var imap = new ImapClient { Timeout = 20_000 };
+            await imap.ConnectAsync(account.ImapHost, account.ImapPort, SocketOption(account.ImapUseSsl, account.ImapPort), cancellationToken);
+            Authenticate(account, secrets.Unprotect(account.ProtectedSecret), imap);
+            var sent = await FindSentFolderAsync(imap, account.SentFolder, cancellationToken);
+            if (sent is not null) await sent.AppendAsync(message, MessageFlags.Seen, cancellationToken);
+            await imap.DisconnectAsync(true, cancellationToken);
+            return sent is null ? "El mail se envió, pero no se encontró la carpeta Enviados para guardar la copia: indicala en “Carpeta de enviados”." : null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return $"El mail se envió, pero no se pudo guardar la copia en Enviados: {ex.Message}";
+        }
+    }
+
+    internal static bool SavesSentByItself(string smtpHost) =>
+        new[] { "gmail.com", "googlemail.com", "office365.com", "outlook.com" }.Any(h => smtpHost.EndsWith(h, StringComparison.OrdinalIgnoreCase));
+
     /// <summary>Un mail leído por IMAP y si es nuestro (de la carpeta de enviados) o recibido.</summary>
     public sealed record ReceivedMail(MimeMessage Message, bool Outgoing, DateTimeOffset? ServerDate);
 

@@ -101,6 +101,7 @@ export function FinanceHelpPage() {
 
       <ManualPart id="cheques" title="5. Cartera de cheques">
         <ul style={{ margin: 0, display: "grid", gap: 6 }}>
+          <li><strong>Para encontrar un cheque</strong>: buscá por número, cliente o proveedor, titular, banco o importe, y acotá por vencimiento (desde / hasta) o por estado; “Pendientes” deja solo los que falta cobrar o pagar. Arriba de la lista se ven la cantidad y el total. <strong>📥 Descargar Excel</strong> baja lo que está en pantalla, con los filtros puestos.</li>
           <li>Los cheques recibidos en un cobro entran solos a la <Link to="/finanzas/echeqs">Cartera de cheques</Link>. También se pueden importar (“⇧ Importar recibidos / emitidos”).</li>
           <li><strong>Cheques recibidos</strong>: en la columna “Recibido de (cliente)” se elige qué cliente lo entregó (al cargarlo a mano o importarlo, si el CUIT coincide con un único cliente, se asigna solo). Si vino en un recibo de cobro, el cliente es el del recibo.</li>
           <li><strong>El recibo y la orden de pago mandan.</strong> Un cheque recibido que no entró por un recibo de cobranza (por ejemplo, uno importado del banco o cargado a mano) no se puede depositar ni endosar: en su lugar aparece <strong>Hacer recibo</strong>, que abre el cobro con ese cheque ya cargado. Lo mismo con los emitidos: el débito del banco se concilia con el cheque recién cuando el cheque está en una orden de pago.</li>
