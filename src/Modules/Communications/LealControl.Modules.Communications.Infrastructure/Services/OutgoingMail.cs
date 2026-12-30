@@ -45,6 +45,11 @@ internal sealed class OutgoingMail(CommunicationsDbContext db, MailTransportServ
             await CommunicationsEndpointHelpers.AttachMessageToConversationAsync(db, conversations, stored, ct: CancellationToken.None);
             db.Add(stored);
             await db.SaveChangesAsync(CancellationToken.None);
+            if (await transport.SaveToSentAsync(account, mime, CancellationToken.None) is { } problem)
+            {
+                account.RecordError(problem, DateTime.UtcNow);
+                await db.SaveChangesAsync(CancellationToken.None);
+            }
         }
         catch (Exception ex)
         {
