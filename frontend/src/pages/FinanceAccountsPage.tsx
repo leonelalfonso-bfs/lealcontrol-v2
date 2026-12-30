@@ -4,11 +4,9 @@ import { fileToBase64, fileToText } from "../lib/files";
 import { api } from "../api/client";
 import { Modal } from "../components/ui/Modal";
 import { ResetStatementModal } from "../components/finance/ResetStatementModal";
-import { TreasuryResetModal } from "../components/finance/TreasuryResetModal";
 import { useCan } from "../context/PermissionsContext";
 import type { ReceivedCheque } from "../api/types/finance";
 import { LinkPendingModal } from "../components/finance/LinkPendingModal";
-import { useAuth } from "../context/AuthContext";
 import { exportToExcel, type ExcelColumn } from "../components/ExcelTools";
 
 import { askReason } from "../lib/askReason";
@@ -123,9 +121,6 @@ export function FinanceAccountsPage() {
   // Modal for rule creation & advanced classification
   const [modalMovement, setModalMovement] = useState<Movement | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
-  const [treasuryResetOpen, setTreasuryResetOpen] = useState(false);
-  const { user } = useAuth();
-  const isAdmin = user?.role === "Admin" || user?.role === "Administrador";
   const [modalConceptId, setModalConceptId] = useState("");
   const [modalCreateRule, setModalCreateRule] = useState(false);
   const [modalPattern, setModalPattern] = useState("");
@@ -1768,18 +1763,8 @@ export function FinanceAccountsPage() {
           <button className="btn" onClick={() => setShowAccountForm((v) => !v)}>
             {showAccountForm ? "Cerrar" : "+ Nueva cuenta"}
           </button>
-          {isAdmin && (
-            <button className="btn btn-outline" onClick={() => setTreasuryResetOpen(true)} title="Borrar operaciones de prueba y dejar los saldos de las cuentas en cero">
-              ⚠ Reiniciar Compras y Finanzas
-            </button>
-          )}
         </div>
       </div>
-      <TreasuryResetModal
-        open={treasuryResetOpen}
-        onClose={() => setTreasuryResetOpen(false)}
-        onDone={() => { setSuccessMsg("Compras y Finanzas reiniciadas. Las cuentas y billeteras quedaron con saldo cero."); void reloadAccounts(); }}
-      />
       {error && <div className="alert">{error}</div>}
       {successMsg && <div className="alert">{successMsg}</div>}
       {showAccountForm && (
