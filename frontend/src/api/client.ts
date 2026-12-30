@@ -208,10 +208,6 @@ export const api = {
     const query = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)]));
     return request<{ items: import("./types").ChangeEntry[]; next?: number | null }>(`/api/v1/change-history?${query}`);
   },
-  getTreasuryReset: () => request<{ accounts: number; movements: number; imports: number; cheques: number; receipts: number; paymentOrders: number; withholdings: number; advances: number; paymentBatches: number; fundOperations: number; expenseReports: number; transfers: number; openingBalances: number }>("/api/v1/finance/treasury-reset"),
-  resetTreasury: (confirm: string) => request<unknown>("/api/v1/finance/treasury-reset", { method: "POST", body: JSON.stringify({ confirm }) }),
-  getPurchasesReset: () => request<{ purchaseInvoices: number; purchaseOrders: number; receptions: number; requests: number; quotations: number; arcaVouchers: number; salesDrafts: number; protectedPurchaseInvoices: number; protectedSalesInvoices: number }>("/api/v1/purchases/operational-reset"),
-  resetPurchases: (confirm: string) => request<unknown>("/api/v1/purchases/operational-reset", { method: "POST", body: JSON.stringify({ confirm }) }),
   deleteFinanceAccount: (accountId: string) => request<void>(`/api/v1/finance/accounts/${accountId}`, { method: "DELETE" }),
   getStatementResetPlan: (accountId: string) =>
     request<{ accountName: string; openingBalance: number; imported: number; deleted: number; keptAsPending: number; systemBackToPending: number; imports: number; from?: string | null; to?: string | null }>(

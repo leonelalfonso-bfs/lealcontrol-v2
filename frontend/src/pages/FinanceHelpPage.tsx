@@ -146,15 +146,6 @@ export function FinanceHelpPage() {
             Solo se puede si no tiene movimientos, extractos, cheques, recibos, órdenes de pago, lotes, rendiciones ni fondos FCI; si tiene
             algo, el sistema dice qué. Se van con ella su perfil de importación, sus reglas propias y la cuenta contable asignada.
           </Step>
-          <Step title="“⚠ Reiniciar Compras y Finanzas” (solo administradores, en Bancos y Cajas) borra todo lo operativo para recargarlo desde cero.">
-            Borra las operaciones de Compras, los comprobantes de venta sin autorización fiscal y las operaciones de Tesorería,
-            incluidas transferencias entre cuentas y rendiciones. Revierte los asientos y el stock de las operaciones borradas.
-            Conserva las compras constatadas por ARCA con las recepciones, órdenes y comprobantes importados vinculados,
-            y las ventas autorizadas o con resultado fiscal pendiente. Conserva también presupuestos, pedidos, remitos y datos maestros.
-            Las cuentas y billeteras se conservan con saldo cero, junto con sus reglas, conceptos y numeración.
-            La vista previa muestra el alcance y pide escribir BORRAR COMPRAS Y FINANZAS. Si el próximo extracto empieza con saldo,
-            usá “♻ Reiniciar extracto” para cargarlo antes de importar.
-          </Step>
           <Step title="Columnas “Saldo sistema” y “Saldo extracto”: en cada renglón, el saldo que calcula el sistema y el que informa el banco.">
             En verde coinciden; en rojo hay diferencia (pasá el mouse para verla). La primera diferencia de la lista, de abajo hacia arriba, marca
             el movimiento a revisar: uno que falta, uno duplicado o un movimiento manual que el banco no tiene.

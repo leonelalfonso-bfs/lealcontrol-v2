@@ -224,11 +224,9 @@ public sealed record ListPurchaseReceptionsQuery(
 public sealed record GetPurchaseReceptionQuery(
     Guid Id) : IRequest<Result<PurchaseReceptionDto>>;
 
-/// <param name="EvenIfInvoiced">Solo para el reinicio, que borra también la factura.</param>
 public sealed record CancelPurchaseReceptionCommand(
     Guid Id,
-    string? Reason,
-    bool EvenIfInvoiced = false) : IRequest<Result<PurchaseReceptionDto>>;
+    string? Reason) : IRequest<Result<PurchaseReceptionDto>>;
 
 // Invoices Write Models
 public sealed record PurchaseInvoiceItemWrite(

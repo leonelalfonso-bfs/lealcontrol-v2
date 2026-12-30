@@ -508,13 +508,10 @@ public sealed class PurchaseQueryHandlers :
         if (string.Equals(reception.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
             return Result<PurchaseReceptionDto>.Failure(Error.Validation("Purchases.Reception.AlreadyCancelled", "La recepción ya está anulada."));
 
-        if (!request.EvenIfInvoiced)
-        {
-            var invoices = (await PurchaseReceiving.InvoicesOfAsync(_dbContext, tenantId, [reception.Id], cancellationToken))[reception.Id].ToList();
-            if (invoices.Count > 0)
-                return Result<PurchaseReceptionDto>.Failure(Error.Validation("Purchases.Reception.Invoiced",
-                    $"La recepción {reception.ReceptionNumber} está en la factura {string.Join(", ", invoices.Select(i => i.Number))}. Desvinculala de la factura primero, y después anulala."));
-        }
+        var invoices = (await PurchaseReceiving.InvoicesOfAsync(_dbContext, tenantId, [reception.Id], cancellationToken))[reception.Id].ToList();
+        if (invoices.Count > 0)
+            return Result<PurchaseReceptionDto>.Failure(Error.Validation("Purchases.Reception.Invoiced",
+                $"La recepción {reception.ReceptionNumber} está en la factura {string.Join(", ", invoices.Select(i => i.Number))}. Desvinculala de la factura primero, y después anulala."));
 
         // Revertir stock generado por esta recepción
         var movements = await _dbContext.StockMovements
