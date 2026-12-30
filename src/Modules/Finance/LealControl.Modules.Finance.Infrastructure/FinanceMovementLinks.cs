@@ -10,6 +10,9 @@ public sealed record MovementLinkInvoice(Guid Id, string Number, decimal Amount)
 /// </summary>
 public sealed record MovementLink(string Type, Guid? Id, string Number, Guid? PartyId, string? PartyName, string Currency, decimal OnAccount, IReadOnlyList<MovementLinkInvoice> Invoices);
 
+public sealed record ChequeBankLink(Guid AccountId, string AccountName, DateTime Date);
+public sealed record ChequeLinks(Guid ChequeId, IReadOnlyList<MovementLink> Documents, ChequeBankLink? Bank);
+
 /// <summary>A qué corresponde cada movimiento del banco: la orden de pago o el recibo, con sus facturas, el cheque o la otra cuenta.</summary>
 internal static class FinanceMovementLinks
 {
@@ -50,28 +53,10 @@ internal static class FinanceMovementLinks
         var orderIds = Ids("PaymentOrder");
         var receiptIds = Ids("CollectionReceipt");
         var reportIds = Ids("ExpenseReport");
-        var orders = await db.PaymentOrders.AsNoTracking().Where(o => o.TenantId == tenantId && orderIds.Contains(o.Id)).ToListAsync(ct);
-        var paid = (await db.PaymentOrderImputations.AsNoTracking().Where(i => i.TenantId == tenantId && orderIds.Contains(i.PaymentOrderId)).ToListAsync(ct)).ToLookup(i => i.PaymentOrderId);
-        var receipts = await db.CollectionReceipts.AsNoTracking().Where(r => r.TenantId == tenantId && receiptIds.Contains(r.Id)).ToListAsync(ct);
-        var collected = (await db.CollectionReceiptImputations.AsNoTracking()
-            .Where(i => i.TenantId == tenantId && receiptIds.Contains(i.ReceiptId) && i.Status == "Active").ToListAsync(ct)).ToLookup(i => i.ReceiptId);
         var reports = await db.ExpenseReports.AsNoTracking().Where(r => r.TenantId == tenantId && reportIds.Contains(r.Id))
             .Select(r => new { r.Id, r.Number, r.EmployeeName }).ToListAsync(ct);
-        var customers = await CustomerNamesAsync(db, tenantId, receipts.Where(r => r.CustomerId.HasValue).Select(r => r.CustomerId!.Value).Distinct().ToArray(), ct);
 
-        var links = new Dictionary<(string, Guid), MovementLink>();
-        foreach (var o in orders)
-            links[("PaymentOrder", o.Id)] = new("PaymentOrder", o.Id, o.OrderNumber, o.SupplierId, o.SupplierName, o.Currency,
-                Math.Max(0m, o.Amount - paid[o.Id].Sum(i => i.AmountImputed)),
-                paid[o.Id].Select(i => new MovementLinkInvoice(i.PurchaseInvoiceId, i.InvoiceNumber, i.AmountImputed)).ToList());
-        foreach (var r in receipts)
-        {
-            var invoices = collected[r.Id].Select(i => new MovementLinkInvoice(i.InvoiceId, i.InvoiceNumber, i.AmountImputed)).ToList();
-            // Los recibos viejos de una sola factura no tienen imputación: están aplicados enteros.
-            if (invoices.Count == 0 && r.InvoiceId is { } only) invoices.Add(new(only, "", r.Amount));
-            links[("CollectionReceipt", r.Id)] = new("CollectionReceipt", r.Id, r.ReceiptNumber, r.CustomerId, r.CustomerId is { } c ? customers.GetValueOrDefault(c) : null, r.Currency,
-                Math.Max(0m, r.Amount - invoices.Sum(i => i.Amount)), invoices);
-        }
+        var links = await DocumentsAsync(db, tenantId, orderIds, receiptIds, ct);
         foreach (var c in cheques)
             links[("ReceivedCheque", c.Id)] = new("Cheque", c.Id, c.CheckNumber, null, c.Direction == ChequeDirection.Issued ? null : c.ReceivedFrom ?? c.IssuerName, c.Currency, 0m, []);
         foreach (var r in reports)
@@ -93,6 +78,57 @@ internal static class FinanceMovementLinks
                     result.Add((row.Id, new("Transfer", other.AccountId, "", null, other.Name, row.Currency, 0m, [])));
         }
         return result.ToLookup(x => x.Row, x => x.Link);
+    }
+
+    /// <summary>Órdenes de pago y recibos, cada uno con sus facturas y lo que quedó a cuenta.</summary>
+    private static async Task<Dictionary<(string Type, Guid Id), MovementLink>> DocumentsAsync(FinanceDbContext db, Guid tenantId, List<Guid> orderIds, List<Guid> receiptIds, CancellationToken ct)
+    {
+        var orders = await db.PaymentOrders.AsNoTracking().Where(o => o.TenantId == tenantId && orderIds.Contains(o.Id)).ToListAsync(ct);
+        var paid = (await db.PaymentOrderImputations.AsNoTracking().Where(i => i.TenantId == tenantId && orderIds.Contains(i.PaymentOrderId)).ToListAsync(ct)).ToLookup(i => i.PaymentOrderId);
+        var receipts = await db.CollectionReceipts.AsNoTracking().Where(r => r.TenantId == tenantId && receiptIds.Contains(r.Id)).ToListAsync(ct);
+        var collected = (await db.CollectionReceiptImputations.AsNoTracking()
+            .Where(i => i.TenantId == tenantId && receiptIds.Contains(i.ReceiptId) && i.Status == "Active").ToListAsync(ct)).ToLookup(i => i.ReceiptId);
+        var customers = await CustomerNamesAsync(db, tenantId, receipts.Where(r => r.CustomerId.HasValue).Select(r => r.CustomerId!.Value).Distinct().ToArray(), ct);
+        var links = new Dictionary<(string Type, Guid Id), MovementLink>();
+        foreach (var o in orders)
+            links[("PaymentOrder", o.Id)] = new("PaymentOrder", o.Id, o.OrderNumber, o.SupplierId, o.SupplierName, o.Currency,
+                Math.Max(0m, o.Amount - paid[o.Id].Sum(i => i.AmountImputed)),
+                paid[o.Id].Select(i => new MovementLinkInvoice(i.PurchaseInvoiceId, i.InvoiceNumber, i.AmountImputed)).ToList());
+        foreach (var r in receipts)
+        {
+            var invoices = collected[r.Id].Select(i => new MovementLinkInvoice(i.InvoiceId, i.InvoiceNumber, i.AmountImputed)).ToList();
+            // Los recibos viejos de una sola factura no tienen imputación: están aplicados enteros.
+            if (invoices.Count == 0 && r.InvoiceId is { } only) invoices.Add(new(only, "", r.Amount));
+            links[("CollectionReceipt", r.Id)] = new("CollectionReceipt", r.Id, r.ReceiptNumber, r.CustomerId, r.CustomerId is { } c ? customers.GetValueOrDefault(c) : null, r.Currency,
+                Math.Max(0m, r.Amount - invoices.Sum(i => i.Amount)), invoices);
+        }
+        return links;
+    }
+
+    /// <summary>
+    /// Con qué está vinculado cada cheque: el recibo con el que entró, la orden de pago con la que se entregó y el renglón del banco.
+    /// Si el depósito ya se unió al extracto, manda la fecha del extracto.
+    /// </summary>
+    public static async Task<List<ChequeLinks>> ForChequesAsync(FinanceDbContext db, Guid tenantId, CancellationToken ct)
+    {
+        var cheques = await db.ReceivedCheques.AsNoTracking()
+            .Where(c => c.TenantId == tenantId && (c.PaymentOrderId != null || c.CollectionReceiptId != null || c.BankMovementId != null))
+            .Select(c => new { c.Id, c.PaymentOrderId, c.CollectionReceiptId, c.BankMovementId }).ToListAsync(ct);
+        var documents = await DocumentsAsync(db, tenantId, cheques.Where(c => c.PaymentOrderId.HasValue).Select(c => c.PaymentOrderId!.Value).Distinct().ToList(),
+            cheques.Where(c => c.CollectionReceiptId.HasValue).Select(c => c.CollectionReceiptId!.Value).Distinct().ToList(), ct);
+        var movementIds = cheques.Where(c => c.BankMovementId.HasValue).Select(c => c.BankMovementId!.Value).Distinct().ToList();
+        var movements = await (from m in db.Movements.AsNoTracking()
+                               join a in db.Accounts.AsNoTracking() on m.AccountId equals a.Id
+                               join s in db.Movements.AsNoTracking() on m.MatchedMovementId equals (Guid?)s.Id into statement
+                               from s in statement.DefaultIfEmpty()
+                               where m.TenantId == tenantId && movementIds.Contains(m.Id)
+                               select new { m.Id, m.AccountId, a.Name, Date = s == null ? m.OperationDateUtc : s.OperationDateUtc }).ToDictionaryAsync(m => m.Id, ct);
+
+        MovementLink? Document(string type, Guid? id) => id is { } value
+            ? documents.GetValueOrDefault((type, value)) ?? new MovementLink("Missing", null, "", null, null, "", 0m, []) : null;
+        return cheques.Select(c => new ChequeLinks(c.Id,
+            new[] { Document("CollectionReceipt", c.CollectionReceiptId), Document("PaymentOrder", c.PaymentOrderId) }.OfType<MovementLink>().ToList(),
+            c.BankMovementId is { } id && movements.TryGetValue(id, out var m) ? new ChequeBankLink(m.AccountId, m.Name, m.Date) : null)).ToList();
     }
 
     private static async Task<Dictionary<Guid, string>> CustomerNamesAsync(FinanceDbContext db, Guid tenantId, Guid[] ids, CancellationToken ct)

@@ -33,15 +33,20 @@ export function MovementLinks({ movement, closedAlone }: {
   if (closedAlone)
     return <div className="t-small muted" style={{ marginTop: 6 }}>Cerrado sin pago ni cobro: no canceló ninguna factura</div>;
   if (movement.links.length === 0) return null;
+  return <div style={{ marginTop: 6 }}><LinkList links={movement.links} /></div>;
+}
+
+/** Cada documento vinculado, con sus facturas y lo que quedó a cuenta. */
+export function LinkList({ links, hideParty }: { links: MovementLink[]; hideParty?: boolean }) {
   return (
-    <div className="t-small" style={{ marginTop: 6, minWidth: 190, display: "grid", gap: 4 }}>
-      {movement.links.map((l, n) => {
+    <div className="t-small" style={{ minWidth: hideParty ? 140 : 190, display: "grid", gap: 4 }}>
+      {links.map((l, n) => {
         const to = url(l);
         const invoiceBase = l.type === "PaymentOrder" ? "/compras/facturas" : "/facturas";
         return (
           <div key={`${l.type}-${l.id ?? n}`}>
             {to ? <Link to={to}><strong>{title(l)}</strong></Link> : <strong>{title(l)}</strong>}
-            {l.type !== "Transfer" && l.partyName && <div className="muted">{l.partyName}</div>}
+            {!hideParty && l.type !== "Transfer" && l.partyName && <div className="muted">{l.partyName}</div>}
             {l.invoices.map((i) => (
               <div key={i.id}>
                 <Link to={`${invoiceBase}/${i.id}/imprimir`}>{i.number ? `Factura ${i.number}` : "Ver factura"}</Link> <span className="muted">{money(i.amount, l.currency)}</span>

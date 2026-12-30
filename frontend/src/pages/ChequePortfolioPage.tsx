@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useCan } from "../context/PermissionsContext";
 import { api } from "../api/client";
-import type { CustomerSummary } from "../api/types";
+import type { ChequeLinks, CustomerSummary } from "../api/types";
+import { LinkList, linkText } from "../components/finance/MovementLinks";
 import { CustomerPicker } from "../components/pickers";
 import { exportWorkbook } from "../components/ExcelTools";
 import { DataTable } from "../components/ui/DataTable";
@@ -45,6 +46,12 @@ const labels: Record<string, string> = {
 
 /** Los que todavía no terminaron: ni cobrados, ni pagados, ni entregados, ni anulados. */
 const OPEN = ["Available", "Issued", "Deposited", "Presented"];
+/** Lo que falta hacer: el recibido que no entró por un recibo, o el emitido que no salió por una orden de pago. */
+const needsDocument = (x: Cheque) => x.direction === "Issued" ? x.status === "Issued" && !x.paymentOrderId : x.status === "Available" && !x.collectionReceiptId;
+/** Primero lo que falta hacer, después lo pendiente y al final lo terminado. */
+const rank = (x: Cheque) => (needsDocument(x) ? 0 : OPEN.includes(x.status) ? 1 : 2);
+const bankText = (x: Cheque, bank: NonNullable<ChequeLinks["bank"]>) =>
+  `${x.status === "Deposited" || x.status === "Presented" ? "Depositado" : x.direction === "Issued" ? "Debitado" : "Acreditado"} el ${businessDate(bank.date)}`;
 const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const noFilters = { search: "", from: "", to: "" };
 
@@ -59,7 +66,8 @@ export function ChequePortfolioPage() {
   const [depositing, setDepositing] = useState<{ cheque: Cheque; accountId: string; date: string } | null>(null);
   const navigate = useNavigate();
   const [tab, setTab] = useState<"Received" | "Issued">("Received");
-  /** "" = todos, "open" = pendientes, o un estado. */
+  const [links, setLinks] = useState<Record<string, ChequeLinks>>({});
+  /** "" = todos, "todo" = falta el recibo o la orden de pago, "open" = pendientes, o un estado. */
   const [statusFilter, setStatusFilter] = useState("");
   const [filters, setFilters] = useState(noFilters);
   const [onlyOverdue, setOnlyOverdue] = useState(false);
@@ -85,6 +93,9 @@ export function ChequePortfolioPage() {
     const [c, a] = await Promise.all([api.listReceivedCheques(), api.listFinanceAccounts()]);
     setRows(c);
     setAccounts(a.filter((x) => x.type === "Bank" && x.isActive));
+    // Sin los vínculos la cartera se usa igual.
+    const found = await api.listChequeLinks().catch(() => []);
+    setLinks(Object.fromEntries(found.map((l) => [l.chequeId, l])));
   };
 
   useEffect(() => {
@@ -192,23 +203,30 @@ export function ChequePortfolioPage() {
   const today = todayAr();
   /** A quién se le entregó o de quién se recibió. */
   const party = (x: Cheque) => (x.direction === "Issued" ? suppliers.find((s) => s.id === x.supplierId)?.legalName : customerName(x.customerId) || x.receivedFrom) || "";
+  /** Recibo, orden de pago y banco en una línea: para buscar y para el Excel. */
+  const linkedTo = (x: Cheque) => {
+    const l = links[x.id];
+    return l ? [...l.documents.map(linkText), l.bank && `${bankText(x, l.bank)} · ${l.bank.accountName}`].filter(Boolean).join(" · ") : "";
+  };
   const visible = useMemo(() => {
     const words = plain(filters.search).split(/\s+/).filter(Boolean);
     return rows
       .filter((x) => x.direction === tab)
-      .filter((x) => !statusFilter || (statusFilter === "open" ? OPEN.includes(x.status) : x.status === statusFilter))
+      .filter((x) => !statusFilter || (statusFilter === "todo" ? needsDocument(x) : statusFilter === "open" ? OPEN.includes(x.status) : x.status === statusFilter))
       .filter((x) => !onlyOverdue || (x.dueDateUtc && x.dueDateUtc.slice(0, 10) < today && OPEN.includes(x.status)))
       .filter((x) => !filters.from || (x.dueDateUtc && x.dueDateUtc.slice(0, 10) >= filters.from))
       .filter((x) => !filters.to || (x.dueDateUtc && x.dueDateUtc.slice(0, 10) <= filters.to))
       .filter((x) => {
         if (words.length === 0) return true;
         // El importe se busca como se escribe: 150000, 150.000 o 150.000,50.
-        const text = plain([x.checkNumber, x.issuerName, party(x), x.bankName, x.notes, x.amount.toFixed(2).replace(".", ","), money(x.amount, x.currency)].filter(Boolean).join(" "));
+        const text = plain([x.checkNumber, x.issuerName, party(x), x.bankName, x.notes, linkedTo(x), x.amount.toFixed(2).replace(".", ","), money(x.amount, x.currency)].filter(Boolean).join(" "));
         return words.every((w) => text.includes(w));
       })
-      .sort((a, b) => (a.dueDateUtc ?? "9999").localeCompare(b.dueDateUtc ?? "9999"));
+      // Lo que falta hacer y lo pendiente, por el vencimiento más próximo; lo terminado, por el más reciente.
+      .sort((a, b) => rank(a) - rank(b) || (rank(a) === 2 ? -1 : 1) * (a.dueDateUtc ?? "9999").localeCompare(b.dueDateUtc ?? "9999"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, tab, statusFilter, onlyOverdue, today, filters, suppliers, customers]);
+  }, [rows, tab, statusFilter, onlyOverdue, today, filters, suppliers, customers, links]);
+  const todoCount = rows.filter((x) => x.direction === tab && needsDocument(x)).length;
   const totals = visible.reduce<Record<string, number>>((sum, x) => ({ ...sum, [x.currency]: (sum[x.currency] ?? 0) + x.amount }), {});
   const filtering = !!(filters.search || filters.from || filters.to || statusFilter || onlyOverdue);
 
@@ -220,10 +238,10 @@ export function ChequePortfolioPage() {
         name: currency === "ARS" ? "Pesos" : currency === "USD" ? "Dólares" : currency,
         columns: [
           { header: "Número", width: 16 }, { header: "Titular", width: 30 }, { header: issued ? "Entregado a" : "Recibido de", width: 34 }, { header: "Banco", width: 24 },
-          { header: "Vencimiento", width: 14, format: "dd/mm/yyyy" }, { header: "Importe", width: 18, format: "#,##0.00", total: true }, { header: "Estado", width: 20 }, { header: "Notas", width: 50 }
+          { header: "Vencimiento", width: 14, format: "dd/mm/yyyy" }, { header: "Importe", width: 18, format: "#,##0.00", total: true }, { header: "Estado", width: 20 }, { header: "Vinculado a", width: 60 }, { header: "Notas", width: 50 }
         ],
         rows: visible.filter((x) => x.currency === currency).map((x) => [x.checkNumber, x.issuerName ?? "", party(x), x.bankName ?? "",
-          x.dueDateUtc ? new Date(`${x.dueDateUtc.slice(0, 10)}T00:00:00Z`) : null, x.amount, labels[x.status] ?? x.status, x.notes ?? ""])
+          x.dueDateUtc ? new Date(`${x.dueDateUtc.slice(0, 10)}T00:00:00Z`) : null, x.amount, labels[x.status] ?? x.status, linkedTo(x), x.notes ?? ""])
       })));
     } catch {
       setError("No se pudo generar el Excel. Probá de nuevo.");
@@ -432,6 +450,7 @@ export function ChequePortfolioPage() {
           <div className="toolbar">
             <select aria-label="Estado" style={{ width: "auto" }} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
               <option value="">Todos los estados</option>
+              <option value="todo">{tab === "Issued" ? "Falta la orden de pago" : "Falta el recibo"} ({todoCount})</option>
               <option value="open">Pendientes (sin cobrar o pagar)</option>
               {Object.entries(labels).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select>
@@ -442,7 +461,7 @@ export function ChequePortfolioPage() {
           <label style={{ flex: "1 1 280px" }}>
             Buscar
             <input type="search" value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.target.value })}
-              placeholder={`Número, ${tab === "Issued" ? "proveedor" : "cliente"}, titular, banco o importe`} />
+              placeholder={`Número, ${tab === "Issued" ? "proveedor" : "cliente"}, titular, banco, importe, recibo u orden de pago`} />
           </label>
           <label>Vence desde<input type="date" value={filters.from} onChange={(e) => setFilters({ ...filters, from: e.target.value })} /></label>
           <label>Vence hasta<input type="date" value={filters.to} onChange={(e) => setFilters({ ...filters, to: e.target.value })} /></label>
@@ -455,10 +474,11 @@ export function ChequePortfolioPage() {
         </p>
         <div className="table-wrap" style={{ marginTop: 14 }}>
           <DataTable
+            className="table-pinned"
             empty="No hay cheques con los filtros actuales."
             columns={[
               { key: "checkNumber", header: "Número", render: (x) => <strong>{x.checkNumber}</strong> },
-              { key: "issuerName", header: "Titular", render: (x) => x.issuerName || "—" },
+              { key: "issuerName", header: "Titular / Banco", render: (x) => <>{x.issuerName || "—"}{x.bankName && <div className="muted t-small">{x.bankName}</div>}</> },
               ...(tab === "Issued" ? [{
                 key: "supplierId",
                 header: "Entregado a (proveedor)",
@@ -477,31 +497,48 @@ export function ChequePortfolioPage() {
                       placeholder={x.receivedFrom || "Asignar cliente"} aria-label={`Cliente del cheque ${x.checkNumber}`}
                       onChange={(id) => void assignCustomer(x, id)} />
               }] : []),
-              { key: "bankName", header: "Banco", render: (x) => x.bankName || "—" },
               { key: "dueDateUtc", header: "Vencimiento", render: (x) => x.dueDateUtc ? businessDate(x.dueDateUtc) : "—" },
               { key: "amount", header: "Importe", render: (x) => money(x.amount, x.currency) },
               { key: "status", header: "Estado", render: (x) => <span className="badge">{labels[x.status] || x.status}</span> },
+              {
+                key: "links",
+                header: "Vinculado a",
+                render: (x) => {
+                  const l = links[x.id];
+                  if (needsDocument(x)) return <span className="badge warn">{x.direction === "Issued" ? "Falta la orden de pago" : "Falta el recibo"}</span>;
+                  if (!l) return "—";
+                  return (
+                    <div style={{ display: "grid", gap: 4 }}>
+                      <LinkList links={l.documents} hideParty />
+                      {l.bank && <div className="t-small">
+                        <Link to={`/finanzas/bancos?cuenta=${l.bank.accountId}&fecha=${l.bank.date.slice(0, 10)}`}><strong>{bankText(x, l.bank)}</strong></Link>
+                        <div className="muted">{l.bank.accountName}</div>
+                      </div>}
+                    </div>
+                  );
+                }
+              },
               {
                 key: "actions",
                 header: "Acciones",
                 render: (x) => (
                   <div className="toolbar" style={{ gap: 4 }}>
                     {tab === "Issued" && x.supplierId && !x.paymentOrderId && x.status === "Issued" && (
-                      <button className="btn btn-sm" disabled={busy} onClick={() => navigate(`/finanzas/ordenes-pago/nueva?supplierId=${x.supplierId}&chequeId=${x.id}`)}>Orden de pago</button>
+                      <button className="btn compact" disabled={busy} onClick={() => navigate(`/finanzas/ordenes-pago/nueva?supplierId=${x.supplierId}&chequeId=${x.id}`)}>Orden de pago</button>
                     )}
                     {/* El recibo manda: sin recibo de cobranza el cheque no se deposita ni se endosa. */}
                     {tab === "Received" && x.status === "Available" && !x.collectionReceiptId && (
-                      <button className="btn btn-sm" disabled={busy} title="Primero va en un recibo de cobranza; después se puede depositar o endosar."
+                      <button className="btn compact" disabled={busy} title="Primero va en un recibo de cobranza; después se puede depositar o endosar."
                         onClick={() => navigate(`/finanzas/cobranzas?chequeId=${x.id}${x.customerId ? `&customerId=${x.customerId}` : ""}`)}>Hacer recibo</button>
                     )}
-                    {tab === "Received" && x.status === "Available" && x.collectionReceiptId && <button className="btn btn-sm" disabled={busy} onClick={() => deposit(x)}>Depositar</button>}
+                    {tab === "Received" && x.status === "Available" && x.collectionReceiptId && <button className="btn compact" disabled={busy} onClick={() => deposit(x)}>Depositar</button>}
                     {tab === "Received" && x.status === "Available" && x.collectionReceiptId && (
-                      <button className="btn btn-sm btn-outline" disabled={busy} onClick={() => navigate(`/finanzas/ordenes-pago/nueva?chequeId=${x.id}`)}>Endosar</button>
+                      <button className="btn compact btn-outline" disabled={busy} onClick={() => navigate(`/finanzas/ordenes-pago/nueva?chequeId=${x.id}`)}>Endosar</button>
                     )}
-                    {tab === "Received" && ["Available", "Deposited", "Presented"].includes(x.status) && <button className="btn btn-sm btn-outline" disabled={busy} onClick={() => void reject(x)}>Rechazar</button>}
-                    {canApprove && x.status === "Deposited" && <button className="btn btn-sm ghost" disabled={busy} title="Todavía no lo acreditó el banco: vuelve a cartera" onClick={() => void undoDeposit(x)}>Deshacer depósito</button>}
-                    {canApprove && ["Debited", "Credited"].includes(x.status) && x.bankMovementId && <button className="btn btn-sm ghost" disabled={busy} title="Deshacer el vínculo con el movimiento del banco" onClick={() => void unlink(x)}>Desvincular</button>}
-                    {!["UsedForPayment", "Credited", "Debited", "Cancelled"].includes(x.status) && <button className="btn btn-sm ghost" disabled={busy} onClick={() => void cancel(x)}>Anular</button>}
+                    {tab === "Received" && ["Available", "Deposited", "Presented"].includes(x.status) && <button className="btn compact btn-outline" disabled={busy} onClick={() => void reject(x)}>Rechazar</button>}
+                    {canApprove && x.status === "Deposited" && <button className="btn compact ghost" disabled={busy} title="Todavía no lo acreditó el banco: vuelve a cartera" onClick={() => void undoDeposit(x)}>Deshacer depósito</button>}
+                    {canApprove && ["Debited", "Credited"].includes(x.status) && x.bankMovementId && <button className="btn compact ghost" disabled={busy} title="Deshacer el vínculo con el movimiento del banco" onClick={() => void unlink(x)}>Desvincular</button>}
+                    {!["UsedForPayment", "Credited", "Debited", "Cancelled"].includes(x.status) && <button className="btn compact ghost" disabled={busy} onClick={() => void cancel(x)}>Anular</button>}
                   </div>
                 )
               }

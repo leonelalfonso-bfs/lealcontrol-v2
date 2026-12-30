@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { fileToBase64, fileToText } from "../lib/files";
 import { api } from "../api/client";
 import { Modal } from "../components/ui/Modal";
@@ -175,6 +175,7 @@ export function FinanceAccountsPage() {
     externalReference: ""
   });
 
+  const [params] = useSearchParams();
   // Filters
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [startDate, setStartDate] = useState<string>("");
@@ -190,6 +191,10 @@ export function FinanceAccountsPage() {
       .then(([accs, concs]) => {
         setAccounts(accs);
         setConcepts(concs.filter((c: Concept) => c.isActive));
+        // Desde un cheque se llega a su movimiento: ?cuenta=…&fecha=AAAA-MM-DD
+        const target = accs.find((a: Account) => a.id === params.get("cuenta"));
+        const date = params.get("fecha") ?? "";
+        if (target) void openAccount(target).then(() => { setStartDate(date); setEndDate(date); });
       })
       .catch((e) => setError(e.message));
   }, []);
