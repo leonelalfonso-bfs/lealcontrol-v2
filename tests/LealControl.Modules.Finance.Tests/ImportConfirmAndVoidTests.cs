@@ -14,6 +14,45 @@ public sealed class ImportConfirmAndVoidTests : IClassFixture<FinanceWebApplicat
     public ImportConfirmAndVoidTests(FinanceWebApplicationFactory factory) => _factory = factory;
 
     [Fact]
+    public async Task Same_amount_text_and_voucher_on_another_day_is_another_movement()
+    {
+        var tenantId = FinanceWebApplicationFactory.DemoTenantId;
+        var client = _factory.CreateAuthenticatedClient(tenantId);
+        var accountId = Guid.NewGuid();
+        await _factory.WithDbAsync(async db =>
+        {
+            db.Accounts.Add(new FinancialAccount { Id = accountId, TenantId = tenantId, Name = "Galicia fondos QA", Currency = "ARS", Type = FinancialAccountType.Bank, IsActive = true, CreatedAtUtc = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+        });
+        const string header = "\"Fecha\";\"Descripción\";\"Origen\";\"Débitos\";\"Créditos\";\"Grupo de Conceptos\";\"Concepto\";\"Número de Terminal\";\"Observaciones Cliente\";\"Número de Comprobante\";\"Leyendas Adicionales1\";\"Leyendas Adicionales2\";\"Leyendas Adicionales3\";\"Leyendas Adicionales4\";\"Tipo de Movimiento\";\"Saldo\"\n";
+        static string Fund(string day, string operation, string balance) =>
+            $"\"{day}/12/2026\";\"Suscripcion Fondo\";\"\";\"1500000,00\";\"0\";\"\";\"\";\"\";\"\";\"1\";\"FONDO CLASE A\";\"Nro Operacion: {operation}\";\"\";\"\";\"Imputado\";\"{balance}\"\n";
+        async Task Import(string rows) => (await client.PostAsJsonAsync("/api/v1/finance/imports/bank/confirm", new { accountId, csvContent = header + rows, fileName = "Extracto_CC.csv" })).EnsureSuccessStatusCode();
+        async Task<int[]> Days()
+        {
+            int[] days = [];
+            await _factory.WithDbAsync(async db => days = [.. (await db.Movements.Where(m => m.AccountId == accountId).ToListAsync()).Select(m => m.OperationDateUtc.Day).Order()]);
+            return days;
+        }
+
+        var (first, second) = (Fund("28", "100001", "3500000,00"), Fund("29", "100002", "2000000,00"));
+        await Import(first);
+        await Import(second); // El extracto del día siguiente, sin el renglón anterior.
+        (await Days()).Should().Equal(28, 29);
+        await Import(first + second);
+        (await Days()).Should().Equal(28, 29);
+
+        // El que se había corrido de fecha se recupera al volver a importar esos días.
+        await _factory.WithDbAsync(async db =>
+        {
+            db.Movements.Remove(await db.Movements.SingleAsync(m => m.AccountId == accountId && m.OperationDateUtc.Day == 28));
+            await db.SaveChangesAsync();
+        });
+        await Import(second + first);
+        (await Days()).Should().Equal(28, 29);
+    }
+
+    [Fact]
     public async Task Import_confirm_dedups_by_file_hash_and_fingerprint()
     {
         var tenantId = FinanceWebApplicationFactory.DemoTenantId;
@@ -86,44 +125,6 @@ public sealed class ImportConfirmAndVoidTests : IClassFixture<FinanceWebApplicat
         {
             var count = await db.Movements.CountAsync(x => x.TenantId == tenantId && x.AccountId == accountId);
             count.Should().Be(2);
-        });
-    }
-
-    [Fact]
-    public async Task Movement_imported_while_pending_is_updated_when_it_comes_back_imputed()
-    {
-        var tenantId = FinanceWebApplicationFactory.DemoTenantId;
-        var client = _factory.CreateAuthenticatedClient(tenantId);
-        var accountId = Guid.NewGuid();
-        await _factory.WithDbAsync(async db =>
-        {
-            db.Accounts.Add(new FinancialAccount
-            {
-                Id = accountId, TenantId = tenantId, Name = "Galicia pendientes", Currency = "ARS",
-                Type = FinancialAccountType.Bank, OpeningBalance = 10000m, IsActive = true, CreatedAtUtc = DateTime.UtcNow
-            });
-            await db.SaveChangesAsync();
-        });
-
-        // Antes se importaba el echeq "en proceso" con fecha provisoria...
-        (await client.PostAsJsonAsync("/api/v1/finance/imports/bank/confirm", new
-        {
-            accountId, fileName = "a.csv",
-            csvContent = "Fecha;Descripción;Débitos;Créditos;Saldo;Número de comprobante\n20/03/2026;Echeq Galicia Nro: 437;5000,00;;5000,00;437\n"
-        })).EnsureSuccessStatusCode();
-        // ...y el banco lo imputa días después: es el mismo movimiento, no otro.
-        var second = await client.PostAsJsonAsync("/api/v1/finance/imports/bank/confirm", new
-        {
-            accountId, fileName = "b.csv",
-            csvContent = "Fecha;Descripción;Débitos;Créditos;Saldo;Número de comprobante\n24/03/2026;Echeq Galicia Nro: 437;5000,00;;5000,00;437\n"
-        });
-        second.EnsureSuccessStatusCode();
-        (await second.Content.ReadFromJsonAsync<ImportConfirmResponse>())!.Imported.Should().Be(0);
-
-        await _factory.WithDbAsync(async db =>
-        {
-            var movement = await db.Movements.SingleAsync(x => x.TenantId == tenantId && x.AccountId == accountId);
-            movement.OperationDateUtc.Day.Should().Be(24);
         });
     }
 
