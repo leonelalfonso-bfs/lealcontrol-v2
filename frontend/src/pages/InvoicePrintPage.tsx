@@ -260,7 +260,7 @@ export function InvoicePrintPage() {
       {/* Main A4 Document Sheet (RG 1415 Anexo II Compliant) */}
       <div
         id="invoice-pdf-sheet"
-        className="print-container"
+        className="print-container print-sheet"
         style={{
           width: "200mm",
           minHeight: "270mm",
@@ -463,12 +463,12 @@ export function InvoicePrintPage() {
         </div>
 
         {/* Items Table (RG 1415 Anexo II Título III) */}
-        <table style={{ width: "100%", borderCollapse: "collapse", marginBottom: "10px" }}>
+        <table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", marginBottom: "10px" }}>
           <thead>
             <tr style={{ background: "#f1f5f9", borderBottom: "2px solid #cbd5e1", fontSize: "9px", textTransform: "uppercase", color: "#475569" }}>
               <th style={{ padding: "5px 4px", textAlign: "center", width: "4%" }}>#</th>
               <th style={{ padding: "5px 6px", textAlign: "left", width: "14%" }}>Código</th>
-              <th style={{ padding: "5px 6px", textAlign: "left", width: "40%" }}>Descripción del Producto o Servicio</th>
+              <th style={{ padding: "5px 6px", textAlign: "left", width: "33%" }}>Descripción del Producto o Servicio</th>
               <th style={{ padding: "5px 6px", textAlign: "center", width: "7%" }}>Cant.</th>
               <th style={{ padding: "5px 6px", textAlign: "center", width: "6%" }}>U.M.</th>
               <th style={{ padding: "5px 6px", textAlign: "right", width: "14%" }}>Precio Unit. ({currSymbol.trim()})</th>
@@ -480,8 +480,8 @@ export function InvoicePrintPage() {
             {invoice.items.map((item, idx) => (
               <tr key={item.id} style={{ borderBottom: "1px solid #e2e8f0", fontSize: "10.5px" }}>
                 <td style={{ padding: "6px 4px", textAlign: "center", color: "#64748b" }}>{idx + 1}</td>
-                <td style={{ padding: "6px 6px", fontFamily: "monospace", color: "#475569" }}>{item.code || "ITEM"}</td>
-                <td style={{ padding: "6px 6px" }}>
+                <td style={{ padding: "6px 6px", fontFamily: "monospace", color: "#475569", overflowWrap: "anywhere" }}>{item.code || "ITEM"}</td>
+                <td style={{ padding: "6px 6px", overflowWrap: "anywhere" }}>
                   <div style={{ fontWeight: "bold", color: "#0f172a" }}>{item.description}</div>
                 </td>
                 <td style={{ padding: "6px 6px", textAlign: "center" }}>{item.quantity}</td>

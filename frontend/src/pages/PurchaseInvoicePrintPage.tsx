@@ -222,6 +222,7 @@ export function PurchaseInvoicePrintPage() {
       {/* Printable Sheet (A4 portrait) */}
       <div
         id="purchase-invoice-pdf-sheet"
+        className="print-sheet"
         style={{
           maxWidth: "210mm",
           minHeight: "297mm",

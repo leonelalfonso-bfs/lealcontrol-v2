@@ -111,6 +111,11 @@ tr:last-child td { border-bottom: none; }
 tbody tr:hover td { background: var(--lc-orange-50); }
 :root[data-color-mode="dark"] tbody tr:hover td { background: rgba(242, 140, 40, 0.06); }
 
+/* Documentos en papel: los encabezados se acomodan al ancho de la hoja y nada se resalta al pasar el mouse
+   (el color quedaba también en el PDF). */
+.print-sheet th { font-size: inherit; letter-spacing: normal; white-space: normal; }
+.print-sheet tbody tr:hover td { background: transparent; }
+
 /* ---------- Barras de desplazamiento ---------- */
 * { scrollbar-width: thin; scrollbar-color: var(--lc-line-2) transparent; }
 
