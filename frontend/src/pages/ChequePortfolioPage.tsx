@@ -4,6 +4,7 @@ import { useCan } from "../context/PermissionsContext";
 import { api } from "../api/client";
 import type { CustomerSummary } from "../api/types";
 import { CustomerPicker } from "../components/pickers";
+import { exportWorkbook } from "../components/ExcelTools";
 import { DataTable } from "../components/ui/DataTable";
 import { Modal } from "../components/ui/Modal";
 
@@ -42,6 +43,11 @@ const labels: Record<string, string> = {
   Cancelled: "Anulado"
 };
 
+/** Los que todavía no terminaron: ni cobrados, ni pagados, ni entregados, ni anulados. */
+const OPEN = ["Available", "Issued", "Deposited", "Presented"];
+const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const noFilters = { search: "", from: "", to: "" };
+
 export function ChequePortfolioPage() {
   // Conciliar o desvincular un cheque pide Finanzas en nivel Aprobar.
   const canApprove = useCan("finance", "Approve");
@@ -53,7 +59,9 @@ export function ChequePortfolioPage() {
   const [depositing, setDepositing] = useState<{ cheque: Cheque; accountId: string; date: string } | null>(null);
   const navigate = useNavigate();
   const [tab, setTab] = useState<"Received" | "Issued">("Received");
+  /** "" = todos, "open" = pendientes, o un estado. */
   const [statusFilter, setStatusFilter] = useState("");
+  const [filters, setFilters] = useState(noFilters);
   const [onlyOverdue, setOnlyOverdue] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -182,12 +190,45 @@ export function ChequePortfolioPage() {
   };
 
   const today = todayAr();
+  /** A quién se le entregó o de quién se recibió. */
+  const party = (x: Cheque) => (x.direction === "Issued" ? suppliers.find((s) => s.id === x.supplierId)?.legalName : customerName(x.customerId) || x.receivedFrom) || "";
   const visible = useMemo(() => {
+    const words = plain(filters.search).split(/\s+/).filter(Boolean);
     return rows
       .filter((x) => x.direction === tab)
-      .filter((x) => !statusFilter || x.status === statusFilter)
-      .filter((x) => !onlyOverdue || (x.dueDateUtc && x.dueDateUtc.slice(0, 10) < today && ["Available", "Issued", "Deposited", "Presented"].includes(x.status)));
-  }, [rows, tab, statusFilter, onlyOverdue, today]);
+      .filter((x) => !statusFilter || (statusFilter === "open" ? OPEN.includes(x.status) : x.status === statusFilter))
+      .filter((x) => !onlyOverdue || (x.dueDateUtc && x.dueDateUtc.slice(0, 10) < today && OPEN.includes(x.status)))
+      .filter((x) => !filters.from || (x.dueDateUtc && x.dueDateUtc.slice(0, 10) >= filters.from))
+      .filter((x) => !filters.to || (x.dueDateUtc && x.dueDateUtc.slice(0, 10) <= filters.to))
+      .filter((x) => {
+        if (words.length === 0) return true;
+        // El importe se busca como se escribe: 150000, 150.000 o 150.000,50.
+        const text = plain([x.checkNumber, x.issuerName, party(x), x.bankName, x.notes, x.amount.toFixed(2).replace(".", ","), money(x.amount, x.currency)].filter(Boolean).join(" "));
+        return words.every((w) => text.includes(w));
+      })
+      .sort((a, b) => (a.dueDateUtc ?? "9999").localeCompare(b.dueDateUtc ?? "9999"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, tab, statusFilter, onlyOverdue, today, filters, suppliers, customers]);
+  const totals = visible.reduce<Record<string, number>>((sum, x) => ({ ...sum, [x.currency]: (sum[x.currency] ?? 0) + x.amount }), {});
+  const filtering = !!(filters.search || filters.from || filters.to || statusFilter || onlyOverdue);
+
+  /** Lo que se ve en pantalla, con los filtros puestos. Una hoja por moneda, para que el total sirva. */
+  const downloadExcel = async () => {
+    const issued = tab === "Issued";
+    try {
+      await exportWorkbook(`cheques-${issued ? "emitidos" : "recibidos"}-${today}`, Object.keys(totals).sort().map((currency) => ({
+        name: currency === "ARS" ? "Pesos" : currency === "USD" ? "Dólares" : currency,
+        columns: [
+          { header: "Número", width: 16 }, { header: "Titular", width: 30 }, { header: issued ? "Entregado a" : "Recibido de", width: 34 }, { header: "Banco", width: 24 },
+          { header: "Vencimiento", width: 14, format: "dd/mm/yyyy" }, { header: "Importe", width: 18, format: "#,##0.00", total: true }, { header: "Estado", width: 20 }, { header: "Notas", width: 50 }
+        ],
+        rows: visible.filter((x) => x.currency === currency).map((x) => [x.checkNumber, x.issuerName ?? "", party(x), x.bankName ?? "",
+          x.dueDateUtc ? new Date(`${x.dueDateUtc.slice(0, 10)}T00:00:00Z`) : null, x.amount, labels[x.status] ?? x.status, x.notes ?? ""])
+      })));
+    } catch {
+      setError("No se pudo generar el Excel. Probá de nuevo.");
+    }
+  };
 
   const overdueCount = rows.filter((x) => x.dueDateUtc && x.dueDateUtc.slice(0, 10) < today && ["Available", "Issued"].includes(x.status)).length;
 
@@ -389,13 +430,29 @@ export function ChequePortfolioPage() {
             <button className={tab === "Issued" ? "btn" : "btn btn-outline"} onClick={() => setTab("Issued")}>Emitidos ({rows.filter((x) => x.direction === "Issued").length})</button>
           </div>
           <div className="toolbar">
-            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+            <select aria-label="Estado" style={{ width: "auto" }} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
               <option value="">Todos los estados</option>
+              <option value="open">Pendientes (sin cobrar o pagar)</option>
               {Object.entries(labels).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select>
-            <label><input type="checkbox" checked={onlyOverdue} onChange={(e) => setOnlyOverdue(e.target.checked)} /> Solo vencidos</label>
+            <label className="check-label"><input type="checkbox" checked={onlyOverdue} onChange={(e) => setOnlyOverdue(e.target.checked)} /> Solo vencidos</label>
           </div>
         </div>
+        <div className="toolbar" style={{ flexWrap: "wrap", gap: 10, alignItems: "flex-end", marginTop: 12 }}>
+          <label style={{ flex: "1 1 280px" }}>
+            Buscar
+            <input type="search" value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.target.value })}
+              placeholder={`Número, ${tab === "Issued" ? "proveedor" : "cliente"}, titular, banco o importe`} />
+          </label>
+          <label>Vence desde<input type="date" value={filters.from} onChange={(e) => setFilters({ ...filters, from: e.target.value })} /></label>
+          <label>Vence hasta<input type="date" value={filters.to} onChange={(e) => setFilters({ ...filters, to: e.target.value })} /></label>
+          {filtering && <button type="button" className="btn ghost" onClick={() => { setFilters(noFilters); setStatusFilter(""); setOnlyOverdue(false); }}>Limpiar filtros</button>}
+          <button type="button" className="btn btn-outline" disabled={visible.length === 0} onClick={() => void downloadExcel()}>📥 Descargar Excel</button>
+        </div>
+        <p style={{ margin: "10px 0 0" }}>
+          <strong>{visible.length}</strong> {visible.length === 1 ? "cheque" : "cheques"}
+          {Object.entries(totals).sort().map(([currency, total]) => <span key={currency}> · <strong>{money(total, currency)}</strong></span>)}
+        </p>
         <div className="table-wrap" style={{ marginTop: 14 }}>
           <DataTable
             empty="No hay cheques con los filtros actuales."
