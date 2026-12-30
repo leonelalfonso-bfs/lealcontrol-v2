@@ -42,7 +42,9 @@ public static class DependencyInjection
         {
             client.Timeout = TimeSpan.FromSeconds(30);
         });
-        services.AddSingleton<ArcaWsaaTicketCache>();
+        services.AddSingleton(sp => new ArcaWsaaTicketCache(sp.GetService<TimeProvider>(),
+            sp.GetService<ArcaTicketFolder>() is { } folder
+                ? ActivatorUtilities.CreateInstance<ArcaTicketStore>(sp, folder) : null));
         services.AddScoped<ArcaWsaaClient>();
         services.AddScoped<ArcaWsfeClient>();
         services.AddScoped<WsfecredClient>();

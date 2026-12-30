@@ -242,6 +242,7 @@ try
         builder.Services.AddDataProtection()
             .PersistKeysToFileSystem(new DirectoryInfo(keysFolder))
             .SetApplicationName("LealControl");
+        builder.Services.AddSingleton(new LealControl.Modules.Crm.Infrastructure.Arca.ArcaTicketFolder(Path.Combine(keysFolder, "arca-tickets")));
     }
     catch (Exception ex)
     {
